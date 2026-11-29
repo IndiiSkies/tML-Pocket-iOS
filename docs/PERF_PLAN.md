@@ -58,11 +58,12 @@
 ### Phase 0 — Baseline, Profiling Harness & Zero-Gameplay-Risk Runtime Wins
 
 #### `P0.1` — CoreCLR Diagnostics Port, Profiling Capture Script & Native Crash Signal Breadcrumbs
-- **Status:** `[ ] Pending`
+- **Status:** `[x] Done (Session 1)`
 - **Files Touched:**
   - `android/app/src/main/java/app/com/tmlpocket/core/runtime/GameRuntime.kt`
-  - `android/app/src/main/java/app/com/tmlpocket/core/platform/NativeCoreClr.kt` (if needed for crash breadcrumb path)
-  - `android/native/src/logger.cpp` and `android/native/src/jni_entry.cpp` (async-signal-safe `SIGSEGV`/`SIGABRT`/`SIGBUS` breadcrumb handler that writes minimal crash context before re-raising to Android `debuggerd`)
+  - `android/app/src/main/java/app/com/tmlpocket/core/platform/NativeCoreClr.kt`
+  - `android/app/src/main/java/app/com/tmlpocket/feature/game/GameCrashReports.kt`
+  - `android/native/include/logger.hpp`, `android/native/src/logger.cpp`, and `android/native/src/jni_entry.cpp` (async-signal-safe `SIGSEGV`/`SIGABRT`/`SIGBUS` breadcrumb handler that writes minimal crash context before chaining back to Android `debuggerd`)
   - `scripts/perf/capture-profile.ps1` (new)
 - **Implementation Scope:**
   - In `BuildConfig.DEBUG` builds (gated by an opt-in preference/property or debug flag so release builds have zero overhead), enable `DOTNET_EnableDiagnostics=1` and `DOTNET_DiagnosticPorts=<cache>/dotnet-diag.sock,suspend=0` (or TCP loopback via `adb forward` compatible with `dotnet-dsrouter android`).

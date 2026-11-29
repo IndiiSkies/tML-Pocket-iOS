@@ -31,6 +31,9 @@ object NativeCoreClr {
     external fun nativeStartGameLog(path: String): Boolean
 
     @JvmStatic
+    external fun nativeSetCrashStage(stage: String)
+
+    @JvmStatic
     external fun nativeRegisterBridgeActivity(activity: android.app.Activity)
 
     @JvmStatic

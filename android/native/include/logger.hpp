@@ -5,6 +5,8 @@
 namespace mobile_launcher {
 
 void capture_standard_streams();
+void install_crash_signal_breadcrumbs();
+void set_crash_stage(const char* stage);
 void append_game_log(const char* source, const char* message);
 
 inline void log_info(const char* message) {

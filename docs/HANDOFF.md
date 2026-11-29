@@ -1,7 +1,7 @@
 # Performance Fork Session Handoff (`opt/perf`)
 
-> **Last Updated:** 2026-11-29 (Session 0 — Audit, Baseline APK Verified & Planning)
-> **Next Ticket ID:** `P0.1`
+> **Last Updated:** 2026-11-29 (Session 1 — `P0.1` Complete)
+> **Next Ticket ID:** `P0.2`
 
 ---
 
@@ -12,7 +12,7 @@
 - **Remotes:**
   - `origin`: `https://github.com/Khuraie/tML-Pocket-Launcher.git` (forked from upstream)
   - `upstream`: `https://github.com/FireworkSky/tML-Pocket-Launcher.git`
-- **Pinned Commits:**
+- **Pinned Commits (unchanged in Session 1):**
   - Repo `main` base: `f4c31113e8f4e71f80e9775c7d492467524fd218`
   - `external/SDL`: `a11d64ff44fdeb22af604d7bc1c77e941bfd0d67` (`RotatingArtDev/SDL.git`)
   - `external/FNA3D`: `d8f5025adc24e0afdd2c747e2c93b7b03f34616d` (`RotatingArtDev/FNA3D.git`)
@@ -20,39 +20,36 @@
   - `external/FAudio`: `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` (`RotatingArtDev/FAudio.git`)
   - `external/tML-Pocket-Patches`: `1264be068f0eec431636baedaa70a23ea6dc2154` (`FireworkSky/tML-Pocket-Patches.git`)
 - **Submodules Requiring Separate Forks Before Modification:**
-  - `external/tML-Pocket-Patches` → fork to `Khuraie/tML-Pocket-Patches` before `P0.2` / `P2.1`.
+  - `external/tML-Pocket-Patches` → **fork to `Khuraie/tML-Pocket-Patches` before `P0.2` / `P2.1`** (next ticket!).
   - `external/FNA3D` → fork to `Khuraie/FNA3D` before `P1.1` / `P1.2` (also update pinned SHA in `scripts/checks/check-native-sources.ps1` when advancing).
-  - `external/SDL` → **no fork needed yet**; `android/native/CMakeLists.txt` fetches SDL3 via `FetchContent` (`8cddfc209463...`) and applies patches from `android/native/cmake/` (prefer adding small CMake patch files over forking SDL3 unless changes grow large).
+  - `external/SDL` → **no fork needed yet**; `android/native/CMakeLists.txt` fetches SDL3 via `FetchContent` (`8cddfc209463...`) and applies patches from `android/native/cmake/`.
   - `external/FAudio` → **no fork needed yet** (`XNA_Song.c` already streams OGG via `stb_vorbis`).
 
 ---
 
-## 2. Verified Toolchain & Reference Environment
+## 2. Completed Changes in Session 1 (`P0.1`)
 
-| Tool / Component | Required | Installed / Verified | Status |
-| --- | --- | --- | --- |
-| `.NET SDK` | `10.0.101+` (`global.json`) | `10.0.102` (`MSBuild 18.0.7`) | PASS |
-| `Java (JDK)` | **JDK 21** (`jvmToolchain(21)`) | `C:\Tools\jdk-21` (`Temurin 21.0.13.1+2 LTS`) — pass `JAVA_HOME=C:\Tools\jdk-21` / `-Porg.gradle.java.installations.paths=C:\Tools\jdk-21` (system `JAVA_HOME` remains `C:\Tools\jdk-25`) | PASS |
-| `Android SDK` | Platform `37` | `C:\Android\Sdk\platforms\android-37.0` (rev 2); User `ANDROID_HOME` & `ANDROID_SDK_ROOT` set to `C:\Android\Sdk` | PASS |
-| `Android NDK` | `30.0.14904198 rc1` | `C:\Android\Sdk\ndk\30.0.14904198` | PASS |
-| `CMake` | `3.22.1` | `C:\Android\Sdk\cmake\3.22.1` | PASS |
-| `Node.js` / `npm` | `22+` | `v24.11.1` / `npm 11.6.2` | PASS |
-| `Python` | `3.10+` | `3.14.0` | PASS |
-| `adb` | Any current | `1.0.41` (`37.0.1` in `C:\Android\Sdk\platform-tools`) | PASS |
-| `cargo` / `cargo-ndk` | Phase 3 only (gated) | `rustup` present, no toolchain installed (intentionally deferred until Phase 3 gate) | DEFERRED |
-| Local tModLoader ref | Terraria `1.4.4.9` / tML `2026.09.3.1` | `C:\Program Files (x86)\Steam\steamapps\common\tModLoader` (`1.4.4.9+2026.09.3.1`) | PASS |
-| CoreCLR runtime archive | `10.0.4` | `android/app/src/main/assets/runtime/dotnet.tar.xz` verified by `check-runtime.ps1` | PASS |
+1. **Debug-Only CoreCLR Diagnostics Port (`GameRuntime.kt`):**
+   - Added `configureDiagnostics()` gated strictly by `BuildConfig.DEBUG` (zero overhead/no-op in release builds).
+   - Opt-in via `cache/dotnet-diag.port` (written/removed via `adb shell run-as app.com.tmlpocket` by `scripts/perf/capture-profile.ps1`) or preference `dotnetDiagnostics=true`.
+   - Sets `DOTNET_EnableDiagnostics=1` and `DOTNET_DiagnosticPorts` (default `127.0.0.1:9000,nosuspend,connect`, compatible with `adb reverse tcp:9000 tcp:9001` + `dotnet-dsrouter`).
+2. **Async-Signal-Safe Native Crash Breadcrumbs (`logger.hpp`, `logger.cpp`, `jni_entry.cpp`, `NativeCoreClr.kt`, `GameCrashReports.kt`):**
+   - Installed `SA_SIGINFO | SA_ONSTACK | SA_RESETHAND` handler for `SIGSEGV`, `SIGABRT`, and `SIGBUS` in `libmain.so` (`JNI_OnLoad`).
+   - Maintains a dedicated lock-free `crash_log_fd` kept stable across `game-process.log` rotations via `dup2`, plus double-buffered lock-free `crash_stage_buffers` updated via `NativeCoreClr.nativeSetCrashStage()` from `GameCrashReports`.
+   - On fatal signal, writes one async-signal-safe `[fatal-signal]` line (automatically prioritized by `CrashDiagnostics.processLog()`) using pure stack formatting + `write()`, then restores and chains to the saved Android `debuggerd` handler so full tombstones remain intact for `NativeTombstone.kt`.
+3. **Profiling Capture Script (`scripts/perf/capture-profile.ps1`):**
+   - Automates opt-in flag toggling (`-EnableDiagnostics` / `-DisableDiagnostics`), `adb reverse` + `dotnet-dsrouter server-server`, timed `dotnet-trace collect --format speedscope`, `dotnet-gcdump collect`, optional Perfetto (`-IncludePerfetto`), and pulling `dotnet-runtime.log`, `game-process.log`, `dumpsys gfxinfo framestats`, and `dumpsys meminfo` into gitignored `build/perf-captures/<timestamp>/`.
+   - Supports `-DryRun` for tool discovery (`adb`, `dotnet-dsrouter`, `dotnet-trace`, `dotnet-gcdump`) and plan validation without a device attached.
 
 ---
 
-## 3. Baseline Build Verification Status — ALL GREEN
+## 3. Verification & Benchmark Status
 
-- `.\scripts\build\prepare-game-references.ps1 -TmlRoot "C:\Program Files (x86)\Steam\steamapps\common\tModLoader"` → **PASS** (compile-only refs staged in gitignored `build/game-references/`).
-- `.\scripts\checks\check-runtime.ps1` → **PASS**.
-- `.\scripts\checks\check-native-sources.ps1` → **PASS** (all 3 pinned native submodules verified).
-- Managed build (`dotnet build MobileLauncher.slnx -c Release -m:4 "-p:DirectoryBuildPropsPath=C:\MTPort\managed\Directory.Build.props"`) → **PASS** (6 projects, 0 errors, 0 warnings).
-- **Android ARM64 Debug APK (`:app:assembleDebug`)** → **PASS** (`BUILD SUCCESSFUL in 3m 59s`, RAM-safe `--max-workers=2` + `CMAKE_BUILD_PARALLEL_LEVEL=4`), output at `android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk`.
-- **`.\scripts\checks\check-apk.ps1`** → **PASS** (all required `lib/arm64-v8a/*.so`, launcher/control/UI/runtime assets present, zero Terraria game resources packaged, `libmain` & converter `DT_NEEDED` closure verified).
+- **Managed Build (`dotnet build MobileLauncher.slnx -c Release -m:4 "-p:DirectoryBuildPropsPath=C:\MTPort\managed\Directory.Build.props"`):** PASS (0 warnings, 0 errors).
+- **Android ARM64 Debug APK (`:app:assembleDebug` with `--max-workers=2`, JDK 21, `ANDROID_HOME=C:\Android\Sdk`, `CMAKE_BUILD_PARALLEL_LEVEL=4`):** PASS (`BUILD SUCCESSFUL in 41s`).
+- **`.\scripts\checks\check-apk.ps1`:** PASS (all native libs/assets present, zero game resources packaged, `libmain` & converter `DT_NEEDED` closure verified).
+- **`.\scripts\perf\capture-profile.ps1 -DryRun`:** PASS (`adb` discovered; host `.NET` global tools `dotnet-dsrouter`, `dotnet-trace`, `dotnet-gcdump` are not yet installed and can be added via `dotnet tool install -g ...` before on-device capture).
+- **Benchmark / Profile Deltas:** Not yet measured (Session 1 builds the `P0.1` capture harness; no device attached during build verification).
 
 ---
 
@@ -82,17 +79,8 @@ Pop-Location
 
 ---
 
-## 5. Completed Changes in Session 0
+## 5. Next Session Entry Point
 
-- Forked `FireworkSky/tML-Pocket-Launcher` → `Khuraie/tML-Pocket-Launcher`, cloned into `c:\MTPort`, configured `upstream`, branched `opt/perf` off `main`, initialized all submodules recursively.
-- Installed portable Temurin JDK 21 (`C:\Tools\jdk-21`), configured `ANDROID_HOME=C:\Android\Sdk`, installed NDK `30.0.14904198 rc1` and Android SDK Platform `37.0` (rev 2).
-- Verified clean end-to-end baseline ARM64 debug APK build + `check-apk.ps1` pass.
-- Authored `docs/PERF_PLAN.md` (atomic tickets `P0.1`–`P3.2` + zero-code Snapdragon 8 Gen 2 / MagicOS tweaks) and `docs/HANDOFF.md`.
-- Zero source/code edits made in Session 0.
-
----
-
-## 6. Next Session Entry Point
-
-- **Exact Next Ticket:** `P0.1` — *CoreCLR Diagnostics Port, Profiling Capture Script & Native Crash Signal Breadcrumbs* (see `docs/PERF_PLAN.md`).
-- **Pre-flight in Next Session:** Read `docs/HANDOFF.md` and `docs/PERF_PLAN.md`, run `git status` and `git submodule status`, then execute **only `P0.1`**.
+- **Exact Next Ticket:** `P0.2` — *CoreCLR `.NET 10` GC & JIT Tuning (Zero Gameplay Logic Changes)* (see `docs/PERF_PLAN.md`).
+- **Prerequisite for `P0.2`:** Fork `FireworkSky/tML-Pocket-Patches` → `Khuraie/tML-Pocket-Patches` (and repoint `external/tML-Pocket-Patches` in `.gitmodules` / submodule remote) before editing `PatchSession.cs` or adding `Performance/GcTuningPatch.cs`.
+- **Pre-flight in Next Session:** Read `docs/HANDOFF.md` and `docs/PERF_PLAN.md`, run `git status` and `git submodule status`, then execute **only `P0.2`**.

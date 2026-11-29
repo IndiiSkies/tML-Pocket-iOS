@@ -5,6 +5,7 @@ import android.os.Build
 import android.system.Os
 import android.util.Log
 import app.com.tmlpocket.feature.installation.TouchDrawings
+import app.com.tmlpocket.BuildConfig
 import app.com.tmlpocket.R
 import app.com.tmlpocket.BuildConfig
 import app.com.tmlpocket.core.platform.AndroidBridge
@@ -17,10 +18,13 @@ import app.com.tmlpocket.feature.renderers.RendererPluginAssetStager
 import app.com.tmlpocket.feature.renderers.RendererPluginRepository
 import app.com.tmlpocket.feature.renderers.RendererSelection
 import java.io.File
+import org.json.JSONObject
 
 object GameRuntime {
     const val THREAD_STACK_BYTES = 8L * 1024 * 1024
     private const val TAG = "tMLPocketCoreClr"
+    private const val DIAGNOSTIC_PORT_FILE = "dotnet-diag.port"
+    private const val DEFAULT_DIAGNOSTIC_PORTS = "127.0.0.1:9000,nosuspend,connect"
     private val cryptoLoadLock = Any()
     private var cryptoLibraryLoaded = false
 
@@ -59,6 +63,7 @@ object GameRuntime {
         setEnvironment("TML_CPU_SCHEDULING", preferences.optString("cpuScheduling", "system"))
         // CoreCLR parses this setting as a hexadecimal byte count before creating managed threads.
         setEnvironment("DOTNET_Thread_DefaultStackSize", THREAD_STACK_BYTES.toString(16))
+        configureDiagnostics(context, preferences)
         configureXiaomiStartup(context, forStore = false)
         val renderResolution = preferences.optInt("renderResolutionPercent", 100)
         setEnvironment("TML_RENDER_RESOLUTION_PERCENT", renderResolution.toString())
@@ -143,7 +148,27 @@ object GameRuntime {
         Log.i(TAG, "Xiaomi CoreCLR startup profile enabled (store=$forStore, model=${Build.MODEL}, SDK=${Build.VERSION.SDK_INT}, managed thread stack=1 MiB)")
     }
 
-    private fun applyRendererSelection(context: Context, preferences: org.json.JSONObject) {
+    private fun configureDiagnostics(context: Context, preferences: JSONObject) {
+        if (!BuildConfig.DEBUG) return
+        val flagFile = File(context.cacheDir, DIAGNOSTIC_PORT_FILE)
+        val enabledByPref = preferences.optBoolean("dotnetDiagnostics", false)
+        if (!flagFile.isFile && !enabledByPref) return
+
+        val fromFile = if (flagFile.isFile) {
+            runCatching { flagFile.readText(Charsets.UTF_8).lineSequence().firstOrNull()?.trim().orEmpty() }
+                .getOrDefault("")
+        } else ""
+        val configured = fromFile.ifBlank { preferences.optString("dotnetDiagnosticPorts", "").trim() }
+        val ports = configured
+            .takeIf { it.isNotEmpty() && it.length <= 256 && it.none { ch -> ch.code < 0x20 } }
+            ?: DEFAULT_DIAGNOSTIC_PORTS
+
+        setEnvironment("DOTNET_EnableDiagnostics", "1")
+        setEnvironment("DOTNET_DiagnosticPorts", ports)
+        Log.i(TAG, "CoreCLR diagnostics enabled: $ports")
+    }
+
+    private fun applyRendererSelection(context: Context, preferences: JSONObject) {
         val identity = preferences.optString("rendererPlugin", "native")
         if (identity == "native") {
             setEnvironment("TML_GLES_DISCARD_TARGETS", if (preferences.optBoolean("glesDiscardTargets")) "1" else "0")

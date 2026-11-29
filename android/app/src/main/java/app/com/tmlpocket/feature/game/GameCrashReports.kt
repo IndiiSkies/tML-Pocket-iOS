@@ -17,12 +17,14 @@ import java.util.zip.ZipOutputStream
 import java.util.UUID
 import org.json.JSONObject
 
-/** The launcher reads this journal after :game dies; no fatal-signal handler is replaced. */
+/** The launcher reads this journal after :game dies; native signal breadcrumbs chain back to debuggerd. */
 internal object GameCrashReports {
     private const val TAG = "tMLPocketLauncher"
     private const val LIMIT = 512 * 1024
     private var capture: java.lang.Process? = null
     private var capturedSession: String? = null
+    @Volatile private var nativeStageReady = false
+    @Volatile private var latestStage = ""
 
     data class Report(val session: String, val text: String)
 
@@ -117,15 +119,31 @@ internal object GameCrashReports {
 
     fun startGameLog(context: Context, session: String) {
         val file = File(directory(context, session), "game-process.log")
-        if (!app.com.tmlpocket.core.platform.NativeCoreClr.nativeStartGameLog(file.absolutePath))
+        if (app.com.tmlpocket.core.platform.NativeCoreClr.nativeStartGameLog(file.absolutePath)) {
+            nativeStageReady = true
+            val stage = latestStage
+            if (stage.isNotEmpty()) {
+                runCatching { app.com.tmlpocket.core.platform.NativeCoreClr.nativeSetCrashStage(stage) }
+            }
+        } else {
             Log.w(TAG, "Could not open game process log")
+        }
     }
 
     fun stage(context: Context, session: String, detail: String) {
+        val trimmed = detail.take(255)
+        latestStage = trimmed
+        if (nativeStageReady) {
+            runCatching { app.com.tmlpocket.core.platform.NativeCoreClr.nativeSetCrashStage(trimmed) }
+        }
         runCatching { write(File(directory(context, session), "stage"), detail.take(2000)) }
     }
 
     fun firstFrame(context: Context, session: String) {
+        latestStage = "first-frame-presented"
+        if (nativeStageReady) {
+            runCatching { app.com.tmlpocket.core.platform.NativeCoreClr.nativeSetCrashStage(latestStage) }
+        }
         runCatching { write(File(directory(context, session), "first-frame"), "presented") }
     }
 
