@@ -1,7 +1,7 @@
 # Performance Fork Session Handoff (`opt/perf`)
 
-> **Last Updated:** 2026-11-30 (Session 2 — `P0.2` Complete)
-> **Next Ticket ID:** `P0.3`
+> **Last Updated:** 2026-11-30 (Session 3 — `P0.3` Complete)
+> **Next Ticket ID:** `P1.1`
 
 ---
 
@@ -18,36 +18,41 @@
   - `external/FNA3D`: `d8f5025adc24e0afdd2c747e2c93b7b03f34616d` (`RotatingArtDev/FNA3D.git`)
   - `external/FNA3D/MojoShader`: `860c6c1723d1522b6dc93a012339a49250e683a3` (`RotatingArtDev/mojoshader.git`)
   - `external/FAudio`: `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` (`RotatingArtDev/FAudio.git`)
-  - `external/tML-Pocket-Patches`: `3fb86ef1f5c4c11a66302b73080c10499e84d4b8` (`Khuraie/tML-Pocket-Patches.git`, branch `opt/perf`, forked from `FireworkSky/tML-Pocket-Patches.git` at `1264be068f0eec431636baedaa70a23ea6dc2154`)
+  - `external/tML-Pocket-Patches`: `6a99b62e69f38cd51406b1195d96d713b99d7329` (`Khuraie/tML-Pocket-Patches.git`, branch `opt/perf`, forked from `FireworkSky/tML-Pocket-Patches.git` at `1264be068f0eec431636baedaa70a23ea6dc2154`)
 - **Submodules Requiring Separate Forks Before Modification:**
-  - `external/tML-Pocket-Patches` → **forked in Session 2** (`https://github.com/Khuraie/tML-Pocket-Patches.git`, `.gitmodules` updated and synced; `opt/perf` branch committed locally, awaiting user push confirmation).
-  - `external/FNA3D` → fork to `Khuraie/FNA3D` before `P1.1` / `P1.2` (also update pinned SHA in `scripts/checks/check-native-sources.ps1` when advancing).
+  - `external/tML-Pocket-Patches` → forked to `Khuraie/tML-Pocket-Patches.git` on `opt/perf` (`6a99b62e69f38cd51406b1195d96d713b99d7329`, local commits awaiting user push confirmation).
+  - `external/FNA3D` → **fork to `Khuraie/FNA3D` before `P1.1` / `P1.2`** (update `.gitmodules` and pinned SHA in `scripts/checks/check-native-sources.ps1` when advancing).
   - `external/SDL` → **no fork needed yet**; `android/native/CMakeLists.txt` fetches SDL3 via `FetchContent` (`8cddfc209463...`) and applies patches from `android/native/cmake/`.
   - `external/FAudio` → **no fork needed yet** (`XNA_Song.c` already streams OGG via `stb_vorbis`).
 
 ---
 
-## 2. Completed Changes in Session 2 (`P0.2`)
+## 2. Completed Changes in Session 3 (`P0.3`)
 
-1. **Forked & Repointed `external/tML-Pocket-Patches`:**
-   - Created GitHub fork `Khuraie/tML-Pocket-Patches`, updated `.gitmodules` and synced submodule remotes (`origin` → `Khuraie/tML-Pocket-Patches.git`, `upstream` → `FireworkSky/tML-Pocket-Patches.git`), created `opt/perf` branch off `1264be068f0eec431636baedaa70a23ea6dc2154`, and added `.gitignore` (`bin/`, `obj/`).
-2. **CoreCLR `.NET 10` GC & Tiered JIT/PGO Tuning (`GameRuntime.kt`, `capture-profile.ps1`):**
-   - Added `configureGcAndJit()` in `GameRuntime.kt` setting `DOTNET_GCDynamicAdaptationMode=0`, `DOTNET_gcServer=0`, `DOTNET_gcConcurrent=1`, `DOTNET_TieredCompilation=1`, `DOTNET_TieredPGO=1`, and `DOTNET_TC_QuickJitForLoops=1` by default, with toggleable `LauncherSettings` preferences (`gcTuning`, `jitTieredPgo`, `jitCallCountThreshold` formatted as CoreCLR hex `DOTNET_TC_CallCountThreshold`, `gcSustainedLowLatency`, and per-knob overrides), `Os.getenv` overrides, and debug-only `cache/dotnet-perf.env` overrides (`BuildConfig.DEBUG`).
-   - Added `-PerfEnvSpec` and `-ClearPerfEnv` to `scripts/perf/capture-profile.ps1` so A/B experiments (`DOTNET_*` / `TML_PERF_*`) can be toggled via `adb shell run-as` without rebuilding.
-3. **Opt-In Safe-Boundary GC Patch (`external/tML-Pocket-Patches/Performance/GcTuningPatch.cs`, `PatchSession.cs`):**
-   - Safe-by-default (`TML_PERF_GC_TUNING=0` unless opted in via `gcSustainedLowLatency=true`, `TML_PERF_GC_TUNING=1`, or `mobile-perf-gc`).
-   - Switches `GCSettings.LatencyMode` to `GCLatencyMode.SustainedLowLatency` during active gameplay (`!Main.dedServ && !Main.gameMenu && !Main.gamePaused`), restores `GCLatencyMode.Interactive` on pause/menu/world-exit/unload/shutdown (safely catching `InvalidOperationException` if unsupported), and triggers debounced `GC.Collect(2, GCCollectionMode.Optimized, blocking: false)` on safe boundaries (`ModContent.Load`, `ModLoader.Unload`, `WorldGen.FinishPlayWorld`, `WorldGen.SaveAndQuitCallBack`, menu/pause transitions, and boss death in `NPC.checkDead`).
+1. **Evicted Idle Chromium WebView from `:game` (`GameActivity.kt`, `GameOverlay.kt`):**
+   - Removed unconditional `GameOverlay` instantiation in `GameActivity.onCreate()` (retaining only `WebView.setDataDirectorySuffix("game")`).
+   - Added `ensureOverlay()` to instantiate `GameOverlay` lazily only for interactive prompts (`showTextPrompt`, `messageboxShowMessageBox`) or fatal errors (`showLibraryLoadError`, `main()` failure), passing buffered `startupHistory`.
+   - Added `releaseOverlayIfIdle()` (posted after `finishPrompt` when `!interactive`) and a `disposed` guard in `onRenderProcessGone` so dismissing a prompt tears down and destroys the `WebView`.
+   - Replaced WebView-backed notices in `GameActivity.showGameNotice()` with a lightweight native `TextView` banner (`noticeBanner`).
+2. **Trimmed Background Launcher WebView (`MainActivity.kt`):**
+   - Added `GameActivity.RESULT_FIRST_FRAME` signal in `hideStartupStatus()` -> `launchProgressReceiver()` and `MainActivity.onStop()` to call `pauseLauncherWebView()` (`web.onPause()`, `web.pauseTimers()`, `web.clearCache(false)`), plus `onTrimMemory(TRIM_MEMORY_UI_HIDDEN+)` RAM cache clearing and `resumeLauncherWebView()` in `onResume()`.
+3. **Render-Resolution Scaling & Vulkan `SDL_GPU` Present Synchronization (`AndroidDisplayResolution.cs`, `ImportedGameCompatibility.cs`, `LauncherSettings.kt`, `GameRuntime.kt`, `FullscreenPresentPatch.cs`, `PatchSession.cs`):**
+   - Expanded `AndroidDisplayResolution.Scale` and `LauncherSettings` (`renderResolutionPercent`) from `{60, 75}` to bounded 5% steps in `50..100` (`IsValidScalePercent`, clamping negative/small dimensions safely), added `RecommendPercentForDisplay` (default `80%` on QHD+ `>= 1400 px` short side when unset), and wired `"auto"` / env override support in `ImportedGameCompatibility.cs` and `GameRuntime.kt`.
+   - Updated `FullscreenPresentPatch.ResetPrefix` and `PresentPrefix` (passing `IAndroidBridge`) to fall back to `bridge.TryGetDisplaySize` when `EglSurfaceSize` is unavailable (`SDL_GPU` Vulkan), keeping SDL window size synchronized across scaled backbuffers while letting `SDLGPU_SwapBuffers` blit cleanly to the acquired Vulkan swapchain texture.
+4. **Audio Audit & AAudio Buffer Headroom (`GameRuntime.kt` + tModLoader / SDL3 / FAudio inspection):**
+   - Verified in `SDL_aaudio.c` / `SDL_audio.c` that AAudio enables `AAUDIO_PERFORMANCE_MODE_LOW_LATENCY` without `SDL_AUDIO_DEVICE_SAMPLE_FRAMES`; wired `SDL_AUDIO_DEVICE_SAMPLE_FRAMES=1024` (configurable `256..4096` via `audioSampleFrames`, `Os.getenv`, or `dotnet-perf.env`) in `GameRuntime.kt`.
+   - Audited `tModLoader.dll` (`MusicLoader`, `TmodFile.CacheFiles`, `OGGAudioTrack`, `MP3AudioTrack`, `ASoundEffectBasedAudioTrack`): entries >128 KiB are skipped from `cachedBytes` and streamed via `EntryReadStream` + `DynamicSoundEffectInstance` in 4 KiB chunks (`byte[4096]` + `float[2048]`), with no full-track PCM retention.
 
 ---
 
 ## 3. Verification & Benchmark Status
 
 - **Managed Build (`dotnet build MobileLauncher.slnx -c Release -m:4 "-p:DirectoryBuildPropsPath=C:\MTPort\managed\Directory.Build.props"`):** PASS (0 warnings, 0 errors).
-- **C# Whitespace Check (`dotnet format whitespace external/tML-Pocket-Patches/MobileLauncher.Patches.csproj --no-restore --verify-no-changes --include Performance/GcTuningPatch.cs PatchSession.cs`):** PASS.
-- **Android ARM64 Debug APK (`:app:assembleDebug` with `--max-workers=2`, JDK 21, `ANDROID_HOME=C:\Android\Sdk`, `CMAKE_BUILD_PARALLEL_LEVEL=4`):** PASS (`BUILD SUCCESSFUL in 1m 1s`).
-- **`.\scripts\checks\check-apk.ps1`:** PASS (all native libs/assets present, zero game resources packaged, `libmain` & converter `DT_NEEDED` closure verified; `MobileLauncher.Patches.Performance.GcTuningPatch` verified in packaged `MobileLauncher.Patches.dll`).
-- **`.\scripts\perf\capture-profile.ps1 -DryRun -PerfEnvSpec "DOTNET_GCDynamicAdaptationMode=0;TML_PERF_GC_TUNING=1"`:** PASS.
-- **Benchmark / Profile Deltas:** Not yet measured (no Android device attached during Session 2; on-device A/B comparison pending device run).
+- **C# Whitespace Check (`dotnet format whitespace ... --no-restore --verify-no-changes --include ...` on modified files in `MobileLauncher.Patches` & `MobileLauncher.Bootstrap`):** PASS.
+- **Managed Unit Check (`AndroidDisplayResolution` edge cases — 23 assertions covering 5% steps, invalid values, QHD+ preset, `minWidth`/`minHeight` clamping, small displays, negative min dims, and invalid display size exception):** PASS.
+- **Android ARM64 Debug APK (`:app:assembleDebug` with `--max-workers=2`, JDK 21, `ANDROID_HOME=C:\Android\Sdk`, `CMAKE_BUILD_PARALLEL_LEVEL=4`):** PASS (`BUILD SUCCESSFUL in 1m`).
+- **`.\scripts\checks\check-apk.ps1 -ApkPath "android\app\build\outputs\apk\debug\app-arm64-v8a-debug.apk"`:** PASS (all native libs/assets present, zero game resources packaged, `libmain` & converter `DT_NEEDED` closure verified).
+- **On-Device `dumpsys meminfo app.com.tmlpocket:game` / Benchmark Deltas:** Not yet measured (no Android device attached during Session 3; `adb devices` empty).
 
 ---
 
@@ -80,6 +85,7 @@ Pop-Location
 
 ## 5. Next Session Entry Point
 
-- **Exact Next Ticket:** `P0.3` — *WebView RAM Reclamation, Render-Resolution Scaling Audit & Audio Audit* (see `docs/PERF_PLAN.md`).
-- **Pending Push Note (Requires User Confirmation):** Local commits exist on `opt/perf` in both `c:\MTPort` and `external/tML-Pocket-Patches` (`3fb86ef1f5c4c11a66302b73080c10499e84d4b8`). Do not push either repo without explicit confirmation.
-- **Pre-flight in Next Session:** Read `docs/HANDOFF.md` and `docs/PERF_PLAN.md`, run `git status` and `git submodule status`, then execute **only `P0.3`**.
+- **Exact Next Ticket:** `P1.1` — *FNA3D `SDL_GPU` Vulkan Audit: State-Bind Coalescing, Buffer Cycling & Custom `Effect` Shaders* (see `docs/PERF_PLAN.md`).
+- **Prerequisite Before `P1.1`:** Fork `RotatingArtDev/FNA3D` to `Khuraie/FNA3D` (repoint `.gitmodules` and update the pinned `external/FNA3D` SHA in `scripts/checks/check-native-sources.ps1` when committing FNA3D changes).
+- **Pending Push Note (Requires User Confirmation):** Local commits exist on `opt/perf` in both `c:\MTPort` and `external/tML-Pocket-Patches` (`6a99b62e69f38cd51406b1195d96d713b99d7329`). Do not push either repo without explicit confirmation.
+- **Pre-flight in Next Session:** Read `docs/HANDOFF.md` and `docs/PERF_PLAN.md`, run `git status` and `git submodule status`, then execute **only `P1.1`**.

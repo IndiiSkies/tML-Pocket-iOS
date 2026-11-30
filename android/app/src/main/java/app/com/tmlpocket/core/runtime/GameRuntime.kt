@@ -3,7 +3,9 @@ package app.com.tmlpocket.core.runtime
 import android.content.Context
 import android.os.Build
 import android.system.Os
+import android.util.DisplayMetrics
 import android.util.Log
+import android.view.WindowManager
 import app.com.tmlpocket.feature.installation.TouchDrawings
 import app.com.tmlpocket.BuildConfig
 import app.com.tmlpocket.R
@@ -26,7 +28,10 @@ object GameRuntime {
     private const val DIAGNOSTIC_PORT_FILE = "dotnet-diag.port"
     private const val DEFAULT_DIAGNOSTIC_PORTS = "127.0.0.1:9000,nosuspend,connect"
     private const val PERF_ENV_FILE = "dotnet-perf.env"
-    private val PERF_ENV_KEY_REGEX = Regex("^(DOTNET_[A-Za-z0-9_]+|TML_PERF_[A-Za-z0-9_]+)$")
+    private const val DEFAULT_AUDIO_SAMPLE_FRAMES = 1024
+    private const val QHD_PLUS_MIN_DIMENSION = 1400
+    private const val QHD_PLUS_DEFAULT_RENDER_PERCENT = 80
+    private val PERF_ENV_KEY_REGEX = Regex("^(DOTNET_[A-Za-z0-9_]+|TML_(?:PERF_[A-Za-z0-9_]+|RENDER_RESOLUTION_PERCENT)|SDL_AUDIO_DEVICE_SAMPLE_FRAMES)$")
     private val PERF_ENV_VALUE_REGEX = Regex("^[A-Za-z0-9_.,:-]{1,128}$")
     private val HEX_VALUE_REGEX = Regex("^[0-9a-fA-F]{1,8}$")
     private val cryptoLoadLock = Any()
@@ -67,10 +72,11 @@ object GameRuntime {
         setEnvironment("TML_CPU_SCHEDULING", preferences.optString("cpuScheduling", "system"))
         // CoreCLR parses this setting as a hexadecimal byte count before creating managed threads.
         setEnvironment("DOTNET_Thread_DefaultStackSize", THREAD_STACK_BYTES.toString(16))
+        val debugEnv = loadDebugPerfEnvOverrides(context)
         configureDiagnostics(context, preferences)
-        configureGcAndJit(context, preferences)
+        configureGcAndJit(preferences, debugEnv)
         configureXiaomiStartup(context, forStore = false)
-        val renderResolution = preferences.optInt("renderResolutionPercent", 100)
+        val renderResolution = resolveRenderResolutionPercent(context, preferences, debugEnv)
         setEnvironment("TML_RENDER_RESOLUTION_PERCENT", renderResolution.toString())
         setEnvironment("TML_FIXED_2400_1080", if (preferences.optBoolean("fixed1080p")) "1" else "0")
         setEnvironment("FNA_PLATFORM_BACKEND", "SDL2")
@@ -80,7 +86,10 @@ object GameRuntime {
         applyRendererSelection(context, preferences)
         setEnvironment("SDL_TOUCH_MOUSE_EVENTS", "0")
         setEnvironment("SDL_MOUSE_TOUCH_EVENTS", "0")
+        val audioSampleFrames = resolveAudioSampleFrames(preferences, debugEnv)
         setEnvironment("SDL_AUDIODRIVER", "aaudio")
+        setEnvironment("SDL_AUDIO_DEVICE_SAMPLE_FRAMES", audioSampleFrames.toString())
+        Log.i(TAG, "Audio config: driver=aaudio, sampleFrames=$audioSampleFrames, renderResolution=$renderResolution%")
 
         check(NativeCoreClr.nativeChdir(prepared.workingDirectory) == 0) {
             "runtime: failed to change working directory to ${prepared.workingDirectory}"
@@ -173,8 +182,54 @@ object GameRuntime {
         Log.i(TAG, "CoreCLR diagnostics enabled: $ports")
     }
 
-    private fun configureGcAndJit(context: Context, preferences: JSONObject) {
-        val debugEnv = loadDebugPerfEnvOverrides(context)
+    private fun resolveRenderResolutionPercent(
+        context: Context,
+        preferences: JSONObject,
+        debugEnv: Map<String, String>,
+    ): Int {
+        fun validScale(raw: Int?): Int? = raw?.takeIf { it in 50..100 && it % 5 == 0 }
+
+        validScale(debugEnv["TML_RENDER_RESOLUTION_PERCENT"]?.toIntOrNull())?.let { return it }
+        validScale(Os.getenv("TML_RENDER_RESOLUTION_PERCENT")?.trim()?.toIntOrNull())?.let { return it }
+        if (preferences.has("renderResolutionPercent")) {
+            return validScale(preferences.optInt("renderResolutionPercent", 100)) ?: 100
+        }
+        if (preferences.optBoolean("fixed1080p")) return 100
+        val (width, height) = physicalDisplayDimensions(context)
+        return if (minOf(width, height) >= QHD_PLUS_MIN_DIMENSION) QHD_PLUS_DEFAULT_RENDER_PERCENT else 100
+    }
+
+    private fun physicalDisplayDimensions(context: Context): Pair<Int, Int> {
+        val windowManager = context.getSystemService(WindowManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = windowManager?.currentWindowMetrics?.bounds
+            if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
+                return bounds.width() to bounds.height()
+            }
+        } else {
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            windowManager?.defaultDisplay?.getRealMetrics(metrics)
+            if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
+                return metrics.widthPixels to metrics.heightPixels
+            }
+        }
+        return context.resources.displayMetrics.let { it.widthPixels to it.heightPixels }
+    }
+
+    private fun resolveAudioSampleFrames(
+        preferences: JSONObject,
+        debugEnv: Map<String, String>,
+    ): Int {
+        fun validFrames(raw: Int?): Int? = raw?.takeIf { it in 256..4096 }
+
+        return validFrames(debugEnv["SDL_AUDIO_DEVICE_SAMPLE_FRAMES"]?.toIntOrNull())
+            ?: validFrames(Os.getenv("SDL_AUDIO_DEVICE_SAMPLE_FRAMES")?.trim()?.toIntOrNull())
+            ?: validFrames(if (preferences.has("audioSampleFrames")) preferences.optInt("audioSampleFrames", DEFAULT_AUDIO_SAMPLE_FRAMES) else null)
+            ?: DEFAULT_AUDIO_SAMPLE_FRAMES
+    }
+
+    private fun configureGcAndJit(preferences: JSONObject, debugEnv: Map<String, String>) {
         val applied = linkedMapOf<String, String>()
 
         fun applySetting(envName: String, value: String) {
@@ -250,7 +305,9 @@ object GameRuntime {
         applySetting("TML_PERF_GC_TUNING", gcLowLatency)
 
         for ((key, value) in debugEnv) {
-            if (!applied.containsKey(key)) {
+            if (!applied.containsKey(key) &&
+                key != "TML_RENDER_RESOLUTION_PERCENT" &&
+                key != "SDL_AUDIO_DEVICE_SAMPLE_FRAMES") {
                 applySetting(key, value)
             }
         }

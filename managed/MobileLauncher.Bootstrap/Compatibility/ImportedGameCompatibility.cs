@@ -103,7 +103,9 @@ public sealed class ImportedGameCompatibility : IDisposable
                 return next();
             }, required: true);
 
-            _ = int.TryParse(Environment.GetEnvironmentVariable("TML_RENDER_RESOLUTION_PERCENT"), out int renderPercent);
+            string? renderResolutionEnv = Environment.GetEnvironmentVariable("TML_RENDER_RESOLUTION_PERCENT");
+            bool autoRenderResolution = string.Equals(renderResolutionEnv, "auto", StringComparison.OrdinalIgnoreCase);
+            _ = int.TryParse(renderResolutionEnv, out int renderPercent);
             bool fixed1080p = Environment.GetEnvironmentVariable("TML_FIXED_2400_1080") == "1";
             var mainType = game.GetType("Terraria.Main", throwOnError: true)!;
             var minWidth = mainType.GetField("minScreenW", Flags);
@@ -113,13 +115,17 @@ public sealed class ImportedGameCompatibility : IDisposable
                 if (bridge.TryGetDisplaySize(out var width, out var height))
                 {
                     (width, height) = AndroidDisplayResolution.NormalizeLandscape(width, height);
+                    int targetPercent = autoRenderResolution
+                        ? AndroidDisplayResolution.RecommendPercentForDisplay(width, height)
+                        : renderPercent;
                     if (fixed1080p)
                     {
                         (width, height) = (2400, 1080);
                     }
-                    else if (renderPercent is 60 or 75)
+                    else if (AndroidDisplayResolution.IsValidScalePercent(targetPercent) &&
+                             targetPercent < AndroidDisplayResolution.MaxScalePercent)
                     {
-                        (width, height) = AndroidDisplayResolution.Scale(width, height, renderPercent,
+                        (width, height) = AndroidDisplayResolution.Scale(width, height, targetPercent,
                             (int?)minWidth?.GetValue(null) ?? 800, (int?)minHeight?.GetValue(null) ?? 720);
                     }
                     args[0] = width;

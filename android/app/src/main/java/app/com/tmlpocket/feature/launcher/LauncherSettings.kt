@@ -69,7 +69,8 @@ class LauncherSettings(private val context: Context) {
                 "glass" -> require(value is Number && value.toInt() in 25..50)
                 "touchOpacity" -> require(value is Number && value.toInt() in 20..100)
                 "rendererPlugin" -> require(value is String && RendererSelection.isValidIdentity(value))
-                "renderResolutionPercent" -> require(value is Int && value in listOf(60, 75, 100))
+                "renderResolutionPercent" -> require(value is Int && value in 50..100 && value % 5 == 0)
+                "audioSampleFrames" -> require(value is Int && value in 256..4096)
                 "background" -> require(value in listOf("none", "diy", "custom"))
                 "backgroundTint" ->
                     require(value is String && Regex("^#[0-9a-fA-F]{6}$").matches(value))

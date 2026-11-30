@@ -26,7 +26,7 @@
 | `external/FNA3D` | `https://github.com/RotatingArtDev/FNA3D.git` | `d8f5025adc24e0afdd2c747e2c93b7b03f34616d` | Built directly via `add_subdirectory` (`libFNA3D_sdl3.so`, SONAME `libFNA3D.so`, `-O2` even in Debug). **Needs fork** before `P1.1`/`P1.2`. |
 | `external/FNA3D/MojoShader` | `https://github.com/RotatingArtDev/mojoshader.git` | `860c6c1723d1522b6dc93a012339a49250e683a3` | Nested submodule under `external/FNA3D`. Fork only if SPIR-V / uniform-buffer changes in `MOJOSHADER_sdl*` are needed in `P1.1`. |
 | `external/FAudio` | `https://github.com/RotatingArtDev/FAudio.git` | `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` | Built directly via `add_subdirectory` (`libFAudio_sdl3.so`, SONAME `libFAudio.so`, `XNASONG=ON`). **No fork needed yet** — `XNA_Song.c` already streams OGG via `stb_vorbis`. |
-| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `3fb86ef1f5c4c11a66302b73080c10499e84d4b8` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`. |
+| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `6a99b62e69f38cd51406b1195d96d713b99d7329` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`. |
 
 > **Important Note (`scripts/checks/check-native-sources.ps1`):** Upstream pins exact commit SHAs for `external/SDL`, `external/FNA3D`, and `external/FAudio` in `scripts/checks/check-native-sources.ps1` (invoked by Gradle's `verifyExternalSources` task). Whenever a native submodule commit is intentionally advanced on our fork, update the corresponding revision entry in `check-native-sources.ps1` in the same ticket.
 
@@ -93,15 +93,17 @@
   - On-device A/B capture (`P0.1` script) comparing Gen 2 blocking pause count, p95/p99 frame times, and peak RSS.
 
 #### `P0.3` — WebView RAM Reclamation, Render-Resolution Scaling Audit & Audio Audit
-- **Status:** `[ ] Pending`
+- **Status:** `[x] Done (Session 3)`
 - **Files Touched:**
   - `android/app/src/main/java/app/com/tmlpocket/feature/game/GameActivity.kt`
   - `android/app/src/main/java/app/com/tmlpocket/feature/game/GameOverlay.kt`
   - `android/app/src/main/java/app/com/tmlpocket/feature/launcher/ui/MainActivity.kt`
+  - `android/app/src/main/java/app/com/tmlpocket/feature/launcher/LauncherSettings.kt`
   - `android/app/src/main/java/app/com/tmlpocket/core/runtime/GameRuntime.kt`
   - `managed/MobileLauncher.Bootstrap/Platform/AndroidDisplayResolution.cs`
   - `managed/MobileLauncher.Bootstrap/Compatibility/ImportedGameCompatibility.cs`
   - `external/tML-Pocket-Patches/Rendering/FullscreenPresentPatch.cs`
+  - `external/tML-Pocket-Patches/PatchSession.cs`
 - **Implementation Scope:**
   - **Evict idle WebView from `:game`:** Make `GameOverlay` lazily created only when a prompt or fatal error actually occurs (using lightweight native `Toast`/native `TextView` banner for notices and startup progress), and `release()` it once dismissed — reclaiming ~150–250 MB RAM inside `:game`.
   - **Trim launcher WebView on game launch:** Pause/trim `MainActivity`'s `WebView` (`web.onPause()`, `web.pauseTimers()`, `ComponentCallbacks2` trim or optional `finish()` after `:game` reaches first frame) so the background launcher process sheds renderer memory.
