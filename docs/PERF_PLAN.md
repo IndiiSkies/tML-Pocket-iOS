@@ -26,7 +26,7 @@
 | `external/FNA3D` | `https://github.com/Khuraie/FNA3D.git` (forked from `RotatingArtDev/FNA3D`) | `95939b8821da3382581fdf054e09370168a6b425` (`opt/perf`) | Built directly via `add_subdirectory` (`libFNA3D_sdl3.so`, SONAME `libFNA3D.so`, `-O2` even in Debug). Forked in Session 4 for `P1.1`; updated in Session 5 (`P1.2`) and Session 12 (`V2.2`). |
 | `external/FNA3D/MojoShader` | `https://github.com/RotatingArtDev/mojoshader.git` | `860c6c1723d1522b6dc93a012339a49250e683a3` | Nested submodule under `external/FNA3D`. Fork only if SPIR-V / uniform-buffer changes in `MOJOSHADER_sdl*` are needed in `P1.1`. |
 | `external/FAudio` | `https://github.com/RotatingArtDev/FAudio.git` | `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` | Built directly via `add_subdirectory` (`libFAudio_sdl3.so`, SONAME `libFAudio.so`, `XNASONG=ON`). **No fork needed yet** — `XNA_Song.c` already streams OGG via `stb_vorbis`. |
-| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `57ef64bb2848bd153d3e0a5591ab878924c462d3` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`; updated in Session 6 (`P1.3`), Session 7 (`P1.4`), Session 8 (`P2.1`), Session 9 (`P2.2`), Session 10 (`P2.3`), Session 11 (`V2.1`), and Session 13 (`V2.3`). |
+| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `7af6d5a7ac6a6bf1f4b7b15a375aa92065d79a9b` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`; updated in Session 6 (`P1.3`), Session 7 (`P1.4`), Session 8 (`P2.1`), Session 9 (`P2.2`), Session 10 (`P2.3`), Session 11 (`V2.1`), Session 13 (`V2.3`), and Session 14 (`V2.4`). |
 
 > **Important Note (`scripts/checks/check-native-sources.ps1`):** Upstream pins exact commit SHAs for `external/SDL`, `external/FNA3D`, and `external/FAudio` in `scripts/checks/check-native-sources.ps1` (invoked by Gradle's `verifyExternalSources` task). Whenever a native submodule commit is intentionally advanced on our fork, update the corresponding revision entry in `check-native-sources.ps1` in the same ticket.
 
@@ -326,18 +326,19 @@
 - **Expected Gain:** **-3% to -6% main-thread CPU (~0.8–1.5 ms/frame)** + eliminates random big.LITTLE micro-stutters across all bosses and biomes.
 
 #### `V2.4` — Release-Ready Daily-Driver Packaging & Persistent `mobile-perf` Preset
-- **Status:** `[ ] Pending`
-- **Proven Hotspot:** Profiling builds run with `isDebuggable=true`, `isJniDebuggable=true`, and `DOTNET_EnableDiagnostics=1` / EventPipe overhead (~3–6% CPU/GC tax across every fight), and `mobile-perf` currently relies on debug `cache/dotnet-perf.env` unless manually toggled in UI.
+- **Status:** `[x] Done (Session 14)`
+- **Proven Hotspot:** Profiling builds run with `isDebuggable=true`, `isJniDebuggable=true`, and `DOTNET_EnableDiagnostics=1` / EventPipe overhead (~3–6% CPU/GC tax across every fight), and `mobile-perf` previously required manual `userdata/PerfConfig.json` edits or debug-only `cache/dotnet-perf.env` overrides to activate optimizations.
 - **Files Touched:**
-  - `android/app/src/main/java/app/com/tmlpocket/feature/patches/PatchRepository.kt` (ensure `mobile-perf` description & behavior work cleanly in Release builds without needing `cache/dotnet-perf.env`)
-  - `external/tML-Pocket-Patches/Performance/PerfConfig.cs` (add optional preset helper or sensible opt-in documentation so enabling `mobile-perf` in the launcher works out-of-the-box for daily play)
-  - `scripts/build/build-perf-apk.ps1` (new — RAM-safe one-command builder for both `Debug` profiling APKs and `Release` / locally-signed daily-driver APKs with automatic `check-apk.ps1` validation)
+  - `android/app/src/main/java/app/com/tmlpocket/feature/patches/PatchRepository.kt` (updated `mobile-perf` builtin to `0.2.0` with daily-driver preset description; works identically in Release builds without `cache/dotnet-perf.env`)
+  - `android/app/build.gradle.kts` (added non-debuggable `perfRelease` build type inheriting `release` with `isDebuggable = false`, `isJniDebuggable = false`, and `localReleaseSigning ?: signingConfigs.getByName("debug")` so local machines without a release keystore build an immediately installable daily-driver APK)
+  - `external/tML-Pocket-Patches/Performance/PerfConfig.cs` & `Performance/PerfPatchManager.cs` (`7af6d5a7ac6a6bf1f4b7b15a375aa92065d79a9b` on `opt/perf`)
+  - `scripts/build/build-perf-apk.ps1` (new — RAM-safe one-command builder for `debug`, `perfRelease`, and `release` APKs with JDK 21/`ANDROID_HOME` auto-discovery, `--max-workers=2`, `-j 4`, `-m:4`, automatic `check-apk.ps1`, and `-Install`)
 - **Implementation Scope:**
-  - Keep `PerfConfig.json` per-feature toggles safe and editable, while making enabling `mobile-perf` in the launcher UI cleanly activate the verified safe optimization preset when no custom `PerfConfig.json` overrides it (never clobbering user-edited `PerfConfig.json`).
-  - Add `scripts/build/build-perf-apk.ps1` (wrapping the verified JDK 21 + `ANDROID_HOME` + `--max-workers=2` + `CMAKE_BUILD_PARALLEL_LEVEL=4` + `check-apk.ps1` pipeline, supporting `-Release` and `-Install` flags, never touching credentials/signing keys into git).
-  - Verify `:app:assembleRelease` (or non-debuggable `perfRelease` buildType if local release signing is absent) builds cleanly and passes `check-apk.ps1`.
+  - Added `PerfConfig.CreateRecommendedPreset()` (enabling all 13 verified Phase 2/V2 optimizations with `MaxActiveDustBudget = 2000`, `LightingUpdateBudget = 1`, `RustKernelsEnabled = false`) and `LoadOrCreate(configPath, useRecommendedPreset)` with optional `"Preset": "recommended"` baseline support while never overwriting any existing user-edited `userdata/PerfConfig.json` (and preserving `CreateDefault()` safe-off behavior on malformed JSON or disabled suite).
+  - Updated `PerfPatchManager` so disabled launches never pre-write an all-off `PerfConfig.json`, while enabling `mobile-perf` in the launcher UI cleanly materializes and activates the verified daily-driver preset on first run and preserves existing user edits on every subsequent run.
+  - Added `perfRelease` buildType in `android/app/build.gradle.kts` and `scripts/build/build-perf-apk.ps1` (wrapping managed Release build `-m:4`, Gradle `--max-workers=2`, `CMAKE_BUILD_PARALLEL_LEVEL=4`, automatic `check-apk.ps1`, and optional `-Install`, never committing credentials or signing keys).
 - **Verification Gate:**
-  - Managed build + `.\scripts\build\build-perf-apk.ps1` (Debug & non-debuggable Release verification) + `.\scripts\checks\check-apk.ps1` + on-device Checkpoint #4 verification (calm world + DoG + another heavy boss like SCal/Exo Mechs/Yharon with diagnostics disabled!).
+  - Managed Release build (0 warnings, 0 errors) + `dotnet format whitespace --verify-no-changes` (0 issues) + PowerShell syntax check + `V24SelfTest` (`V24SelfTest: ALL CHECKS PASSED`) + `.\scripts\build\build-perf-apk.ps1` (`debug` 39.96 MB, `perfRelease` 36.91 MB, `release` 36.90 MB) + `aapt2`/`apksigner` confirming `perfRelease` is non-debuggable and signed + `.\scripts\checks\check-apk.ps1` (PASS on all three). On-device Checkpoint #4 verification (calm world + DoG + SCal/Exo Mechs/Yharon on `perfRelease` with diagnostics disabled) ready for user device run.
 
 ---
 

@@ -163,6 +163,13 @@ android {
                 "proguard-rules.pro"
             )
         }
+        create("perfRelease") {
+            initWith(getByName("release"))
+            signingConfig = localReleaseSigning ?: signingConfigs.getByName("debug")
+            isDebuggable = false
+            isJniDebuggable = false
+            matchingFallbacks += listOf("release")
+        }
     }
 
     buildFeatures {
