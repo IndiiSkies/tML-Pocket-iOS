@@ -26,7 +26,7 @@
 | `external/FNA3D` | `https://github.com/Khuraie/FNA3D.git` (forked from `RotatingArtDev/FNA3D`) | `5719899abbac87b955b67aee6fe118ffa1ec9a9e` (`opt/perf`) | Built directly via `add_subdirectory` (`libFNA3D_sdl3.so`, SONAME `libFNA3D.so`, `-O2` even in Debug). Forked in Session 4 for `P1.1`; updated in Session 5 for `P1.2`. |
 | `external/FNA3D/MojoShader` | `https://github.com/RotatingArtDev/mojoshader.git` | `860c6c1723d1522b6dc93a012339a49250e683a3` | Nested submodule under `external/FNA3D`. Fork only if SPIR-V / uniform-buffer changes in `MOJOSHADER_sdl*` are needed in `P1.1`. |
 | `external/FAudio` | `https://github.com/RotatingArtDev/FAudio.git` | `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` | Built directly via `add_subdirectory` (`libFAudio_sdl3.so`, SONAME `libFAudio.so`, `XNASONG=ON`). **No fork needed yet** — `XNA_Song.c` already streams OGG via `stb_vorbis`. |
-| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `18ac06e53d2b412c1bde9986288db1cc2729c3c6` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`; updated in Session 6 for `P1.3`. |
+| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `f782e268b60ccb45719faa6e3539f5ba4a1b7691` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`; updated in Session 6 (`P1.3`) and Session 7 (`P1.4`). |
 
 > **Important Note (`scripts/checks/check-native-sources.ps1`):** Upstream pins exact commit SHAs for `external/SDL`, `external/FNA3D`, and `external/FAudio` in `scripts/checks/check-native-sources.ps1` (invoked by Gradle's `verifyExternalSources` task). Whenever a native submodule commit is intentionally advanced on our fork, update the corresponding revision entry in `check-native-sources.ps1` in the same ticket.
 
@@ -170,12 +170,15 @@
   - Verify clean runtime no-op on API <31/33 and logcat confirmation of ADPF hint session + `setGameState` transitions on Snapdragon 8 Gen 2.
 
 #### `P1.4` — Android Frame Pacing (`SwappyVk` / `SwappyGL`) for High-Refresh Displays
-- **Status:** `[ ] Pending`
+- **Status:** `[x] Done (Session 7)`
 - **Files Touched:**
-  - `android/app/build.gradle.kts` (enable `prefab = true` and add `androidx.games:games-frame-pacing`)
-  - `android/native/CMakeLists.txt` (link `games-frame-pacing::swappy_static` or dynamic `SwappyVk`/`SwappyGL` bridge)
-  - `android/native/cmake/sdl-swappy-pacing.patch` (or FNA3D swapchain hook)
-  - `external/tML-Pocket-Patches/FrameRate/FramePacer.cs` and `FrameRate/Patcher.cs`
+  - `android/gradle/libs.versions.toml` & `android/app/build.gradle.kts` (enable `prefab = true`, `-DANDROID_STL=c++_shared`, add `androidx.games:games-frame-pacing:2.1.3`)
+  - `android/native/CMakeLists.txt` (link `games-frame-pacing::swappy_static` into `libmain.so`, apply `sdl-swappy-pacing.patch`)
+  - `android/native/include/swappy_manager.hpp` & `android/native/src/swappy_manager.cpp` (new `SwappyVk` + `SwappyGL` manager with clean integer display-interval snapping, resume/load pacing reset, and `TML_PERF_SWAPPY=0` A/B switch)
+  - `android/native/include/android_bridge.hpp`, `android/native/include/jni_entry.hpp`, `android/native/src/android_bridge.cpp`
+  - `android/native/cmake/sdl-swappy-pacing.patch` (new idempotent SDL3 patch hooking `SDL_gpu_vulkan.c` and `SDL_androidgl.c` into `libmain.so` via `dlsym`)
+  - `managed/MobileLauncher.Bootstrap/Platform/IAndroidBridge.cs`, `JniAndroidBridge.cs`, `NullAndroidBridge.cs`
+  - `external/tML-Pocket-Patches/FrameRate/FramePacer.cs`, `FrameRate/Patcher.cs`, `PatchSession.cs` (`f782e268b60ccb45719faa6e3539f5ba4a1b7691` on `opt/perf`)
 - **Implementation Scope:**
   - Integrate Google's Android Frame Pacing (`SwappyVk` for Vulkan `SDL_GPU` swapchain, `SwappyGL` for EGL/GLES3 fallback) to pace presents using `VK_GOOGLE_display_timing` / `EGL_ANDROID_presentation_time` and `VkFence` timestamps.
   - Lock onto clean integer display intervals (`120 / 90 / 60 / 45 / 40 / 30 Hz`) and disable the CPU spin-wait loop in `FramePacer.cs` whenever native Swappy pacing is active (keeping `FramePacer.cs` as automatic fallback if Swappy is unavailable).

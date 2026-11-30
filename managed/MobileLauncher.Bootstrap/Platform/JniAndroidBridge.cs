@@ -131,6 +131,10 @@ public sealed class JniAndroidBridge : IAndroidBridge
 
     public float GetThermalHeadroom() => NativeMethods.GetThermalHeadroom();
 
+    public bool IsFramePacingActive => NativeMethods.IsFramePacingActive() != 0;
+
+    public void SetTargetFrameRate(int fps) => NativeMethods.SetTargetFrameRate(fps);
+
     public bool HasPermission(string permission)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(permission);
@@ -345,6 +349,12 @@ public sealed class JniAndroidBridge : IAndroidBridge
 
         [DllImport("main", EntryPoint = "tml_pocket_bridge_get_thermal_headroom")]
         public static extern float GetThermalHeadroom();
+
+        [DllImport("main", EntryPoint = "tml_pocket_bridge_is_frame_pacing_active")]
+        public static extern int IsFramePacingActive();
+
+        [DllImport("main", EntryPoint = "tml_pocket_bridge_set_target_frame_rate")]
+        public static extern void SetTargetFrameRate(int fps);
 
         [DllImport("main", EntryPoint = "tml_pocket_bridge_has_permission")]
         public static extern int HasPermission([MarshalAs(UnmanagedType.LPUTF8Str)] string permission);

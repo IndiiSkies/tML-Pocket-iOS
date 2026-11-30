@@ -51,6 +51,8 @@ int tml_pocket_bridge_set_game_state(int is_loading, int mode);
 void tml_pocket_bridge_report_frame_work(std::int64_t target_duration_nanos, std::int64_t actual_duration_nanos);
 int tml_pocket_bridge_get_thermal_pressure();
 float tml_pocket_bridge_get_thermal_headroom();
+int tml_pocket_bridge_is_frame_pacing_active();
+void tml_pocket_bridge_set_target_frame_rate(int fps);
 int tml_pocket_bridge_has_permission(const char* permission);
 int tml_pocket_bridge_request_permission(const char* permission, int request_code);
 int tml_pocket_bridge_begin_text_prompt(const char* title, int password, int request_code);

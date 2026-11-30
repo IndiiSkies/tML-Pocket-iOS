@@ -68,6 +68,12 @@ public sealed class NullAndroidBridge : IAndroidBridge
 
     public float GetThermalHeadroom() => float.NaN;
 
+    public bool IsFramePacingActive => false;
+
+    public void SetTargetFrameRate(int fps)
+    {
+    }
+
     public bool HasPermission(string permission) => false;
 
     public void RequestPermission(string permission, int requestCode)

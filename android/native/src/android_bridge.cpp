@@ -10,6 +10,7 @@
 
 #include "adpf_manager.hpp"
 #include "jni_entry.hpp"
+#include "swappy_manager.hpp"
 
 namespace {
 
@@ -229,6 +230,7 @@ Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeClearBridgeActivity(
         g_title_editor_available.store(false);
     }
     mobile_launcher::adpf_shutdown();
+    mobile_launcher::swappy_shutdown();
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -237,6 +239,9 @@ Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeSetAdpfPaused(
     jclass,
     jboolean paused) {
     mobile_launcher::adpf_set_paused(paused == JNI_TRUE);
+    if (paused == JNI_FALSE) {
+        mobile_launcher::swappy_request_reset();
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -421,6 +426,9 @@ extern "C" int tml_pocket_bridge_set_game_state(int is_loading, int mode) {
     arguments[1].i = mode;
     const int result = call_int(env, "setGameState", "(II)I", arguments);
     mobile_launcher_detach_current_thread();
+    if (is_loading == 0) {
+        mobile_launcher::swappy_request_reset();
+    }
     return result;
 }
 
@@ -436,6 +444,21 @@ extern "C" int tml_pocket_bridge_get_thermal_pressure() {
 
 extern "C" float tml_pocket_bridge_get_thermal_headroom() {
     return mobile_launcher::adpf_get_thermal_headroom();
+}
+
+extern "C" int tml_pocket_bridge_is_frame_pacing_active() {
+    return mobile_launcher::swappy_is_active() ? 1 : 0;
+}
+
+extern "C" void tml_pocket_bridge_set_target_frame_rate(int fps) {
+    mobile_launcher::swappy_set_target_fps(static_cast<std::int32_t>(fps));
+}
+
+jobject mobile_launcher_get_activity_local_ref(JNIEnv* env) {
+    if (env == nullptr) return nullptr;
+    std::lock_guard lock(g_bridge_mutex);
+    if (g_activity == nullptr) return nullptr;
+    return env->NewLocalRef(g_activity);
 }
 
 namespace mobile_launcher {

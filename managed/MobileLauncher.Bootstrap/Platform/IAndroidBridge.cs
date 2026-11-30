@@ -49,6 +49,10 @@ public interface IAndroidBridge
 
     float GetThermalHeadroom() => float.NaN;
 
+    bool IsFramePacingActive => false;
+
+    void SetTargetFrameRate(int fps) { }
+
     void SetStartupStatus(string title, string detail, int progressPercent = -1)
     {
     }
