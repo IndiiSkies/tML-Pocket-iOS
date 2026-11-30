@@ -90,7 +90,7 @@
  void FNA3D_DestroyDevice(FNA3D_Device *device)
 --- a/src/FNA3D_Driver_SDL.c
 +++ b/src/FNA3D_Driver_SDL.c
-@@ -528,6 +528,13 @@
+@@ -537,6 +537,13 @@
  
  	SDL_GPUCopyPass *copyPass;
  	SDL_Mutex *copyPassMutex;
@@ -103,7 +103,7 @@
 +	Uint32 intervalCount;
  
  	uint8_t shouldClearColorOnBeginPass;
- 	uint8_t shouldClearDepthOnBeginPass;
+ 
 @@ -957,7 +964,6 @@
  	SDLGPU_Renderer *renderer
  ) {
@@ -294,10 +294,10 @@
  	SDL_UploadToGPUTexture(
  		renderer->copyPass,
  		&textureCopyParams,
-@@ -3400,7 +3462,7 @@
- 	uint32_t dataLength,
- 	bool cycle
- ) {
+@@ -3964,7 +4026,7 @@
+ 		return;
+ 	}
+ 
 -	SDL_LockMutex(renderer->copyPassMutex);
 +	SDLGPU_INTERNAL_LockForUpload(renderer, dataLength);
  

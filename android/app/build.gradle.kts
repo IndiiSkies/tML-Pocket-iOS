@@ -108,7 +108,8 @@ android {
     externalNativeBuild {
         cmake {
             path = file("../native/CMakeLists.txt")
-            version = "3.28.3"
+            // Android SDK ships 3.22.1 (not 3.28.3); matches native CMakeLists.txt minimum.
+            version = "3.22.1"
         }
     }
 

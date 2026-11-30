@@ -1,6 +1,6 @@
 # Performance Fork Session Handoff (`opt/perf`)
 
-> **Last Updated:** 2026-12-01 (Session 7 — `P1.4` Complete; Phase 1 Complete)
+> **Last Updated:** 2026-12-01 (Upstream Sync onto `5dd9db40` / `v0.1.15+`; Phase 1 Complete)
 > **Next Ticket ID:** `P2.1`
 
 ---
@@ -13,15 +13,15 @@
   - `origin`: `https://github.com/Khuraie/tML-Pocket-Launcher.git` (forked from upstream)
   - `upstream`: `https://github.com/FireworkSky/tML-Pocket-Launcher.git`
 - **Pinned Commits:**
-  - Repo `main` base: `f4c31113e8f4e71f80e9775c7d492467524fd218`
+  - Repo `main` base: `5dd9db4028cc30c134742be060c364c6f25ba15b` (`upstream/main`, `v0.1.15+`)
   - `external/SDL`: `a11d64ff44fdeb22af604d7bc1c77e941bfd0d67` (`RotatingArtDev/SDL.git`)
   - `external/FNA3D`: `5719899abbac87b955b67aee6fe118ffa1ec9a9e` (`Khuraie/FNA3D.git`, branch `opt/perf`, forked from `RotatingArtDev/FNA3D.git` at `d8f5025adc24e0afdd2c747e2c93b7b03f34616d`)
   - `external/FNA3D/MojoShader`: `860c6c1723d1522b6dc93a012339a49250e683a3` (`RotatingArtDev/mojoshader.git`)
   - `external/FAudio`: `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` (`RotatingArtDev/FAudio.git`)
-  - `external/tML-Pocket-Patches`: `f782e268b60ccb45719faa6e3539f5ba4a1b7691` (`Khuraie/tML-Pocket-Patches.git`, branch `opt/perf`, forked from `FireworkSky/tML-Pocket-Patches.git` at `1264be068f0eec431636baedaa70a23ea6dc2154`)
+  - `external/tML-Pocket-Patches`: `cb6a3faad8351324eb0e30eba6aeb43cba4c4487` (`Khuraie/tML-Pocket-Patches.git`, branch `opt/perf`, rebased onto `FireworkSky/tML-Pocket-Patches.git` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`)
 - **Submodules Fork Status:**
-  - `external/tML-Pocket-Patches` → forked to `Khuraie/tML-Pocket-Patches.git` on `opt/perf` (`f782e268b60ccb45719faa6e3539f5ba4a1b7691`, local commits awaiting user push confirmation).
-  - `external/FNA3D` → forked to `Khuraie/FNA3D.git` on `opt/perf` (`5719899abbac87b955b67aee6fe118ffa1ec9a9e`, local commits awaiting user push confirmation).
+  - `external/tML-Pocket-Patches` → forked to `Khuraie/tML-Pocket-Patches.git` on `opt/perf` (`cb6a3faad8351324eb0e30eba6aeb43cba4c4487`, local `main` fast-forwarded to `d9ef42e99f547778b7abd258d849ebcbd271cef6`; awaiting user push confirmation).
+  - `external/FNA3D` → forked to `Khuraie/FNA3D.git` on `opt/perf` (`5719899abbac87b955b67aee6fe118ffa1ec9a9e`, unchanged upstream pin `d8f5025adc24e0afdd2c747e2c93b7b03f34616d`; awaiting user push confirmation).
   - `external/SDL` → **no fork needed**; `android/native/CMakeLists.txt` fetches SDL3 via `FetchContent` (`8cddfc209463...`) and applies `sdl-vulkan-optional-features.patch`, `sdl-vulkan-pipeline-cache.patch`, and `sdl-swappy-pacing.patch` via `ApplyPatchIdempotent.cmake`.
   - `external/FAudio` → **no fork needed yet** (`XNA_Song.c` already streams OGG via `stb_vorbis`).
 
@@ -39,20 +39,26 @@
 3. **Idempotent SDL3 Swappy Patch (`android/native/cmake/sdl-swappy-pacing.patch`):**
    - **Vulkan (`SDL_gpu_vulkan.c`):** Queries `SwappyVk_determineDeviceExtensions` (enabling `VK_GOOGLE_display_timing` when available) with properly pre-allocated `VK_MAX_EXTENSION_NAME_SIZE + 1` extension buffers before `vkCreateDevice`, registers `unifiedQueue`/`queueFamilyIndex`, forces `VK_PRESENT_MODE_FIFO_KHR` when SwappyVk is enabled, initializes `SwappyVk` + `SwappyVk_setWindow` with `SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER`, routes `vkQueuePresentKHR` through `SwappyVk_queuePresent`, and cleans up via `SwappyVk_destroySwapchain`/`SwappyVk_destroyDevice`.
    - **OpenGL ES (`SDL_androidgl.c`):** Eagerly initializes `SwappyGL` on `Android_GLES_CreateContext`, routes non-OSMesa `Android_GLES_SwapWindow` swaps through `SwappyGL_swap` (updating `ANativeWindow*` across surface recreations and falling back cleanly to `SDL_EGL_SwapBuffers` if unavailable/disabled), and destroys on `Android_GLES_DestroyContext`.
-4. **Managed Bridge & `FrameRate` Patch (`IAndroidBridge.cs`, `JniAndroidBridge.cs`, `NullAndroidBridge.cs`, `external/tML-Pocket-Patches` commit `f782e26`):**
+4. **Managed Bridge & `FrameRate` Patch (`IAndroidBridge.cs`, `JniAndroidBridge.cs`, `NullAndroidBridge.cs`, `external/tML-Pocket-Patches` commit `cb6a3fa`):**
    - Added `IsFramePacingActive` and `SetTargetFrameRate(int fps)` to `IAndroidBridge`, `JniAndroidBridge`, and `NullAndroidBridge`.
    - Updated `PatchSession.cs`, `FrameRate/FramePacer.cs`, and `FrameRate/Patcher.cs` to attach the bridge, sync target FPS (`60` default / `120` foreground with `mobile-framerate`), keep `PresentInterval.One` + `SynchronizeWithVerticalRetrace = true` when Swappy is active, and bypass the CPU `Thread.Sleep`/`Thread.SpinWait(64)` loop in `FramePacer.cs` (automatically falling back to `FramePacer` + `PresentInterval.Immediate` whenever Swappy is unavailable or disabled via `TML_PERF_SWAPPY=0`).
+
+### Upstream Sync Summary (`f4c31113` → `5dd9db40`, `v0.1.15+`)
+- Fast-forwarded local `main` strictly to `upstream/main` (`5dd9db4028cc30c134742be060c364c6f25ba15b`) and rebased `opt/perf` cleanly onto `main` while preserving all `P0.1`–`P1.4` optimizations alongside upstream's `v0.1.15+` features (in-game control layout editor rejoin, `cpu_scheduling.cpp`, `monomod_jit.cpp`, Xiaomi CoreCLR startup fallback, GLES target discard, Vulkan→GLES fallback + diagnostics, and launcher UI updates).
+- Rebased `external/tML-Pocket-Patches` `opt/perf` cleanly onto upstream's new pinned commit `d9ef42e99f547778b7abd258d849ebcbd271cef6` → new tip `cb6a3faad8351324eb0e30eba6aeb43cba4c4487`. `external/FNA3D`, `external/SDL`, and `external/FAudio` did not move upstream.
+- Ordered `GameRuntime.configureXiaomiStartup()` after `configureDiagnostics()` and `configureGcAndJit()` so Xiaomi CoreCLR init-failure recovery still overrides GC/JIT defaults when triggered.
+- Adapted two context hunks in upstream's new `android/native/cmake/fna3d-android-vulkan.patch` (`SDLGPU_Renderer` struct and `SDLGPU_INTERNAL_SetBufferData`) so both `fna3d-android-vulkan.patch` and `fna3d-android-gles.patch` apply cleanly on top of our forked `external/FNA3D` (`5719899`).
+- Pinned `externalNativeBuild.cmake.version` in `android/app/build.gradle.kts` back to `"3.22.1"` (matching `android/native/CMakeLists.txt` minimum and Android SDK's published CMake package, since Android SDK does not ship `3.28.3`) and refreshed `ui/launcher/node_modules` via `npm ci` for upstream's new `react-colorful` dependency.
 
 ---
 
 ## 3. Verification & Benchmark Status
 
-- **Native Source Pin Check (`.\scripts\checks\check-native-sources.ps1`):** PASS.
+- **Native Source Pin Check (`.\scripts\checks\check-native-sources.ps1`):** PASS (`SDL`, `FNA3D` `5719899`, `FAudio`).
 - **Managed Build (`dotnet build MobileLauncher.slnx -c Release -m:4 "-p:DirectoryBuildPropsPath=C:\MTPort\managed\Directory.Build.props"`):** PASS (5 projects, 0 warnings, 0 errors).
-- **Host C++20 Self-Check (`test_p14_swappy.cpp` compiled with `clang++ -std=c++20 -Wall -Wextra -Werror`):** PASS (verified FPS clamping, env parsing, and clean display-interval math across 120 Hz, 90 Hz, 60 Hz, multi-mode, fractional 119.88 Hz, and fallback refresh periods).
-- **Android ARM64 Debug APK (`:app:assembleDebug` with `--max-workers=2`, JDK 21, `ANDROID_HOME=C:\Android\Sdk`, `CMAKE_BUILD_PARALLEL_LEVEL=4`):** PASS (`BUILD SUCCESSFUL in 1m 56s`; 0 warnings in new/modified code).
-- **`.\scripts\checks\check-apk.ps1 -ApkPath "android\app\build\outputs\apk\debug\app-arm64-v8a-debug.apk"`:** PASS (exact 9 `.so` libs, zero game resources packaged, `libmain` & converter `DT_NEEDED` closure verified).
-- **ELF & Symbol Check (`llvm-nm -D libmain.so`, `llvm-readelf -d libmain.so`, `llvm-strings libSDL3.so`):** PASS — all 12 Swappy/bridge symbols exported by `libmain.so`, zero new `DT_NEEDED` entries on `libmain.so`, and all 10 `tml_swappy_*` hooks compiled into `libSDL3.so`.
+- **Host C++20 Self-Check (`test_p14_swappy.cpp`, Session 7):** PASS (verified FPS clamping, env parsing, and clean display-interval math across 120 Hz, 90 Hz, 60 Hz, multi-mode, fractional 119.88 Hz, and fallback refresh periods).
+- **Android ARM64 Debug APK (`:app:assembleDebug` with `--max-workers=2`, JDK 21, `ANDROID_HOME=C:\Android\Sdk`, `CMAKE_BUILD_PARALLEL_LEVEL=4`):** PASS (`BUILD SUCCESSFUL in 1m 25s`, post-rebase on `5dd9db40`).
+- **`.\scripts\checks\check-apk.ps1 -ApkPath "android\app\build\outputs\apk\debug\app-arm64-v8a-debug.apk"`:** PASS (exact 9 `.so` libs, zero game resources packaged, `libmain` & converter `DT_NEEDED` closure verified, post-rebase on `5dd9db40`).
 - **On-Device Frame-Time Variance & `gfxinfo` Verification (`PGT-AN10`, Snapdragon 8 Gen 2):** Not yet executed (awaiting user confirmation to install/test the debug APK and measure `adb shell dumpsys gfxinfo app.com.tmlpocket` at 60 Hz and 120 Hz, plus A/B with `TML_PERF_SWAPPY=0`).
 
 ---
@@ -77,7 +83,7 @@ Pop-Location
 .\scripts\checks\check-apk.ps1 -ApkPath "android\app\build\outputs\apk\debug\app-arm64-v8a-debug.apk"
 ```
 
-### Known Upstream Baseline Script Quirks (`f4c31113`)
+### Known Upstream Baseline Script Quirks (`5dd9db40`)
 - `scripts/checks/check-layout.ps1:13` currently rejects upstream's own `android/app/src/main/java/app/com/tmlpocket/feature/installation/GameStorage.kt` (`import android.content.Context` / `android.os.Environment`).
 - `scripts/checks/verify.ps1:12` invokes `dotnet build MobileLauncher.slnx -c Release` without `-p:DirectoryBuildPropsPath=...`, which fails on `external/tML-Pocket-Patches/MobileLauncher.Patches.csproj`; use the explicit managed + Gradle + `check-apk.ps1` commands above unless a ticket explicitly fixes `verify.ps1`.
 - `dotnet format whitespace MobileLauncher.slnx --no-restore --verify-no-changes` reports pre-existing tab-indentation whitespace diffs in upstream `managed/MobileLauncher.Controls/` and CRLF line endings in `external/tML-Pocket-Patches/`; scope format verification to modified root managed files with `--include`.
@@ -87,5 +93,5 @@ Pop-Location
 ## 5. Next Session Entry Point
 
 - **Exact Next Ticket:** `P2.1` — *Modular Performance Patch Suite & Safe Config Framework* (see `docs/PERF_PLAN.md`).
-- **Pending Push Note (Requires User Confirmation):** Local commits exist on `opt/perf` in `c:\MTPort`, `external/tML-Pocket-Patches` (`f782e268b60ccb45719faa6e3539f5ba4a1b7691`), and `external/FNA3D` (`5719899abbac87b955b67aee6fe118ffa1ec9a9e`). Do not push any repo without explicit confirmation.
+- **Pending Push Note (Requires User Confirmation):** Local `main` and rebased `opt/perf` commits exist in `c:\MTPort` (`main` at `5dd9db40`), `external/tML-Pocket-Patches` (`main` at `d9ef42e9`, `opt/perf` at `cb6a3faad8351324eb0e30eba6aeb43cba4c4487`), and `external/FNA3D` (`opt/perf` at `5719899abbac87b955b67aee6fe118ffa1ec9a9e`). Do not push any repo without explicit confirmation.
 - **Pre-flight in Next Session:** Read `docs/HANDOFF.md` and `docs/PERF_PLAN.md`, run `git status` and `git submodule status`, then execute **only `P2.1`**.
