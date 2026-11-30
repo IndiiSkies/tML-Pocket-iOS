@@ -88,6 +88,7 @@ endforeach()
 add_subdirectory("${DOTNETHOST_DIR}" "${CMAKE_BINARY_DIR}/dotnethost")
 
 add_library(main SHARED
+    src/adpf_manager.cpp
     src/android_bridge.cpp
     src/cpu_scheduling.cpp
     src/jni_entry.cpp
@@ -115,6 +116,7 @@ target_link_libraries(main PRIVATE
     ${ANDROID_LOG_LIB}
     ${ANDROID_LIB}
     ${CXX_SHARED_LIB}
+    dl
 )
 
 # The stores process also loads main, before any game-library preloads. Keep the

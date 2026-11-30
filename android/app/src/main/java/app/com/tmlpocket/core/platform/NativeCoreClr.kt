@@ -40,6 +40,12 @@ object NativeCoreClr {
     external fun nativeClearBridgeActivity()
 
     @JvmStatic
+    external fun nativeSetAdpfPaused(paused: Boolean)
+
+    @JvmStatic
+    external fun nativeUpdateThermalState(pressureLevel: Int, headroom: Float)
+
+    @JvmStatic
     external fun nativePostAndroidEvent(
         kind: Int,
         timestampNanos: Long,

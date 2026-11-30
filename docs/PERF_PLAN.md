@@ -26,7 +26,7 @@
 | `external/FNA3D` | `https://github.com/Khuraie/FNA3D.git` (forked from `RotatingArtDev/FNA3D`) | `5719899abbac87b955b67aee6fe118ffa1ec9a9e` (`opt/perf`) | Built directly via `add_subdirectory` (`libFNA3D_sdl3.so`, SONAME `libFNA3D.so`, `-O2` even in Debug). Forked in Session 4 for `P1.1`; updated in Session 5 for `P1.2`. |
 | `external/FNA3D/MojoShader` | `https://github.com/RotatingArtDev/mojoshader.git` | `860c6c1723d1522b6dc93a012339a49250e683a3` | Nested submodule under `external/FNA3D`. Fork only if SPIR-V / uniform-buffer changes in `MOJOSHADER_sdl*` are needed in `P1.1`. |
 | `external/FAudio` | `https://github.com/RotatingArtDev/FAudio.git` | `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` | Built directly via `add_subdirectory` (`libFAudio_sdl3.so`, SONAME `libFAudio.so`, `XNASONG=ON`). **No fork needed yet** — `XNA_Song.c` already streams OGG via `stb_vorbis`. |
-| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `6a99b62e69f38cd51406b1195d96d713b99d7329` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`. |
+| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `18ac06e53d2b412c1bde9986288db1cc2729c3c6` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`; updated in Session 6 for `P1.3`. |
 
 > **Important Note (`scripts/checks/check-native-sources.ps1`):** Upstream pins exact commit SHAs for `external/SDL`, `external/FNA3D`, and `external/FAudio` in `scripts/checks/check-native-sources.ps1` (invoked by Gradle's `verifyExternalSources` task). Whenever a native submodule commit is intentionally advanced on our fork, update the corresponding revision entry in `check-native-sources.ps1` in the same ticket.
 
@@ -151,13 +151,16 @@
   - Verify `vk_pipeline_cache.bin` is created and reloaded on second launch; verify Perfetto GPU frame time & shader-compile hitch reduction.
 
 #### `P1.3` — Android ADPF (`APerformanceHint` + Thermal Headroom) & `GameManager.setGameState`
-- **Status:** `[ ] Pending`
+- **Status:** `[x] Done (Session 6)`
 - **Files Touched:**
+  - `android/app/src/main/AndroidManifest.xml` (`android:appCategory="game"`)
   - `android/app/src/main/java/app/com/tmlpocket/feature/game/GameActivity.kt`
   - `android/app/src/main/java/app/com/tmlpocket/core/platform/AndroidBridge.kt`
+  - `android/app/src/main/java/app/com/tmlpocket/core/platform/NativeCoreClr.kt`
   - `android/native/src/adpf_manager.cpp` + `android/native/include/adpf_manager.hpp` (new)
-  - `android/native/src/android_bridge.cpp` and `android/native/CMakeLists.txt`
+  - `android/native/include/android_bridge.hpp`, `android/native/src/android_bridge.cpp`, and `android/native/CMakeLists.txt`
   - `managed/MobileLauncher.Bootstrap/Platform/IAndroidBridge.cs` & `JniAndroidBridge.cs` & `NullAndroidBridge.cs`
+  - `external/tML-Pocket-Patches/Performance/AdpfPatch.cs` (new), `PatchSession.cs`, and `FrameRate/Patcher.cs` (`18ac06e53d2b412c1bde9986288db1cc2729c3c6` on `opt/perf`)
 - **Implementation Scope:**
   - **Game State Hinting (API 33+):** Call `GameManager.setGameState(GameState(isLoading = true, MODE_GAMEPLAY_INTERRUPTIBLE))` during CoreCLR boot, mod loading, and world generation, then flip to `isLoading = false` once `hideStartupStatus()` / active gameplay begins.
   - **ADPF `APerformanceHint` (API 31+, dynamic `dlopen`/`dlsym` safe on API 28–30):** Create a performance hint session targeting the SDL/CoreCLR game render thread TID with target duration matching active FPS cap (`16.66 ms` at 60 FPS, `8.33 ms` at 120 FPS) and report actual frame work duration at frame end (`Present`).

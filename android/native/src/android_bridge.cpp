@@ -8,6 +8,7 @@
 
 #include <jni.h>
 
+#include "adpf_manager.hpp"
 #include "jni_entry.hpp"
 
 namespace {
@@ -210,21 +211,43 @@ extern "C" JNIEXPORT void JNICALL
 Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeClearBridgeActivity(
     JNIEnv* env,
     jclass) {
-    std::lock_guard lock(g_bridge_mutex);
-    if (g_activity != nullptr) {
-        env->DeleteGlobalRef(g_activity);
-        g_activity = nullptr;
+    {
+        std::lock_guard lock(g_bridge_mutex);
+        if (g_activity != nullptr) {
+            env->DeleteGlobalRef(g_activity);
+            g_activity = nullptr;
+        }
+        if (g_bridge_class != nullptr) {
+            env->DeleteGlobalRef(g_bridge_class);
+            g_bridge_class = nullptr;
+        }
+        g_queued_events.clear();
+        g_back_requested.store(false);
+        g_keyboard_requested.store(false);
+        g_editor_request.store(0);
+        g_world_editor_available.store(false);
+        g_title_editor_available.store(false);
     }
-    if (g_bridge_class != nullptr) {
-        env->DeleteGlobalRef(g_bridge_class);
-        g_bridge_class = nullptr;
-    }
-    g_queued_events.clear();
-    g_back_requested.store(false);
-    g_keyboard_requested.store(false);
-    g_editor_request.store(0);
-    g_world_editor_available.store(false);
-    g_title_editor_available.store(false);
+    mobile_launcher::adpf_shutdown();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeSetAdpfPaused(
+    JNIEnv*,
+    jclass,
+    jboolean paused) {
+    mobile_launcher::adpf_set_paused(paused == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeUpdateThermalState(
+    JNIEnv*,
+    jclass,
+    jint pressure_level,
+    jfloat headroom) {
+    mobile_launcher::adpf_update_thermal_state(
+        static_cast<std::int32_t>(pressure_level),
+        static_cast<float>(headroom));
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -389,6 +412,50 @@ extern "C" void tml_pocket_bridge_report_frame_rate(int fps) {
     call_int(env, "reportFrameRate", "(I)I", arguments);
     mobile_launcher_detach_current_thread();
 }
+
+extern "C" int tml_pocket_bridge_set_game_state(int is_loading, int mode) {
+    JNIEnv* env = mobile_launcher_get_env();
+    if (env == nullptr) return -1;
+    jvalue arguments[2]{};
+    arguments[0].i = is_loading;
+    arguments[1].i = mode;
+    const int result = call_int(env, "setGameState", "(II)I", arguments);
+    mobile_launcher_detach_current_thread();
+    return result;
+}
+
+extern "C" void tml_pocket_bridge_report_frame_work(
+    std::int64_t target_duration_nanos,
+    std::int64_t actual_duration_nanos) {
+    mobile_launcher::adpf_report_frame_work(target_duration_nanos, actual_duration_nanos);
+}
+
+extern "C" int tml_pocket_bridge_get_thermal_pressure() {
+    return mobile_launcher::adpf_get_thermal_pressure();
+}
+
+extern "C" float tml_pocket_bridge_get_thermal_headroom() {
+    return mobile_launcher::adpf_get_thermal_headroom();
+}
+
+namespace mobile_launcher {
+
+int adpf_java_report_frame_work(
+    std::int32_t tid,
+    std::int64_t target_duration_nanos,
+    std::int64_t actual_duration_nanos) {
+    JNIEnv* env = mobile_launcher_get_env();
+    if (env == nullptr) return -1;
+    jvalue arguments[3]{};
+    arguments[0].i = static_cast<jint>(tid);
+    arguments[1].j = static_cast<jlong>(target_duration_nanos);
+    arguments[2].j = static_cast<jlong>(actual_duration_nanos);
+    const int result = call_int(env, "reportJavaHintWorkDuration", "(IJJ)I", arguments);
+    mobile_launcher_detach_current_thread();
+    return result;
+}
+
+}  // namespace mobile_launcher
 
 extern "C" int tml_pocket_bridge_hide_startup_status() {
     // Called synchronously by the game loop after its first presented frame.

@@ -30,6 +30,7 @@
 
     <application
         android:name=".feature.launcher.LauncherApplication"
+        android:appCategory="game"
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
         android:hardwareAccelerated="true"
