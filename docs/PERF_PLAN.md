@@ -26,7 +26,7 @@
 | `external/FNA3D` | `https://github.com/Khuraie/FNA3D.git` (forked from `RotatingArtDev/FNA3D`) | `5719899abbac87b955b67aee6fe118ffa1ec9a9e` (`opt/perf`) | Built directly via `add_subdirectory` (`libFNA3D_sdl3.so`, SONAME `libFNA3D.so`, `-O2` even in Debug). Forked in Session 4 for `P1.1`; updated in Session 5 for `P1.2`. |
 | `external/FNA3D/MojoShader` | `https://github.com/RotatingArtDev/mojoshader.git` | `860c6c1723d1522b6dc93a012339a49250e683a3` | Nested submodule under `external/FNA3D`. Fork only if SPIR-V / uniform-buffer changes in `MOJOSHADER_sdl*` are needed in `P1.1`. |
 | `external/FAudio` | `https://github.com/RotatingArtDev/FAudio.git` | `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` | Built directly via `add_subdirectory` (`libFAudio_sdl3.so`, SONAME `libFAudio.so`, `XNASONG=ON`). **No fork needed yet** — `XNA_Song.c` already streams OGG via `stb_vorbis`. |
-| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `cb6a3faad8351324eb0e30eba6aeb43cba4c4487` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`; updated in Session 6 (`P1.3`) and Session 7 (`P1.4`); rebased onto upstream `d9ef42e9`. |
+| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `549fbcb2ca9f719a3f3096d97ceeeb9450dc35bc` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`; updated in Session 6 (`P1.3`), Session 7 (`P1.4`), and Session 8 (`P2.1`). |
 
 > **Important Note (`scripts/checks/check-native-sources.ps1`):** Upstream pins exact commit SHAs for `external/SDL`, `external/FNA3D`, and `external/FAudio` in `scripts/checks/check-native-sources.ps1` (invoked by Gradle's `verifyExternalSources` task). Whenever a native submodule commit is intentionally advanced on our fork, update the corresponding revision entry in `check-native-sources.ps1` in the same ticket.
 
@@ -194,13 +194,14 @@
 > **Prerequisite:** All Phase 2 tickets live inside our forked `external/tML-Pocket-Patches/Performance/` namespace, read a single `userdata/PerfConfig.json` with per-feature boolean/numeric toggles, install/uninstall on `ModContent.Load` / `ModLoader.Unload` (matching `FrameRate/Patcher.cs`), and run ONLY after `P0.1` real-device flamegraphs confirm the top managed hot spots.
 
 #### `P2.1` — Modular Performance Patch Suite & Safe Config Framework
-- **Status:** `[ ] Pending`
+- **Status:** `[x] Done (Session 8)`
 - **Files Touched:**
   - `external/tML-Pocket-Patches/PatchSession.cs`
   - `external/tML-Pocket-Patches/Performance/PerfConfig.cs` (new)
   - `external/tML-Pocket-Patches/Performance/PerfPatchManager.cs` (new)
   - `external/tML-Pocket-Patches/Performance/IlConflictGuard.cs` (new)
-  - `android/app/src/main/java/app/com/tmlpocket/feature/patches/PatchRepository.kt` (optional builtin toggle `mobile-perf`, defaults off or safe subset)
+  - `external/tML-Pocket-Patches/Performance/GcTuningPatch.cs` (`IsInitialized` helper; `549fbcb2ca9f719a3f3096d97ceeeb9450dc35bc` on `opt/perf`)
+  - `android/app/src/main/java/app/com/tmlpocket/feature/patches/PatchRepository.kt` (optional builtin toggle `mobile-perf`, defaults off)
 - **Implementation Scope:**
   - Define `userdata/PerfConfig.json` (auto-created with safe defaults on first run) holding independent toggles for each optimization (`GcSustainedLowLatency`, `OffscreenDustCulling`, `OffscreenGoreCulling`, `MaxActiveDustBudget`, `LightingUpdateBudget`, `TileBatching`, `ThermalAutoStepDown`, `RustKernelsEnabled`).
   - Add `IlConflictGuard`: inspects target method IL / active detour chain metadata and gracefully skips installing an `ILHook` (falling back to safe `On_` hook or vanilla) with a clear log entry if a Workshop mod already mutated the target bytecode unexpectedly.

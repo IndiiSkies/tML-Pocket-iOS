@@ -38,6 +38,13 @@ class PatchRepository(private val directory: File) {
                 false,
             ),
             Builtin(
+                "mobile-perf",
+                "性能优化套件",
+                "按 userdata/PerfConfig.json 独立开关启用粒子、光照与合批等性能补丁（默认安全关闭）。",
+                "0.1.0",
+                false,
+            ),
+            Builtin(
                 "mobile-hosting",
                 "手机联机托管 · 实验性",
                 "在适配版本中，可从游戏多人入口或使用 /mobilehost 创建房间。",
