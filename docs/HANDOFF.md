@@ -1,7 +1,7 @@
 # Performance Fork Session Handoff (`opt/perf`)
 
-> **Last Updated:** 2026-12-01 (Session 10: `P2.3` Complete; Phase 3 Gate Evaluated → Skipped)
-> **Next Ticket ID:** `None` (All Phase 0–2 tickets `P0.1`–`P2.3` complete; Phase 3 `P3.1`–`P3.2` skipped per >15% hard gate; ready for on-device A/B benchmark pass & user push confirmation)
+> **Last Updated:** 2026-12-01 (Checkpoint #3 DoG Profile Complete; Phase V2 Planned)
+> **Next Ticket ID:** `V2.1`
 
 ---
 
@@ -78,7 +78,12 @@
   - `LightMap.Blur()` `Vector128<float>` SIMD is **bit-exact** across all 41,616 cells (`Vector128.IsHardwareAccelerated=True`); host x64 80-iteration benchmark: **Vanilla `177.35 ms` (`427,520 B`) → `Vector128` SIMD `163.58 ms` (`407,040 B`), `1.08x` speedup** (eliminating 256 B/call of `ParallelForAction` lambda allocations).
 - **Android ARM64 Debug APK (`:app:assembleDebug` with `--max-workers=2`, JDK 21, `ANDROID_HOME=C:\Android\Sdk`, `CMAKE_BUILD_PARALLEL_LEVEL=4`):** PASS (`BUILD SUCCESSFUL in 49s`, including `verifyExternalSources` and `prepareLauncherAssets`).
 - **`.\scripts\checks\check-apk.ps1 -ApkPath "android\app\build\outputs\apk\debug\app-arm64-v8a-debug.apk"`:** PASS (all required `.so`/assets present, zero game resources packaged, `libmain` & converter `DT_NEEDED` closure verified).
-- **Phase 3 (`native/tml-kernels`) Hard Gate Verdict:** **SKIPPED.** On-device modded flamegraphs show `LightingEngine.ProcessArea` at `6.5–6.9%` (`LightMap.BlurLine` worker total `~1.5%`), `TileDrawing`/`TileBatch` `~2.7%`, and `Liquid` `~1.3%` — well below the `>15%` threshold required to justify Rust FFI complexity.
+- **Phase 3 (`native/tml-kernels`) Hard Gate Verdict:** **SKIPPED.** On-device modded flamegraphs (including Devourer of Gods) show `LightingEngine.ProcessArea` at `6.1–6.9%` (`LightMap.BlurLine` worker total `~1.5%`), `TileDrawing`/`TileBatch` `~1.5–2.7%`, and `Liquid` `~1.3%` — well below the `>15%` threshold required to justify Rust FFI complexity.
+- **On-Device Checkpoint #3 Verification (`PGT-AN10`, Snapdragon 8 Gen 2, Vulkan + `P0.1`–`P2.3`, Infernum Devourer of Gods, `build/perf-captures/20261201-052747`):**
+  - All Phase 2 systems verified live in `game-process.log`: `MobilePerfGC` (`SustainedLowLatency`), `MobilePerfHotLoop` (`controls=3, il=1, simdLight=on:vector128-hw`), `MobilePerfTileBatch` (`deferBegin=on, zeroAllocVb=2/2, emptyPassGuards=3/3`), `MobilePerfGuard` cleanly degraded `TileDrawing.Draw` (`HighFPSSupport`) and `WallDrawing.DrawWalls` (`CalamityMod`), and `ADPF` thermal auto-stepdown cleanly stepped dust `2000 → 1500 → 1000` & lighting `1 → 2` on `Throttling` and recovered on `Warm`.
+  - RAM & GC delta vs. Stock / Phase 0 / Phase 1: Total PSS **`2,015 MB`** (**-658 MB** vs. stock `2,673 MB`), Swap PSS **`463 MB`** (**-334 MB** vs. stock `797 MB`), `WebViews: 0`, `PollGCWorker` cut in half (`15.3%` P0 → `11.6%` P1 → **`7.4%`** during DoG).
+  - DoG SurfaceFlinger pacing (`125` frames @ `60 Hz`): `Avg=24.85 ms (40.2 FPS)`, `p50=16.62 ms`, `p95=p99=Max=33.23 ms`, `0/125` frames >33.5 ms (just ~2–4 ms over the 16.67 ms 60 Hz budget on heavy frames).
+  - Proven engine-wide V2 targets from DoG trace (`20261201-052747`): `SpriteBatch.FlushBatch()` (`23.4%` incl., `9.4%` self), `Effect.INTERNAL_applyEffect()` (`14.3%` self — `11.5%` from `CalamityPolarityNPC.PostDraw` empty/repeated flushes + `2.6%` UI), `Monitor.Enter_Slowpath` (`4.9%`, incl. `AssetRepository.Request` `1.0%`), `SetRenderTargets` (`2.9%`), `ManualResetEventSlim.Wait` (`2.7%` big.LITTLE `FastParallel` wait).
 
 ---
 
@@ -111,6 +116,7 @@ Pop-Location
 
 ## 5. Next Session Entry Point
 
-- **Roadmap Status:** All Phase 0–2 tickets (`P0.1`, `P0.2`, `P0.3`, `P1.1`, `P1.2`, `P1.3`, `P1.4`, `P2.1`, `P2.2`, `P2.3`) are complete. Phase 3 (`P3.1`, `P3.2`) is skipped per the `>15%` real-device flamegraph gate.
-- **Recommended Next Action (On-Device Validation):** Install the rebuilt `app-arm64-v8a-debug.apk`, enable `mobile-perf` (or `TML_PERF_SUITE=1`) with desired `userdata/PerfConfig.json` toggles (`HotLoopPooling`, `TileBatching`, `SimdLightBlur`, `OffscreenDustCulling`, `OffscreenGoreCulling`, `LightingUpdateBudget`, `GcSustainedLowLatency`), and capture an A/B `scripts/perf/capture-profile.ps1` trace against `20261201-012902` to verify on-device FPS, p99 frame time, and Gen 0/1 allocation reductions.
+- **Roadmap Status:** All Phase 0–2 tickets (`P0.1`–`P2.3`) are complete (Phase 3 skipped per >15% gate). **Phase V2 (`V2.1`–`V2.4`)** is planned in `docs/PERF_PLAN.md` based on Checkpoint #3's real-device boss-fight trace (`20261201-052747`) to bring all heavy modded boss fights to stable 60 FPS.
+- **Exact Next Ticket:** `V2.1` — *Engine-Wide `SpriteBatch` Empty-Flush & Redundant `Effect.Apply` Elimination* (see `docs/PERF_PLAN.md`).
 - **Pending Push Note (Requires User Confirmation):** Local `main` and `opt/perf` commits exist in `c:\MTPort` (`main` at `5dd9db40`), `external/tML-Pocket-Patches` (`main` at `d9ef42e9`, `opt/perf` at `f4161f73ff627958faa32beb3e5779d4e09f214f`), and `external/FNA3D` (`opt/perf` at `5719899abbac87b955b67aee6fe118ffa1ec9a9e`). Do not push any repo without explicit confirmation.
+- **Pre-flight in Next Session:** Read `docs/HANDOFF.md` and `docs/PERF_PLAN.md`, run `git status` and `git submodule status`, then execute **only `V2.1`**.

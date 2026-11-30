@@ -272,6 +272,75 @@
 
 ---
 
+### Phase V2 — Engine-Wide Boss-Fight Stability & Stable 60 FPS (`V2.1` – `V2.4`)
+
+> **Motivation (Measured at Checkpoint #3 — Infernum Devourer of Gods, `20261201-052747`):**
+> Normal world play is already locked at **60.2 FPS (`p50=16.62 ms, p99=16.63 ms, 0/125 drops`)**, RAM dropped **-658 MB** vs. stock, and GC pauses were cut in half (`15.3% → 7.4%`). Under worst-case multi-shader modded boss fights (e.g., DoG, Supreme Calamitas, Exo Mechs, Yharon, Infernum bosses), frames hit `Avg=24.85 ms` (`40.2 FPS`, `p50=16.62 ms`, `p95=33.23 ms`)—only **~2–4 ms** over the `16.67 ms` 60 Hz budget. Every V2 ticket below fixes an **engine-wide** bottleneck (FNA, FNA3D/MojoShader, ReLogic, Android runtime) so **every** boss fight and modded scene benefits—zero boss-specific hacks.
+
+#### `V2.1` — Engine-Wide `SpriteBatch` Empty-Flush & Redundant `Effect.Apply` Elimination
+- **Status:** `[ ] Pending`
+- **Proven Hotspot (`20261201-052747`):** `SpriteBatch.FlushBatch()` (`23.4%` incl., `9.4%` self) + `Effect.INTERNAL_applyEffect()` (`14.3%` self); e.g. `CalamityPolarityNPC.PostDraw` spends `11.5%` in `End() → FlushBatch() → INTERNAL_applyEffect()` with `0.0%` actual `DrawIndexedPrimitives`, and `GameInterfaceLayer.Draw()` spends `2.6%`.
+- **Files Touched:**
+  - `external/tML-Pocket-Patches/Performance/PerfConfig.cs` (add `SpriteBatchFastPath` bool toggle, safe-off default)
+  - `external/tML-Pocket-Patches/Performance/SpriteBatchFastPathPatch.cs` (new)
+  - `external/tML-Pocket-Patches/Performance/PerfPatchManager.cs`
+- **Implementation Scope:**
+  - Guard `SpriteBatch.FlushBatch()` via `IlConflictGuard` (with safe `On_` fallback): when `numSprites == 0` and `sortMode != SpriteSortMode.Immediate`, return immediately **before** `PrepRenderState()` (avoiding hundreds of no-op `BlendState`/`DepthStencilState`/`RasterizerState`/`SetVertexBuffer`/`spriteEffectPass.Apply()` → `FNA3D_ApplyEffect()` calls per frame whenever mods or UI layers restart `SpriteBatch` with 0 queued sprites).
+  - Avoid redundant `spriteEffectPass.Apply()` shader thrash when `customEffect != null` (or skip redundant `spriteMatrixTransform` + `Effect.INTERNAL_applyEffect` re-application when the exact same `glEffect`, `pass`, and unchanged transform/params are already bound). Verify no regression for custom effects that rely on `SpriteBatch`'s default vertex shader matrix (never skip writing `spriteMatrixTransform` when custom pixel-only shaders read it; only elide truly redundant `FNA3D_ApplyEffect` / `PrepRenderState` work).
+  - Preserve full MonoMod `On_`/`IL_` compatibility for all mods hooking `SpriteBatch` or `Main.Draw*`.
+- **Verification Gate:**
+  - Managed build + `dotnet format` + unit self-test verifying empty `Begin`/`End` skips `PrepRenderState`, non-empty default & custom-`Effect` `SpriteBatch` draws remain visually identical, and `IlConflictGuard` handles external hooks cleanly + `:app:assembleDebug` + `.\scripts\checks\check-apk.ps1`.
+- **Expected Gain:** **-8% to -14% main-thread CPU (~2.0–3.5 ms/frame)** across all multi-shader boss fights and UI layers.
+
+#### `V2.2` — Native `FNA3D` Persistent Transfer-Buffer Mapping, `DiscardContents` `LOADOP_DONT_CARE` & `MojoShader` Effect Fast-Path
+- **Status:** `[ ] Pending`
+- **Proven Hotspot (`20261201-052747`):** Native half of `Effect.INTERNAL_applyEffect()` (`14.3%`), `SpriteBatch.FlushBatch()` / `UpdateVertexBuffer()` (`10.7%`), and `GraphicsDevice.SetRenderTargets()` (`2.9%`, `589 ms` across Luminance/Infernum/CalamityHunt pixelation & metaball render targets).
+- **Files Touched:**
+  - `external/FNA3D/src/FNA3D_Driver_SDL.c`
+  - `external/FNA3D/MojoShader/mojoshader_effects.c` (only if parameter dirty-tracking or preshader caching requires touching nested submodule; otherwise keep fast-path inside `FNA3D_Driver_SDL.c`)
+  - `scripts/checks/check-native-sources.ps1` (update pinned `external/FNA3D` SHA)
+- **Implementation Scope:**
+  - **Keep upload transfer buffer mapped across a copy pass (`SDLGPU_INTERNAL_SetBufferData`, `FNA3D_Driver_SDL.c:3954-4045`):** Map `renderer->bufferUploadBuffer` lazily once per copy pass (re-mapping only on cycle / `FlushUploadCommands`) and unmap once inside `SDLGPU_INTERNAL_EndCopyPass`, eliminating hundreds of per-flush `SDL_MapGPUTransferBuffer`/`SDL_UnmapGPUTransferBuffer` (`vkMapMemory`/`vkUnmapMemory`) driver calls per frame across all sprites, primitives, lasers, and particles.
+  - **Honor `preserveTargetContents == 0` (`DiscardContents`) in `SDLGPU_SetRenderTargets` (`FNA3D_Driver_SDL.c:1438`):** Track `discardOnNextPass` so Adreno 740 uses `SDL_GPU_LOADOP_DONT_CARE` instead of `SDL_GPU_LOADOP_LOAD` for discardable offscreen render targets (Luminance/Infernum/CalamityHunt/vanilla filter targets), saving GMEM tile bandwidth on every boss-fight target swap.
+  - **Optimize `SDLGPU_ApplyEffect` (`FNA3D_Driver_SDL.c:4557-4608`):** Avoid unnecessary uniform re-packing / `MOJOSHADER_effectCommitChanges` churn when the same effect/technique/pass is re-applied consecutively with unchanged parameter bytes, and tighten `SDLGPU_INTERNAL_UpdateUniformBuffers` fast-path.
+- **Verification Gate:**
+  - Host C self-check (`clang -Wall -Wextra -Werror`) covering transfer-buffer map/cycle/unmap invariants & `DiscardContents` load-op selection + `check-native-sources.ps1` + `:app:assembleDebug` (0 warnings in `FNA3D_Driver_SDL.c`) + `.\scripts\checks\check-apk.ps1`.
+- **Expected Gain:** **-4% to -8% main-thread CPU (~1.0–2.0 ms/frame)** + lower Adreno 740 memory bandwidth & heat across all boss fights.
+
+#### `V2.3` — Big.LITTLE Parallel Tuning, Lock-Free Hot Asset Lookups & Off-Screen Draw Culling
+- **Status:** `[ ] Pending`
+- **Proven Hotspot (`20261201-052747`):** `ManualResetEventSlim.Wait` (`2.7%`, Cortex-X3 main thread stalling on slow A510 efficiency cores in `FastParallel.For` during `LightMap.BlurPass` & `ExportToMiniMap`), `Monitor.Enter_Slowpath` (`4.9%`, including `AssetRepository.Request` `1.0%` called per-frame by mods during weather/boss draws), and `FullscreenPresentPatch.PresentPrefix` calling `EglSurfaceSize` every Vulkan frame (`0.3%`).
+- **Files Touched:**
+  - `external/tML-Pocket-Patches/Performance/PerfConfig.cs` (add `BigLittleParallelTuning`, `AssetLookupCache`, `OffscreenVisualDrawCulling` bool toggles, safe-off defaults)
+  - `external/tML-Pocket-Patches/Performance/ParallelAndLockPatch.cs` (new)
+  - `external/tML-Pocket-Patches/Performance/HotLoopPoolingPatch.cs`
+  - `external/tML-Pocket-Patches/Performance/PerfPatchManager.cs`
+  - `external/tML-Pocket-Patches/Rendering/FullscreenPresentPatch.cs`
+- **Implementation Scope:**
+  - **Big.LITTLE `LightMap.BlurPass` / `FastParallel` tuning:** Cap lighting blur worker slices to prime/performance core count (e.g., 2–4 threads or inline-on-caller for small passes) so the Cortex-X3 main thread stops stalling on slow A510 ThreadPool wakes in `ManualResetEventSlim.Wait`.
+  - **Lock-free read-through cache for already-loaded `AssetRepository.Request<T>` hits:** Bypass `AssetRepository`'s internal monitor lock on the fast path when an asset is already `AssetState.Loaded`, eliminating `Monitor.Enter_Slowpath` stalls when mods call `ModContent.Request<Texture2D>()` inside per-frame `Draw` / `ModifyDrawInfo` hooks (invalidate cleanly on `ModLoader.Unload`).
+  - **Skip EGL surface probing under Vulkan `SDL_GPU`:** Cache Vulkan/SDL_GPU detection in `FullscreenPresentPatch.cs` so `EglSurfaceSize.TryGetCurrentSurfaceSize` isn't probed on every Vulkan frame.
+  - **Safe draw-only off-screen visual culling (`OffscreenVisualDrawCulling`):** Skip purely visual draw work (never AI, collision, or hitboxes!) for vanilla/modded projectiles/gore/dust strictly outside a generous padded viewport margin (`±400 px` to protect boss lasers/beams/trails), strictly guarded by `IlConflictGuard`.
+- **Verification Gate:**
+  - Managed build + `dotnet format` + self-test verifying `AssetLookupCache` invalidation on unload, off-screen draw margin safety (never culls lasers/bosses/on-screen sprites), and `BigLittleParallelTuning` parity + `:app:assembleDebug` + `.\scripts\checks\check-apk.ps1`.
+- **Expected Gain:** **-3% to -6% main-thread CPU (~0.8–1.5 ms/frame)** + eliminates random big.LITTLE micro-stutters across all bosses and biomes.
+
+#### `V2.4` — Release-Ready Daily-Driver Packaging & Persistent `mobile-perf` Preset
+- **Status:** `[ ] Pending`
+- **Proven Hotspot:** Profiling builds run with `isDebuggable=true`, `isJniDebuggable=true`, and `DOTNET_EnableDiagnostics=1` / EventPipe overhead (~3–6% CPU/GC tax across every fight), and `mobile-perf` currently relies on debug `cache/dotnet-perf.env` unless manually toggled in UI.
+- **Files Touched:**
+  - `android/app/src/main/java/app/com/tmlpocket/feature/patches/PatchRepository.kt` (ensure `mobile-perf` description & behavior work cleanly in Release builds without needing `cache/dotnet-perf.env`)
+  - `external/tML-Pocket-Patches/Performance/PerfConfig.cs` (add optional preset helper or sensible opt-in documentation so enabling `mobile-perf` in the launcher works out-of-the-box for daily play)
+  - `scripts/build/build-perf-apk.ps1` (new — RAM-safe one-command builder for both `Debug` profiling APKs and `Release` / locally-signed daily-driver APKs with automatic `check-apk.ps1` validation)
+- **Implementation Scope:**
+  - Keep `PerfConfig.json` per-feature toggles safe and editable, while making enabling `mobile-perf` in the launcher UI cleanly activate the verified safe optimization preset when no custom `PerfConfig.json` overrides it (never clobbering user-edited `PerfConfig.json`).
+  - Add `scripts/build/build-perf-apk.ps1` (wrapping the verified JDK 21 + `ANDROID_HOME` + `--max-workers=2` + `CMAKE_BUILD_PARALLEL_LEVEL=4` + `check-apk.ps1` pipeline, supporting `-Release` and `-Install` flags, never touching credentials/signing keys into git).
+  - Verify `:app:assembleRelease` (or non-debuggable `perfRelease` buildType if local release signing is absent) builds cleanly and passes `check-apk.ps1`.
+- **Verification Gate:**
+  - Managed build + `.\scripts\build\build-perf-apk.ps1` (Debug & non-debuggable Release verification) + `.\scripts\checks\check-apk.ps1` + on-device Checkpoint #4 verification (calm world + DoG + another heavy boss like SCal/Exo Mechs/Yharon with diagnostics disabled!).
+
+---
+
 ## 4. Zero-Code Device-Side Tweaks (Snapdragon 8 Gen 2 / MagicOS)
 
 Apply these directly on the phone right away for immediate gains with zero APK edits:
