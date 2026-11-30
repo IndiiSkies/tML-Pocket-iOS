@@ -23,7 +23,7 @@
 | Path | Upstream URL | Pinned Commit | Build Role & Fork Requirement |
 | --- | --- | --- | --- |
 | `external/SDL` | `https://github.com/RotatingArtDev/SDL.git` | `a11d64ff44fdeb22af604d7bc1c77e941bfd0d67` | Header include path in `android/native/CMakeLists.txt` (SDL3 itself is fetched via `FetchContent` zip `8cddfc209463...` and patched with `android/native/cmake/sdl-vulkan-optional-features.patch`, or overridden via `TML_SDL3_SOURCE_DIR`). Fork only if modifying SDL3 beyond CMake patches. |
-| `external/FNA3D` | `https://github.com/RotatingArtDev/FNA3D.git` | `d8f5025adc24e0afdd2c747e2c93b7b03f34616d` | Built directly via `add_subdirectory` (`libFNA3D_sdl3.so`, SONAME `libFNA3D.so`, `-O2` even in Debug). **Needs fork** before `P1.1`/`P1.2`. |
+| `external/FNA3D` | `https://github.com/Khuraie/FNA3D.git` (forked from `RotatingArtDev/FNA3D`) | `796567831d905c8b496497258e2e6f378bdf36e1` (`opt/perf`) | Built directly via `add_subdirectory` (`libFNA3D_sdl3.so`, SONAME `libFNA3D.so`, `-O2` even in Debug). Forked in Session 4 for `P1.1`. |
 | `external/FNA3D/MojoShader` | `https://github.com/RotatingArtDev/mojoshader.git` | `860c6c1723d1522b6dc93a012339a49250e683a3` | Nested submodule under `external/FNA3D`. Fork only if SPIR-V / uniform-buffer changes in `MOJOSHADER_sdl*` are needed in `P1.1`. |
 | `external/FAudio` | `https://github.com/RotatingArtDev/FAudio.git` | `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` | Built directly via `add_subdirectory` (`libFAudio_sdl3.so`, SONAME `libFAudio.so`, `XNASONG=ON`). **No fork needed yet** — `XNA_Song.c` already streams OGG via `stb_vorbis`. |
 | `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `6a99b62e69f38cd51406b1195d96d713b99d7329` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`. |
@@ -120,11 +120,12 @@
 > **Prerequisite before `P1.1`:** Fork `RotatingArtDev/FNA3D` to `Khuraie/FNA3D` (and update `.gitmodules` + `scripts/checks/check-native-sources.ps1` when advancing commits). Keep `SDL3` changes as clean patches in `android/native/cmake/` (matching `sdl-vulkan-optional-features.patch`) whenever possible so upstream rebases stay trivial.
 
 #### `P1.1` — FNA3D `SDL_GPU` Vulkan Audit: State-Bind Coalescing, Buffer Cycling & Custom `Effect` Shaders
-- **Status:** `[ ] Pending`
+- **Status:** `[x] Done (Session 4)`
 - **Files Touched:**
-  - `external/FNA3D/src/FNA3D_Driver_SDL.c`
-  - `android/native/cmake/sdl-vulkan-optional-features.patch` (audit only; extend only if missing Adreno/Mali optional feature gates)
-  - `scripts/checks/check-native-sources.ps1` (if `external/FNA3D` commit advances)
+  - `.gitmodules` (repointed `external/FNA3D` to `https://github.com/Khuraie/FNA3D.git`)
+  - `external/FNA3D/src/FNA3D_Driver_SDL.c` (`796567831d905c8b496497258e2e6f378bdf36e1` on `opt/perf`)
+  - `scripts/checks/check-native-sources.ps1` (updated pinned `external/FNA3D` SHA)
+  - `android/native/cmake/sdl-vulkan-optional-features.patch` (audited; no missing Adreno/Mali/Xclipse optional feature gates)
 - **Implementation Scope:**
   - Audit `SDLGPU_INTERNAL_FillProperties` and `sdl-vulkan-optional-features.patch` across Android Vulkan 1.1–1.3 drivers (confirm no unhandled required features fail device creation on Adreno/Mali/Xclipse).
   - Fix redundant state invalidation in `SDLGPU_INTERNAL_BindGraphicsPipeline` (`FNA3D_Driver_SDL.c:1804-1850`): do not unconditionally dirty sampler/vertex/index bindings or re-upload unchanged uniform buffers when `pipeline == renderer->currentGraphicsPipeline` and shader/uniforms are clean.
