@@ -1,7 +1,7 @@
 # Performance Fork Session Handoff (`opt/perf`)
 
-> **Last Updated:** 2026-12-01 (Session 12 — `V2.2` Complete)
-> **Next Ticket ID:** `V2.3`
+> **Last Updated:** 2026-12-01 (Session 13 — `V2.3` Complete)
+> **Next Ticket ID:** `V2.4`
 
 ---
 
@@ -18,47 +18,48 @@
   - `external/FNA3D`: `95939b8821da3382581fdf054e09370168a6b425` (`Khuraie/FNA3D.git`, branch `opt/perf`, forked from `RotatingArtDev/FNA3D.git` at `d8f5025adc24e0afdd2c747e2c93b7b03f34616d`)
   - `external/FNA3D/MojoShader`: `860c6c1723d1522b6dc93a012339a49250e683a3` (`RotatingArtDev/mojoshader.git`)
   - `external/FAudio`: `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` (`RotatingArtDev/FAudio.git`)
-  - `external/tML-Pocket-Patches`: `86acb75d5c84ad153aaaa8776f6a6c96a5bd83fd` (`Khuraie/tML-Pocket-Patches.git`, branch `opt/perf`, rebased onto `FireworkSky/tML-Pocket-Patches.git` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`)
+  - `external/tML-Pocket-Patches`: `57ef64bb2848bd153d3e0a5591ab878924c462d3` (`Khuraie/tML-Pocket-Patches.git`, branch `opt/perf`, rebased onto `FireworkSky/tML-Pocket-Patches.git` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`)
 - **Submodules Fork Status:**
-  - `external/tML-Pocket-Patches` → forked to `Khuraie/tML-Pocket-Patches.git` on `opt/perf` (`86acb75d5c84ad153aaaa8776f6a6c96a5bd83fd`, local `main` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`; awaiting user push confirmation).
+  - `external/tML-Pocket-Patches` → forked to `Khuraie/tML-Pocket-Patches.git` on `opt/perf` (`57ef64bb2848bd153d3e0a5591ab878924c462d3`, local `main` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`; awaiting user push confirmation).
   - `external/FNA3D` → forked to `Khuraie/FNA3D.git` on `opt/perf` (`95939b8821da3382581fdf054e09370168a6b425`; awaiting user push confirmation).
-  - `external/FNA3D/MojoShader` → **no fork needed** (`V2.2` effect parameter snapshot & dirty-stage fast-path lives cleanly inside `FNA3D_Driver_SDL.c`).
+  - `external/FNA3D/MojoShader` → **no fork needed**.
   - `external/SDL` → **no fork needed**; `android/native/CMakeLists.txt` fetches SDL3 via `FetchContent` and applies `sdl-vulkan-optional-features.patch`, `sdl-vulkan-pipeline-cache.patch`, and `sdl-swappy-pacing.patch`.
   - `external/FAudio` → **no fork needed yet** (`XNA_Song.c` already streams OGG via `stb_vorbis`).
 
 ---
 
-## 2. Completed Changes in Session 12 (`V2.2`)
+## 2. Completed Changes in Session 13 (`V2.3`)
 
 ### Target Hotspot (Checkpoint #3 Infernum DoG Profile, `20261201-052747`)
-- Native half of `Effect.INTERNAL_applyEffect()` (`14.3%`), `SpriteBatch.FlushBatch()` / `UpdateVertexBuffer()` (`10.7%`), and `GraphicsDevice.SetRenderTargets()` (`2.9%`, `589 ms` across Luminance/Infernum/CalamityHunt pixelation & metaball render targets).
+- `ManualResetEventSlim.Wait` (`2.7%`, Cortex-X3 main thread stalling on slow A510 efficiency cores in `FastParallel.For` during `LightMap.BlurPass` & `ExportToMiniMap`), `Monitor.Enter_Slowpath` (`4.9%`, including per-frame `AssetRepository.Request` `1.0%`), and `FullscreenPresentPatch.PresentPrefix` probing `EglSurfaceSize` + JNI `getDisplaySize` on every Vulkan frame (`0.3%`).
 
-### Code Changes (`external/FNA3D` @ `95939b8821da3382581fdf054e09370168a6b425` + `scripts/checks/check-native-sources.ps1`)
-1. **Persistent Transfer-Buffer Mapping Across Copy Pass (`external/FNA3D/src/FNA3D_Driver_SDL.c`):**
-   - Added `bufferUploadMappedPtr` and `SDLGPU_INTERNAL_UnmapBufferUploadBuffer()`.
-   - `SDLGPU_INTERNAL_SetBufferData` now maps `renderer->bufferUploadBuffer` lazily once per copy pass (re-mapping only on cycle or `SDLGPU_INTERNAL_FlushUploadCommands`, with `NULL`-map guards) and unmaps once in `SDLGPU_INTERNAL_EndCopyPass` (and defensively in `SDLGPU_DestroyDevice`). Oversized temporary transfer buffers continue to map/unmap/release independently without disturbing `bufferUploadMappedPtr`.
-   - Verified compatibility with upstream `android/native/cmake/fna3d-android-vulkan.patch` lazy `BeginCopyPass` / `FlushUploadCommands` flow.
-2. **Honor `preserveTargetContents == 0` (`DiscardContents`) (`external/FNA3D/src/FNA3D_Driver_SDL.c`):**
-   - Added `discardColorOnNextPass` (placed after `clearColorValue` so `fna3d-android-vulkan.patch` applies cleanly with zero patch edits).
-   - `SDLGPU_SetRenderTargets` now honors `preserveTargetContents == 0`: marks `discardColorOnNextPass = 1` and invalidates depth/stencil valid flags (`hasValidDepthContents`, `hasValidStencilContents`, pending clears) so `SDLGPU_INTERNAL_BeginRenderPass` emits `SDL_GPU_LOADOP_DONT_CARE` (and enables RT cycling) instead of `SDL_GPU_LOADOP_LOAD`.
-   - `SDLGPU_Clear` overrides discard with `SDL_GPU_LOADOP_CLEAR`; `SDLGPU_INTERNAL_BeginRenderPass` clears `discardColorOnNextPass = 0` so mid-frame pass splits on the same target preserve drawn contents (`SDL_GPU_LOADOP_LOAD`).
-3. **`SDLGPU_ApplyEffect` Parameter Snapshot & `SDLGPU_INTERNAL_UpdateUniformBuffers` Fast-Path (`external/FNA3D/src/FNA3D_Driver_SDL.c`):**
-   - Replaced monolithic `needUniformUpdate` with per-stage `dirtyUniformStages` bitmask (`0x1` VS, `0x2` PS) so pixel-shader-only custom shaders do not force vertex uniform re-packing/comparison.
-   - Added `SDLGPU_INTERNAL_SyncShaderParamSnapshot()` / `SDLGPU_INTERNAL_CaptureEffectParamSnapshot()` to snapshot non-`OBJECT` parameter bytes of `(current_vert_raw, current_pixl_raw)` per stage: consecutive same-effect/technique/pass applies with identical parameter bytes skip `MOJOSHADER_effectCommitChanges` and uniform updates completely; single-stage parameter edits dirty only that stage. Safely bails out on `is_preshader` shader arrays and invalidates on `BeginPassRestore`, `EndPassRestore`, and `AddDisposeEffect`.
-   - Added `SDLGPU_INTERNAL_PushStageUniforms()` with a zero-staging direct `memcmp`/push fast-path for single contiguous float/int uniforms (e.g., `SpriteEffect` 64-byte `MatrixTransform`), pointer-swapping `uniformStagingBuffer` with `last*UniformData` on multi-uniform updates to eliminate the trailing full-buffer `SDL_memcpy`, and reusing `renderer->currentVertexShader`/`currentFragmentShader` without re-querying MojoShader.
-4. **Native Source Pin (`scripts/checks/check-native-sources.ps1`):**
-   - Updated pinned `external/FNA3D` SHA to `95939b8821da3382581fdf054e09370168a6b425`.
+### Code Changes (`external/tML-Pocket-Patches` @ `57ef64bb2848bd153d3e0a5591ab878924c462d3`)
+1. **`PerfConfig.cs`:**
+   - Added safe-off boolean toggles `BigLittleParallelTuning`, `AssetLookupCache`, and `OffscreenVisualDrawCulling` (parsed in `LoadOrCreate` and reported in `ToSummary()`).
+2. **Big.LITTLE Parallel Tuning (`Performance/ParallelAndLockPatch.cs`, `Performance/HotLoopPoolingPatch.cs`):**
+   - Hooks `ReLogic.Threading.FastParallel.For` (and routes `HotLoopPoolingPatch.OnLightMapBlurPass` through `ParallelAndLockPatch.For`) to cap worker slices to `<=3` on 6+ core big.LITTLE SoCs (`<=2` on 4–5 cores, zero-allocation inline execution on calling thread when `range < 96` or `ForceTasksOnCallingThread`).
+   - Uses a race-free pooled `ParallelBatch` (`IThreadPoolWorkItem` slices + `ManualResetEventSlim` with explicit `_done` publish after `Set()`) preserving vanilla 10 s deadlock timeout and exception-propagation semantics.
+3. **Lock-Free Read-Through `AssetRepository.Request<T>` Cache (`Performance/ParallelAndLockPatch.cs`, `Performance/PerfPatchManager.cs`):**
+   - Verified on .NET 10 that MonoMod `Hook` rejects generic methods and `ILHook` on a closed generic `Request<Texture2D>` corrupts shared CoreCLR `__Canon` instantiations (`Request<string>` returning `Asset<Texture2D>`).
+   - Solved cleanly with standard C# virtual generic dispatch: `CachedAssetRepository : AssetRepository` overrides `Request<T>` with a bounded (`8192` entries/repo) `ConcurrentDictionary<string, IAsset>` read-through fast path for already-`AssetState.Loaded` assets (skipping `_requestLock` and `AssetPathHelper.CleanPath` allocations across every generic type `T`), installed via `IlConflictGuard`-guarded 1-instruction `newobj` factory swaps on `AssetInitializer.CreateAssetServices`, `Mod.PrepareAssets`, and `ModLoader.PrepareAssets`.
+   - Race-free invalidation on `SetSources` (`_reloading` guard), `Dispose`, `ModLoader.Unload`, and `PerfPatchManager.Shutdown`.
+4. **Skip EGL Probing & Throttle JNI Display Polling Under Vulkan (`Rendering/FullscreenPresentPatch.cs`):**
+   - Caches `SDL_GetCurrentVideoDriver() == "Android"` and locks `SurfaceBackend.SdlGpu` after `PresentPrefix` confirms no EGL surface while `bridge.TryGetDisplaySize` succeeds (invalidating on `ResetPrefix` or device/window change).
+   - Eliminates per-frame `libEGL.so` P/Invokes and throttles Vulkan `bridge.TryGetDisplaySize` JNI calls & unchanged `SDL_GL_GetDrawableSize` checks to `500 ms` intervals while preserving per-frame EGL queries under OpenGL ES 3.
+5. **Safe Draw-Only Off-Screen Visual Culling (`Performance/ParallelAndLockPatch.cs`):**
+   - Strictly draw-only (never touches AI, collision, hitboxes, or `active` state) and `IlConflictGuard`-guarded across `Main.DrawProj`, `Main.DrawDust`, and (when `OffscreenGoreCulling` / `OffscreenDustCulling` are not already active) `Main.DrawGore`, `Main.DrawGoreBehind`, and `ParticleRenderer.Draw`.
+   - Tightens ordinary small projectile & dust draw margins to a generous `±400 px` padded scaled viewport while explicitly protecting boss lasers/beams (`DrawScreenCheckFluff > 480`), `TrailCacheLength > 0`, active `oldPos` trails, large boss sprites (`scale >= 2` or `width/height >= 96`), `minion`/`sentry`/`bobber`, owner `heldProj`, grapple/yoyo/flail/prism `aiStyle`s, and special trail dusts (`130–134`, `219–223`, `226`, `278` at `±1050 px`).
 
 ---
 
 ## 3. Verification Status
 
-- **Host C Self-Check (`clang -Wall -Wextra -Werror -O2` on `v22_self_check.c`):** PASS (`V22SelfTest: ALL CHECKS PASSED`) — verified persistent transfer-buffer map/cycle/flush/oversized-temp/idempotent-unmap invariants, `DiscardContents` `LOADOP_DONT_CARE` vs `LOADOP_CLEAR` vs mid-frame `LOADOP_LOAD` & depth/stencil reset, and `ApplyEffect` param snapshot / per-stage `dirtyUniformStages` / single-uniform direct push / `is_preshader` fallback.
-- **Managed Build (`dotnet build MobileLauncher.slnx -c Release -m:4 "-p:DirectoryBuildPropsPath=C:\MTPort\managed\Directory.Build.props"`):** PASS (6 projects, 0 warnings, 0 errors).
-- **Android ARM64 Debug APK (`:app:assembleDebug` with `--max-workers=2`, JDK 21, `ANDROID_HOME=C:\Android\Sdk`, `CMAKE_BUILD_PARALLEL_LEVEL=4`):** PASS (`BUILD SUCCESSFUL in 31s`; `fna3d-android-vulkan.patch` applied cleanly; 0 warnings in `FNA3D_Driver_SDL.c`).
-- **`.\scripts\checks\check-native-sources.ps1`:** PASS (`external/FNA3D` verified at `95939b8821da3382581fdf054e09370168a6b425`).
+- **Managed Build (`dotnet build MobileLauncher.slnx -c Release -m:4 "-p:DirectoryBuildPropsPath=C:\MTPort\managed\Directory.Build.props"`):** PASS (0 warnings, 0 errors).
+- **Whitespace Formatting (`dotnet format whitespace --no-restore --verify-no-changes --include ...` across all 5 touched `.cs` files):** PASS (0 issues).
+- **`V23SelfTest` (against real `MobileLauncher.Patches.dll`, `tModLoader.dll`, `ReLogic.dll`, `FNA.dll`):** PASS (`V23SelfTest: ALL CHECKS PASSED`) — verified `PerfConfig` safe-off defaults/JSON/summary, `BigLittleParallelTuning` worker sizing/range parity/re-entrancy/exception safety/`LightMap.Blur` parity, `AssetLookupCache` multi-type `__Canon`-safe dispatch + lock-free proof while `_requestLock` is held + `ModLoader.Unload`/`Dispose` invalidation + 3/3 factory ILHooks, `OffscreenVisualDrawCulling` boss-laser/trail/held safety + `IlConflictGuard` conflict skip, and `FullscreenPresentPatch` Vulkan EGL-skip & EGL preservation.
+- **Android ARM64 Debug APK (`:app:assembleDebug` with `--max-workers=2`, JDK 21, `ANDROID_HOME=C:\Android\Sdk`, `CMAKE_BUILD_PARALLEL_LEVEL=4`):** PASS (`BUILD SUCCESSFUL in 34s`; `MobileLauncher.Patches.dll` compiled and packaged cleanly).
 - **`.\scripts\checks\check-apk.ps1 -ApkPath "android\app\build\outputs\apk\debug\app-arm64-v8a-debug.apk"`:** PASS (all required `.so`/assets present, zero game resources packaged, `libmain` & converter `DT_NEEDED` closure verified).
-- **On-Device Benchmark Delta:** Not yet re-captured on device in Session 12 (Checkpoint #3 baseline `20261201-052747` remains the reference for Phase V2; native `V2.2` optimizations are always active under `SDL_GPU` Vulkan).
+- **On-Device Benchmark Delta:** Not yet re-captured on device in Session 13 (Checkpoint #3 baseline `20261201-052747` remains the reference; Checkpoint #4 full on-device verification is scheduled in `V2.4`).
 
 ---
 
@@ -91,7 +92,7 @@ Pop-Location
 
 ## 5. Next Session Entry Point
 
-- **Roadmap Status:** Phases 0–2 (`P0.1`–`P2.3`), `V2.1`, and `V2.2` are complete (Phase 3 skipped per >15% gate). Remaining Phase V2 tickets: `V2.3`, `V2.4`.
-- **Exact Next Ticket:** `V2.3` — *Big.LITTLE Parallel Tuning, Lock-Free Hot Asset Lookups & Off-Screen Draw Culling* (see `docs/PERF_PLAN.md`; all managed toggles in `external/tML-Pocket-Patches/Performance/` must default safe-off and obey `ModContent.Load` / `ModLoader.Unload` + `IlConflictGuard`).
-- **Pending Push Note (Requires User Confirmation):** Local `main` and `opt/perf` commits exist in `c:\MTPort` (`main` at `5dd9db40`), `external/tML-Pocket-Patches` (`main` at `d9ef42e9`, `opt/perf` at `86acb75d5c84ad153aaaa8776f6a6c96a5bd83fd`), and `external/FNA3D` (`opt/perf` at `95939b8821da3382581fdf054e09370168a6b425`). Do not push any repo without explicit confirmation.
-- **Pre-flight in Next Session:** Read `docs/HANDOFF.md` and `docs/PERF_PLAN.md`, run `git status` and `git submodule status`, then execute **only `V2.3`**.
+- **Roadmap Status:** Phases 0–2 (`P0.1`–`P2.3`), `V2.1`, `V2.2`, and `V2.3` are complete (Phase 3 skipped per >15% gate). Remaining Phase V2 ticket: `V2.4`.
+- **Exact Next Ticket:** `V2.4` — *Release-Ready Daily-Driver Packaging & Persistent `mobile-perf` Preset* (see `docs/PERF_PLAN.md`).
+- **Pending Push Note (Requires User Confirmation):** Local `main` and `opt/perf` commits exist in `c:\MTPort` (`main` at `5dd9db40`), `external/tML-Pocket-Patches` (`main` at `d9ef42e9`, `opt/perf` at `57ef64bb2848bd153d3e0a5591ab878924c462d3`), and `external/FNA3D` (`opt/perf` at `95939b8821da3382581fdf054e09370168a6b425`). Do not push any repo without explicit confirmation.
+- **Pre-flight in Next Session:** Read `docs/HANDOFF.md` and `docs/PERF_PLAN.md`, run `git status` and `git submodule status`, then execute **only `V2.4`**.
