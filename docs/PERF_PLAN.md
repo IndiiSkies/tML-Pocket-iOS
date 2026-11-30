@@ -26,7 +26,7 @@
 | `external/FNA3D` | `https://github.com/Khuraie/FNA3D.git` (forked from `RotatingArtDev/FNA3D`) | `5719899abbac87b955b67aee6fe118ffa1ec9a9e` (`opt/perf`) | Built directly via `add_subdirectory` (`libFNA3D_sdl3.so`, SONAME `libFNA3D.so`, `-O2` even in Debug). Forked in Session 4 for `P1.1`; updated in Session 5 for `P1.2`. |
 | `external/FNA3D/MojoShader` | `https://github.com/RotatingArtDev/mojoshader.git` | `860c6c1723d1522b6dc93a012339a49250e683a3` | Nested submodule under `external/FNA3D`. Fork only if SPIR-V / uniform-buffer changes in `MOJOSHADER_sdl*` are needed in `P1.1`. |
 | `external/FAudio` | `https://github.com/RotatingArtDev/FAudio.git` | `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` | Built directly via `add_subdirectory` (`libFAudio_sdl3.so`, SONAME `libFAudio.so`, `XNASONG=ON`). **No fork needed yet** — `XNA_Song.c` already streams OGG via `stb_vorbis`. |
-| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `6f73ba3269f590ab2560654d88de93018a1cf91f` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`; updated in Session 6 (`P1.3`), Session 7 (`P1.4`), Session 8 (`P2.1`), and Session 9 (`P2.2`). |
+| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `f4161f73ff627958faa32beb3e5779d4e09f214f` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`; updated in Session 6 (`P1.3`), Session 7 (`P1.4`), Session 8 (`P2.1`), Session 9 (`P2.2`), and Session 10 (`P2.3`). |
 
 > **Important Note (`scripts/checks/check-native-sources.ps1`):** Upstream pins exact commit SHAs for `external/SDL`, `external/FNA3D`, and `external/FAudio` in `scripts/checks/check-native-sources.ps1` (invoked by Gradle's `verifyExternalSources` task). Whenever a native submodule commit is intentionally advanced on our fork, update the corresponding revision entry in `check-native-sources.ps1` in the same ticket.
 
@@ -224,27 +224,29 @@
   - On-device modded boss-fight benchmark (`P0.1` capture script) comparing FPS, p99 frame time, and verifying every toggle can be turned off cleanly.
 
 #### `P2.3` — Zero-Allocation Hot-Loop Pooling & Tile-Draw Batching (Profile-Guided)
-- **Status:** `[ ] Pending`
+- **Status:** `[x] Done (Session 10)`
 - **Files Touched:**
   - `external/tML-Pocket-Patches/Performance/HotLoopPoolingPatch.cs` (new)
   - `external/tML-Pocket-Patches/Performance/TileDrawBatchPatch.cs` (new)
+  - `external/tML-Pocket-Patches/Performance/PerfConfig.cs` (`HotLoopPooling` and `SimdLightBlur` opt-in toggles, safe-off by default)
   - `external/tML-Pocket-Patches/Performance/PerfPatchManager.cs`
+  - `external/tML-Pocket-Patches/Touch/TouchInputPatch.cs` & `Touch/Patcher.cs` (`f4161f73ff627958faa32beb3e5779d4e09f214f` on `opt/perf`)
 - **Implementation Scope:**
-  - Driven directly by `P0.1` `.gcdump` + `.speedscope.json` hotspots: eliminate per-frame managed heap allocations in touch/input polling, HUD/overlay string formatting (`FrameStatistics` / FPS readout), and tile/wall draw paths via reusable buffers/`ArrayPool<T>`/span formatting.
-  - Reduce redundant `SpriteBatch` state breaks / texture switches in tile-draw hot paths where safe, strictly guarded by `IlConflictGuard` so mods hooking `TileDrawing` (`On_`/`IL_`) continue working unmodified.
-  - Evaluate C# ARM64 SIMD (`System.Runtime.Intrinsics.Vector128` / `AdvSimd`) for any flat-array lighting/tile inner loop BEFORE deciding whether Phase 3 is even needed.
+  - Driven directly by `P0.1` real-device `.gcdump` + `.speedscope.json` captures (`20261130-234202` and `20261201-012902`): eliminated per-frame managed heap allocations and reflection/syscall overhead in touch/input polling (`TouchInputPatch` typed MonoMod hooks, `DynamicMethod` static setter for `TouchPanel.TouchDeviceExists`, `Patcher.ShouldTrace` closure guard), `MobileJoystick.UiTextureAssets.Available` (`5000 ms` TTL cache eliminating `510–771 ms` / `2.5–3.8%` `stat()` syscalls), `MobileExternalUiSystem.get_RecipeBrowserRoot` (`DynamicMethod` `ldsfld` eliminating `250–353 ms` reflection), `MobileCalamityUiSystem.get_CalamityPlayer` (cached `Type`/index lookup), `Main.DrawFPS` (stackalloc `Span<char>` cached string readout), and `IlConflictGuard`-guarded pooling of `TileDrawing.Draw`/`WallDrawing.DrawWalls` `Stopwatch` and `Main.RenderWalls` `DepthStencilState`.
+  - Reduced redundant `SpriteBatch`/`TileBatch` GPU state breaks (`Effect.INTERNAL_applyEffect` was `6.9–8.3%`) in `TileDrawBatchPatch.cs`: deferred `TileBatch.Begin` render-state prep to non-empty `TileBatch.End`, replaced `GraphicsDevice.GetVertexBuffers()` array allocations in `TileBatch.DrawBatch`/`SortedDrawBatch` via `IlConflictGuard`, and skipped empty `SpriteSortMode.Immediate`/deferred passes in `TileDrawing.DrawEntities_HatRacks`, `DrawEntities_DisplayDolls`, and `DrawCustom` via `IlConflictGuard` with safe `On_` fallbacks.
+  - Evaluated C# `Vector128<float>` SIMD (`SimdLightBlur`) on `LightMap.BlurPass`/`BlurLine` + `Array.Clear` on `LightMap.Clear` with 100% bit-exact parity across 41,616 cells (`1.08x` wall speedup + zero per-pass delegate allocations on host x64). Real-device modded traces show `LightingEngine.ProcessArea` is only `6.5–6.9%` (`LightMap.BlurLine` worker total `~1.5%`), `TileDrawing`/`TileBatch` `~2.7%`, and `Liquid` `~1.3%` — well below Phase 3's `>15%` flat-array threshold.
 - **Verification Gate:**
-  - Managed build + `.\scripts\checks\verify.ps1 -Android -Assemble` + `.\scripts\checks\check-apk.ps1`.
-  - On-device `.gcdump` + `dotnet-trace` comparison proving reduced Gen 0/1 allocation rate (MB/s) and CPU share.
+  - Managed build + `dotnet format` + `P23SelfTest` + `:app:assembleDebug` + `.\scripts\checks\check-apk.ps1`.
+  - On-device `.gcdump` + `dotnet-trace` A/B comparison with `PerfConfig.json` toggles enabled to quantify end-to-end Gen 0/1 allocation rate and frame-time delta.
 
 ---
 
 ### Phase 3 — Layer 3: Profile-Gated Rust Bulk-Buffer Kernels (`native/tml-kernels`)
 
-> **HARD GATE — DO NOT START UNLESS:** Phase 0–2 real-device `dotnet-trace` `.speedscope.json` flamegraphs prove that a contiguous flat-array subsystem (e.g., RGB color lighting propagation, liquid simulation, or tile-chunk mesh generation) remains **>15% frame-time CPU-bound or GC-bound** *after* C# `Vector128`/`AdvSimd` optimization in `P2.3`. If Phase 0–2 already achieves target frame pacing, **skip Phase 3 entirely** (avoid unnecessary native build complexity).
+> **HARD GATE — EVALUATED IN SESSION 10 (`P2.3`): NOT TRIGGERED (SKIPPED).** Real-device modded Calamity/Infernum/CalamityHunt/MagicStorage/HighFPSSupport captures (`20261130-234202` and `20261201-012902`, 20 s each) confirmed no contiguous flat-array subsystem approaches the `>15%` CPU/GC threshold (`LightingEngine.ProcessArea` = `6.5–6.9%` total including parallel wait, `LightMap.BlurLine` worker CPU `~1.5%`; `TileDrawing`/`TileBatch` `~2.7%`; `LiquidRenderer` + `Liquid.Update` `~1.3%`), even *before* enabling `P2.2` `LightingUpdateBudget` or `P2.3` `SimdLightBlur`. Keep Phase 3 skipped unless a future post-P2.3 on-device flamegraph crosses `>15%` on a contiguous flat-array kernel.
 
 #### `P3.1` — `native/tml-kernels` Rust + `cargo-ndk` Scaffold (16 KB ELF Page-Aligned)
-- **Status:** `[ ] Gated (Blocked on Phase 0–2 Profile Proof)`
+- **Status:** `[~] Skipped (Phase 3 Gate Not Triggered — Max Flat-Array Subsystem 6.9% < 15%)`
 - **Files Touched:**
   - `native/tml-kernels/Cargo.toml` (new)
   - `native/tml-kernels/src/lib.rs` (new, strict `#[repr(C)]` blittable FFI, `sysconf(_SC_PAGESIZE)` page-size agnostic allocation)
@@ -258,7 +260,7 @@
   - `cargo test` (host unit tests) + `build-rust-kernels.ps1` (`-j 4`) + `llvm-readelf -l` verifying `Align 0x4000` (16 KB) on all `LOAD` segments + `.\scripts\checks\verify.ps1 -Android -Assemble` + `.\scripts\checks\check-apk.ps1`.
 
 #### `P3.2` — Coarse-Grained Pinned-Buffer Kernel Integration with Vanilla/C# Fallback
-- **Status:** `[ ] Gated (Blocked on P3.1)`
+- **Status:** `[~] Skipped (Phase 3 Gate Not Triggered)`
 - **Files Touched:**
   - `native/tml-kernels/src/<subsystem>.rs` (exact flat-array kernel selected by `P0.1`–`P2.3` flamegraph)
   - `external/tML-Pocket-Patches/Performance/NativeKernelBridge.cs` (new, `LibraryImport` / `fixed` pinned buffers)

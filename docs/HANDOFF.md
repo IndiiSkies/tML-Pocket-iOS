@@ -1,7 +1,7 @@
 # Performance Fork Session Handoff (`opt/perf`)
 
-> **Last Updated:** 2026-12-01 (Session 9: `P2.2` Complete)
-> **Next Ticket ID:** `P2.3`
+> **Last Updated:** 2026-12-01 (Session 10: `P2.3` Complete; Phase 3 Gate Evaluated → Skipped)
+> **Next Ticket ID:** `None` (All Phase 0–2 tickets `P0.1`–`P2.3` complete; Phase 3 `P3.1`–`P3.2` skipped per >15% hard gate; ready for on-device A/B benchmark pass & user push confirmation)
 
 ---
 
@@ -18,38 +18,67 @@
   - `external/FNA3D`: `5719899abbac87b955b67aee6fe118ffa1ec9a9e` (`Khuraie/FNA3D.git`, branch `opt/perf`, forked from `RotatingArtDev/FNA3D.git` at `d8f5025adc24e0afdd2c747e2c93b7b03f34616d`)
   - `external/FNA3D/MojoShader`: `860c6c1723d1522b6dc93a012339a49250e683a3` (`RotatingArtDev/mojoshader.git`)
   - `external/FAudio`: `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` (`RotatingArtDev/FAudio.git`)
-  - `external/tML-Pocket-Patches`: `6f73ba3269f590ab2560654d88de93018a1cf91f` (`Khuraie/tML-Pocket-Patches.git`, branch `opt/perf`, rebased onto `FireworkSky/tML-Pocket-Patches.git` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`)
+  - `external/tML-Pocket-Patches`: `f4161f73ff627958faa32beb3e5779d4e09f214f` (`Khuraie/tML-Pocket-Patches.git`, branch `opt/perf`, rebased onto `FireworkSky/tML-Pocket-Patches.git` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`)
 - **Submodules Fork Status:**
-  - `external/tML-Pocket-Patches` → forked to `Khuraie/tML-Pocket-Patches.git` on `opt/perf` (`6f73ba3269f590ab2560654d88de93018a1cf91f`, local `main` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`; awaiting user push confirmation).
+  - `external/tML-Pocket-Patches` → forked to `Khuraie/tML-Pocket-Patches.git` on `opt/perf` (`f4161f73ff627958faa32beb3e5779d4e09f214f`, local `main` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`; awaiting user push confirmation).
   - `external/FNA3D` → forked to `Khuraie/FNA3D.git` on `opt/perf` (`5719899abbac87b955b67aee6fe118ffa1ec9a9e`; awaiting user push confirmation).
   - `external/SDL` → **no fork needed**; `android/native/CMakeLists.txt` fetches SDL3 via `FetchContent` and applies `sdl-vulkan-optional-features.patch`, `sdl-vulkan-pipeline-cache.patch`, and `sdl-swappy-pacing.patch`.
   - `external/FAudio` → **no fork needed yet** (`XNA_Song.c` already streams OGG via `stb_vorbis`).
 
 ---
 
-## 2. Completed Changes in Session 9 (`P2.2`)
+## 2. Completed Changes in Session 10 (`P2.3`)
 
-1. **Off-Screen Dust, Gore & World Particle Culling + Dust Budgets (`external/tML-Pocket-Patches/Performance/ParticleBudgetPatch.cs`):**
-   - **Configurable Boss-Fight Dust Cap & Thermal Step-Down:** Hooks `Main.DoUpdateInWorld(Stopwatch)` when `MaxActiveDustBudget > 0 || ThermalAutoStepDown` to clamp `Main.maxDustToDraw` without overriding lower vanilla `gfxQuality` values. When `ThermalAutoStepDown` is enabled, scales configured dust budgets down to `75%` under `AndroidThermalPressure.Warm` and `50%` under `Throttling` (floored at `PerfConfig.MinDustBudget`), or applies soft caps of `4500` / `3000` when `MaxActiveDustBudget == 0`.
-   - **Off-Screen Dust & World Particle Culling (`OffscreenDustCulling`):** Uses zoom-aware `Main.Camera.ScaledPosition`/`ScaledSize` (safely guarding `Main.GameViewMatrix != null` and falling back to `Main.screenPosition` / `screenWidth` / `screenHeight`) with `480px` padding (`1080px` for `DrawDust` special types `130..134`, `219..223`, `226`, `278`). Rejects off-screen spawns in `Dust.NewDust` (returning `Main.maxDust`), deactivates drifted off-screen dust before `Dust.UpdateDust`, and skips off-screen `ABasicParticle` draws in `ParticleRenderer.Draw` for `Main.ParticleSystem_World_BehindPlayers` and `Main.ParticleSystem_World_OverPlayers`.
-   - **Off-Screen Gore Culling (`OffscreenGoreCulling`):** Rejects far off-screen spawns in `Gore.NewGore` (`480px` margin, returning `Main.maxGore`), decays/deactivates off-screen gores in `Gore.Update` (`320px` update-skip / `640px` deactivate), and installs `IlConflictGuard.TryInstallILHook` checks (`ParticleBudget.DrawGore` / `ParticleBudget.DrawGoreBehind`) on `Main.DrawGore` and `Main.DrawGoreBehind` to skip `LoadGore`/draw work for off-screen gores (`320px` margin).
-2. **Configurable Lighting Refresh Cadence (`external/tML-Pocket-Patches/Performance/LightingBudgetPatch.cs`):**
-   - Hooks `Main.DoUpdateInWorld(Stopwatch)` and `Main.DoLightTiles()` when `LightingUpdateBudget > 0 || ThermalAutoStepDown`.
-   - Cadence `1` skips redundant `DoLightTiles()` passes on non-simulation render frames (such as 120 FPS interpolated frames where simulation runs at 60 Hz); cadences `2..4` run lighting every `N` simulation ticks (with thermal `Throttling` stepping up +1 up to `MaxLightingCadence`, or `1` when unconfigured).
-   - Always runs `DoLightTiles()` immediately on `Main.renderNow`, camera jumps (`> max(128, offScreenRange * 0.75)` px), `Lighting.Mode` changes, menu/paused states, and first frame.
-3. **Lifecycle Integration (`external/tML-Pocket-Patches/Performance/PerfPatchManager.cs`):**
-   - Wired `ParticleBudgetPatch.Install(...)` and `LightingBudgetPatch.Install(...)` into `InstallModLifecyclePatches(PerfConfig)` so every hook installs after `ModContent.Load` and disposes cleanly on `ModLoader.Unload` / `Shutdown`, installing zero hooks when features are disabled in `PerfConfig.json`.
+### Real-Device Profile Findings (`build/perf-captures/20261130-234202` & `20261201-012902`, 20 s modded Calamity/Infernum/CalamityHunt/MagicStorage/HighFPSSupport)
+- **Top main-thread CPU & allocation hotspots identified:**
+  - `PollGCWorker`: `15.3%` (`3062 ms`) / `11.6%` (`2331 ms`)
+  - `SpriteBatch.FlushBatch` inclusive: `16.3%` (`3269 ms`) / `13.4%` (`2694 ms`), with `Effect.INTERNAL_applyEffect` self at `8.3%` (`1673 ms`) / `6.9%` (`1378 ms`)
+  - `Interop+Sys.Stat` (`Directory.Exists` via `MobileJoystick.UiTextureAssets.Available` called per NPC draw & per frame): `3.8%` (`771 ms`) / `2.5%` (`510 ms`)
+  - `RuntimeFieldHandle.GetValue` (`MobileExternalUiSystem.get_RecipeBrowserRoot` & `MobileCalamityUiSystem`): `1.4%` (`274 ms`) / `2.1%` (`418 ms`)
+  - `RuntimeType.InitializeCache` + `ConstructName` (`MobileCalamityUiSystem.get_CalamityPlayer`): `~0.6%` (`120 ms`)
+  - `RuntimeMethodHook` & `TouchInputPatch` reflection/closure allocations: `~77 ms` + up to 1 kHz closure/boxing pressure
+  - `LightingEngine.ProcessArea`: `6.5%` (`1304 ms`) / `6.9%` (`1386 ms`) inclusive (`LightMap.BlurLine` worker total `~1.5%`); `TileDrawing` + `TileBatch`: `~2.7%`; `LiquidRenderer` + `Liquid.Update`: `~1.3%`
+  - `meminfo-game.txt`: `WebViews: 0` (confirming `P0.3` WebView eviction in `:game`).
+
+### Code Changes (`external/tML-Pocket-Patches` @ `f4161f73ff627958faa32beb3e5779d4e09f214f`)
+1. **Opt-In Config Toggles (`Performance/PerfConfig.cs`):**
+   - Added backwards-compatible `HotLoopPooling` (`bool`, default `false`) and `SimdLightBlur` (`bool`, default `false`) alongside existing `TileBatching` (`bool`, default `false`).
+2. **Always-On Touch/Input Allocation Elimination (`Touch/TouchInputPatch.cs`, `Touch/Patcher.cs`):**
+   - Replaced `RuntimeMethodHook` on `PlayerInput.MouseInput`, `Mouse.GetState`, `OnIsMouseVisibleChanged`, `Main.DrawInterface_36_Cursor`, `Main.DrawCursor`, and `Terraria.Utils.DrawCursorSingle` with strongly typed MonoMod `Hook` delegates (zero `object[]` allocations, zero `MouseState` boxing).
+   - Replaced `FieldInfo.SetValue(null, true)` in `FrameworkDispatcherUpdatePrefix()` with a compiled `DynamicMethod` static `stsfld` setter (zero reflection, zero `bool` boxing).
+   - Added `Patcher.ShouldTrace(stage)` + `Patcher.TraceMessage(...)` so `PollTouchState` (up to 1 kHz), `PlayerInputMouseInputPrefix`, and `FinalInputDiagnosticPostfix` skip closure/lambda allocations when trace logging is throttled.
+3. **Profile-Guided Hot-Loop Pooling & `Vector128` SIMD Light Blur (`Performance/HotLoopPoolingPatch.cs`):**
+   - **`HotLoopPooling`:**
+     - Dynamically hooks `MobileJoystick.UiTextureAssets.get_Available` with a `5000 ms` TTL cache (eliminating `510–771 ms` of `stat()` syscalls without modifying `managed/MobileLauncher.Controls/`).
+     - Dynamically replaces `MobileExternalUiSystem.get_RecipeBrowserRoot` reflection `FieldInfo.GetValue` with a compiled `DynamicMethod` `ldsfld` getter reading the live static field.
+     - Dynamically optimizes `MobileCalamityUiSystem.get_CalamityPlayer` with cached `Type` + slot index lookup instead of per-frame `GetType().FullName` string comparisons.
+     - Replaces per-draw `new Stopwatch()` in `TileDrawing.Draw` and `WallDrawing.DrawWalls`, and per-redraw `new DepthStencilState { DepthBufferEnable = true }` in `Main.RenderWalls`, with reusable pooled instances via `IlConflictGuard.TryInstallILHook`.
+     - Hooks `Main.DrawFPS` with stackalloc `Span<char>` formatting + unchanged-value string caching (`0 B` allocated on steady frames).
+   - **`SimdLightBlur`:**
+     - Hooks `LightMap.Clear()` (`Array.Clear`) and `LightMap.BlurPass()` with zero-allocation static `ParallelForAction` delegates and a branchless `Vector128<float>` RGB `BlurLineSimd` kernel (100% bit-exact with vanilla IEEE-754 output across all 4 `LightMaskMode`s).
+4. **Tile-Draw Batching & Empty-Pass Elimination (`Performance/TileDrawBatchPatch.cs`):**
+   - Defers `TileBatch.Begin(...)` `_spriteBatch.Begin()/End()` GPU state prep (`PrepRenderState` + `Effect.INTERNAL_applyEffect`) until `TileBatch.End()` actually has queued sprites (`HasQueuedSprites(self)`), skipping empty tile/wall/water batches cleanly.
+   - Replaces `GraphicsDevice.GetVertexBuffers()[0].VertexBuffer` array allocations in `TileBatch.DrawBatch()` and `TileBatch.SortedDrawBatch()` with direct `_spriteBatch.vertexBuffer` lookup via `IlConflictGuard.TryInstallILHook`.
+   - Guards `TileDrawing.DrawEntities_HatRacks()`, `TileDrawing.DrawEntities_DisplayDolls()`, and `TileDrawing.DrawCustom(bool)` via `IlConflictGuard.TryInstallILHook` (with safe `On_` hook fallbacks) to skip empty `SpriteSortMode.Immediate` / deferred `SpriteBatch.Begin()/End()` passes every frame.
+5. **Lifecycle Wiring (`Performance/PerfPatchManager.cs`):**
+   - Wired `HotLoopPoolingPatch.Install(config)` and `TileDrawBatchPatch.Install(config)` into `InstallModLifecyclePatches(PerfConfig)` (`ModContent.Load` / `ModLoader.Unload`), installing zero hooks when disabled.
 
 ---
 
-## 3. Verification & Benchmark Status
+## 3. Verification, Benchmark & Phase 3 Gate Status
 
-- **Managed Build (`dotnet build MobileLauncher.slnx -c Release -m:4 "-p:DirectoryBuildPropsPath=C:\MTPort\managed\Directory.Build.props"`):** PASS (5 projects built in solution output, 0 warnings, 0 errors).
-- **Formatting (`dotnet format whitespace external/tML-Pocket-Patches/MobileLauncher.Patches.csproj --no-restore --verify-no-changes --include Performance/ParticleBudgetPatch.cs Performance/LightingBudgetPatch.cs Performance/PerfPatchManager.cs`):** PASS (exit code 0).
-- **P2.2 Self-Test (`P22SelfTest` scratch harness against `tModLoader.dll`):** PASS (`P22SelfTest: ALL CHECKS PASSED`) — verified dust budget thermal step-down math, viewport/zoom null-guard fallback, padded bounds & special dust margins, lighting cadence & teleport/camera-jump bypass, real `tModLoader.dll` `Main.DrawGore` & `Main.DrawGoreBehind` `IlConflictGuard` IL hook install/dispose, 0-hook install when config defaults are off, and off-screen `Dust.NewDust`/`Gore.NewGore`/`Gore.Update` culling.
-- **Android ARM64 Debug APK (`:app:assembleDebug` with `--max-workers=2`, JDK 21, `ANDROID_HOME=C:\Android\Sdk`, `CMAKE_BUILD_PARALLEL_LEVEL=4`):** PASS (`BUILD SUCCESSFUL in 27s`, including `verifyExternalSources` and `prepareLauncherAssets`).
+- **Managed Build (`dotnet build MobileLauncher.slnx -c Release -m:4 "-p:DirectoryBuildPropsPath=C:\MTPort\managed\Directory.Build.props"`):** PASS (0 warnings, 0 errors).
+- **Formatting (`dotnet format whitespace external/tML-Pocket-Patches/MobileLauncher.Patches.csproj --no-restore --verify-no-changes --include Performance/PerfConfig.cs Performance/PerfPatchManager.cs Performance/HotLoopPoolingPatch.cs Performance/TileDrawBatchPatch.cs Touch/Patcher.cs Touch/TouchInputPatch.cs`):** PASS (exit code 0).
+- **P2.3 Self-Test & SIMD Benchmark (`P23SelfTest` scratch harness against real `tModLoader.dll`):** PASS (`P23SelfTest: ALL CHECKS PASSED`) — verified:
+  - `PerfConfig` backwards compatibility and 0-hook install when disabled;
+  - All 8 `IlConflictGuard` IL hooks (`TileDrawing.Draw`, `WallDrawing.DrawWalls`, `Main.RenderWalls`, `TileBatch.DrawBatch`, `TileBatch.SortedDrawBatch`, `TileDrawing.DrawEntities_HatRacks`, `TileDrawing.DrawEntities_DisplayDolls`, `TileDrawing.DrawCustom`) install and dispose cleanly against real `tModLoader.dll`;
+  - Empty `HatRacks`, `DisplayDolls`, and `DrawCustom` passes skip cleanly with zero `SpriteBatch` calls;
+  - `FormatFpsReadout` matches vanilla string formatting identically with `0 B` allocated over 1,000 unchanged calls;
+  - `TouchInputPatch.FrameworkDispatcherUpdatePrefix` sets `TouchDeviceExists = true` with `0 B` allocated over 1,000 calls;
+  - `LightMap.Blur()` `Vector128<float>` SIMD is **bit-exact** across all 41,616 cells (`Vector128.IsHardwareAccelerated=True`); host x64 80-iteration benchmark: **Vanilla `177.35 ms` (`427,520 B`) → `Vector128` SIMD `163.58 ms` (`407,040 B`), `1.08x` speedup** (eliminating 256 B/call of `ParallelForAction` lambda allocations).
+- **Android ARM64 Debug APK (`:app:assembleDebug` with `--max-workers=2`, JDK 21, `ANDROID_HOME=C:\Android\Sdk`, `CMAKE_BUILD_PARALLEL_LEVEL=4`):** PASS (`BUILD SUCCESSFUL in 49s`, including `verifyExternalSources` and `prepareLauncherAssets`).
 - **`.\scripts\checks\check-apk.ps1 -ApkPath "android\app\build\outputs\apk\debug\app-arm64-v8a-debug.apk"`:** PASS (all required `.so`/assets present, zero game resources packaged, `libmain` & converter `DT_NEEDED` closure verified).
-- **Benchmarks:** Not measured on physical Android hardware in this session (no device attached); on-device modded boss-fight A/B capture (`scripts/perf/capture-profile.ps1`) remains to be run on device to guide `P2.3` hotspots.
+- **Phase 3 (`native/tml-kernels`) Hard Gate Verdict:** **SKIPPED.** On-device modded flamegraphs show `LightingEngine.ProcessArea` at `6.5–6.9%` (`LightMap.BlurLine` worker total `~1.5%`), `TileDrawing`/`TileBatch` `~2.7%`, and `Liquid` `~1.3%` — well below the `>15%` threshold required to justify Rust FFI complexity.
 
 ---
 
@@ -82,6 +111,6 @@ Pop-Location
 
 ## 5. Next Session Entry Point
 
-- **Exact Next Ticket:** `P2.3` — *Zero-Allocation Hot-Loop Pooling & Tile-Draw Batching (Profile-Guided)* (see `docs/PERF_PLAN.md`).
-- **Pending Push Note (Requires User Confirmation):** Local `main` and `opt/perf` commits exist in `c:\MTPort` (`main` at `5dd9db40`), `external/tML-Pocket-Patches` (`main` at `d9ef42e9`, `opt/perf` at `6f73ba3269f590ab2560654d88de93018a1cf91f`), and `external/FNA3D` (`opt/perf` at `5719899abbac87b955b67aee6fe118ffa1ec9a9e`). Do not push any repo without explicit confirmation.
-- **Pre-flight in Next Session:** Read `docs/HANDOFF.md` and `docs/PERF_PLAN.md`, run `git status` and `git submodule status`, then execute **only `P2.3`**.
+- **Roadmap Status:** All Phase 0–2 tickets (`P0.1`, `P0.2`, `P0.3`, `P1.1`, `P1.2`, `P1.3`, `P1.4`, `P2.1`, `P2.2`, `P2.3`) are complete. Phase 3 (`P3.1`, `P3.2`) is skipped per the `>15%` real-device flamegraph gate.
+- **Recommended Next Action (On-Device Validation):** Install the rebuilt `app-arm64-v8a-debug.apk`, enable `mobile-perf` (or `TML_PERF_SUITE=1`) with desired `userdata/PerfConfig.json` toggles (`HotLoopPooling`, `TileBatching`, `SimdLightBlur`, `OffscreenDustCulling`, `OffscreenGoreCulling`, `LightingUpdateBudget`, `GcSustainedLowLatency`), and capture an A/B `scripts/perf/capture-profile.ps1` trace against `20261201-012902` to verify on-device FPS, p99 frame time, and Gen 0/1 allocation reductions.
+- **Pending Push Note (Requires User Confirmation):** Local `main` and `opt/perf` commits exist in `c:\MTPort` (`main` at `5dd9db40`), `external/tML-Pocket-Patches` (`main` at `d9ef42e9`, `opt/perf` at `f4161f73ff627958faa32beb3e5779d4e09f214f`), and `external/FNA3D` (`opt/perf` at `5719899abbac87b955b67aee6fe118ffa1ec9a9e`). Do not push any repo without explicit confirmation.
