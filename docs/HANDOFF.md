@@ -59,7 +59,10 @@
 - **Host C++20 Self-Check (`test_p14_swappy.cpp`, Session 7):** PASS (verified FPS clamping, env parsing, and clean display-interval math across 120 Hz, 90 Hz, 60 Hz, multi-mode, fractional 119.88 Hz, and fallback refresh periods).
 - **Android ARM64 Debug APK (`:app:assembleDebug` with `--max-workers=2`, JDK 21, `ANDROID_HOME=C:\Android\Sdk`, `CMAKE_BUILD_PARALLEL_LEVEL=4`):** PASS (`BUILD SUCCESSFUL in 1m 25s`, post-rebase on `5dd9db40`).
 - **`.\scripts\checks\check-apk.ps1 -ApkPath "android\app\build\outputs\apk\debug\app-arm64-v8a-debug.apk"`:** PASS (exact 9 `.so` libs, zero game resources packaged, `libmain` & converter `DT_NEEDED` closure verified, post-rebase on `5dd9db40`).
-- **On-Device Frame-Time Variance & `gfxinfo` Verification (`PGT-AN10`, Snapdragon 8 Gen 2):** Not yet executed (awaiting user confirmation to install/test the debug APK and measure `adb shell dumpsys gfxinfo app.com.tmlpocket` at 60 Hz and 120 Hz, plus A/B with `TML_PERF_SWAPPY=0`).
+- **On-Device Checkpoint #2 Verification (`PGT-AN10`, Snapdragon 8 Gen 2, Vulkan + `v0.1.15+`):** **PASS** (after fixing `SwappyVk_setAutoSwapInterval(false)` / `SwappyGL_setAutoSwapInterval(false)` in `android/native/src/swappy_manager.cpp` to prevent sticky 60 → 30 FPS auto-halving on MagicOS 60 Hz panels).
+  - Verified live: `Loaded Vulkan pipeline cache (69625 bytes)` from `cache/vk_pipeline_cache.bin`, `[MobilePerfADPF] Ready: frameTiming=on, gameState=on, thermal=on`, `WebViews: 0`.
+  - SurfaceFlinger frame pacing (`125` consecutive frames at `60.0 Hz`): `Avg=16.62 ms`, `p50=16.62 ms`, `p95=16.63 ms`, `p99=16.63 ms`, `Max=16.63 ms`, **0/125 spikes >20 ms, 0/125 dropped frames**.
+  - Phase 0 (`20261130-234202`) → Phase 1 (`20261201-012902`) 20s `dotnet-trace` delta: `Main.Draw` `58.3% → 51.3%` (`-7.0%`), `SpriteBatch.FlushBatch` `16.3% → 13.4%` (`-2.9%`), `GraphicsDevice.Present` `7.7% → 6.5%` (`-1.2%`), `RenderTiles` `2.7% → 1.5%` (`-1.2%`), `PollGCWorker` `15.3% → 11.6%` (`-3.6%`), `:game` Total PSS `2,738 MB → 2,201 MB`, Swap PSS `797 MB` (stock) → `544 MB`, Battery `38.0 °C → 36.0 °C`.
 
 ---
 
