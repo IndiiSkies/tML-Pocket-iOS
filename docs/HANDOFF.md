@@ -1,7 +1,7 @@
 # Performance Fork Session Handoff (`opt/perf`)
 
-> **Last Updated:** 2026-12-01 (Session 4 — `P1.1` Complete)
-> **Next Ticket ID:** `P1.2`
+> **Last Updated:** 2026-12-01 (Session 5 — `P1.2` Complete)
+> **Next Ticket ID:** `P1.3`
 
 ---
 
@@ -15,45 +15,43 @@
 - **Pinned Commits:**
   - Repo `main` base: `f4c31113e8f4e71f80e9775c7d492467524fd218`
   - `external/SDL`: `a11d64ff44fdeb22af604d7bc1c77e941bfd0d67` (`RotatingArtDev/SDL.git`)
-  - `external/FNA3D`: `796567831d905c8b496497258e2e6f378bdf36e1` (`Khuraie/FNA3D.git`, branch `opt/perf`, forked from `RotatingArtDev/FNA3D.git` at `d8f5025adc24e0afdd2c747e2c93b7b03f34616d`)
+  - `external/FNA3D`: `5719899abbac87b955b67aee6fe118ffa1ec9a9e` (`Khuraie/FNA3D.git`, branch `opt/perf`, forked from `RotatingArtDev/FNA3D.git` at `d8f5025adc24e0afdd2c747e2c93b7b03f34616d`)
   - `external/FNA3D/MojoShader`: `860c6c1723d1522b6dc93a012339a49250e683a3` (`RotatingArtDev/mojoshader.git`)
   - `external/FAudio`: `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` (`RotatingArtDev/FAudio.git`)
   - `external/tML-Pocket-Patches`: `6a99b62e69f38cd51406b1195d96d713b99d7329` (`Khuraie/tML-Pocket-Patches.git`, branch `opt/perf`, forked from `FireworkSky/tML-Pocket-Patches.git` at `1264be068f0eec431636baedaa70a23ea6dc2154`)
 - **Submodules Fork Status:**
   - `external/tML-Pocket-Patches` → forked to `Khuraie/tML-Pocket-Patches.git` on `opt/perf` (`6a99b62e69f38cd51406b1195d96d713b99d7329`, local commits awaiting user push confirmation).
-  - `external/FNA3D` → forked to `Khuraie/FNA3D.git` on `opt/perf` (`796567831d905c8b496497258e2e6f378bdf36e1`, local commit awaiting user push confirmation).
-  - `external/SDL` → **no fork needed yet**; `android/native/CMakeLists.txt` fetches SDL3 via `FetchContent` (`8cddfc209463...`) and applies patches from `android/native/cmake/` (keep `P1.2` `VkPipelineCache` as a patch in `android/native/cmake/sdl-vulkan-pipeline-cache.patch`).
+  - `external/FNA3D` → forked to `Khuraie/FNA3D.git` on `opt/perf` (`5719899abbac87b955b67aee6fe118ffa1ec9a9e`, local commits awaiting user push confirmation).
+  - `external/SDL` → **no fork needed**; `android/native/CMakeLists.txt` fetches SDL3 via `FetchContent` (`8cddfc209463...`) and applies `sdl-vulkan-optional-features.patch` + `sdl-vulkan-pipeline-cache.patch` via `ApplyPatchIdempotent.cmake`.
   - `external/FAudio` → **no fork needed yet** (`XNA_Song.c` already streams OGG via `stb_vorbis`).
 
 ---
 
-## 2. Completed Changes in Session 4 (`P1.1`)
+## 2. Completed Changes in Session 5 (`P1.2`)
 
-1. **Forked `external/FNA3D` & Audited Vulkan Device Creation (`SDL_gpu_vulkan.c`, `sdl-vulkan-optional-features.patch`, `SDLGPU_INTERNAL_FillProperties`):**
-   - Forked `RotatingArtDev/FNA3D` to `Khuraie/FNA3D`, repointed `.gitmodules`, created local branch `opt/perf`, and updated the pinned SHA in `scripts/checks/check-native-sources.ps1`.
-   - Verified `SDL_gpu_vulkan.c` with `sdl-vulkan-optional-features.patch` requires only `VK_KHR_swapchain`, `VK_KHR_maintenance1`, `independentBlend`, `imageCubeArray`, and `samplerAnisotropy` while gating `depthClamp`, `shaderClipDistance`, and `drawIndirectFirstInstance` to `false` via `SDLGPU_INTERNAL_FillProperties` and querying `fillModeNonSolid` / `multiDrawIndirect` optionally. No additional patch changes were needed for Adreno/Mali/Xclipse Vulkan 1.1–1.3 drivers.
-2. **State-Bind Coalescing & Pipeline/Dynamic-State Fixes (`external/FNA3D/src/FNA3D_Driver_SDL.c`):**
-   - Fixed `SDLGPU_INTERNAL_BindDeferredState` never clearing `needVertexSamplerBind`, `needFragmentSamplerBind`, or `needVertexBufferBind` after binding, and removed unconditional dirtying in `SDLGPU_VerifySampler`, `SDLGPU_VerifyVertexSampler`, and `SDLGPU_ApplyVertexBufferBindings`.
-   - Fixed `SDLGPU_SetBlendFactor` comparing `uint8_t` (`0..255`) against `float` (`0..1`), which previously invalidated `needNewGraphicsPipeline` on every `SetBlendState` call; decoupled dynamic states (`blendFactor` and `stencilReference`) from pipeline invalidation and pipeline hashing, aligned `EndRenderPass` `currentBlendConstants` reset to SDL_GPU's `(1,1,1,1)` default, added the missing `sampleCount` equality check in `GraphicsPipelineHashTable_Fetch`, and replaced per-lookup `SDL_malloc`/`SDL_free` in `SDLGPU_INTERNAL_FetchGraphicsPipeline` with stack arrays.
-   - Decoupled uniform uploads (`needUniformUpdate`) from `SDLGPU_INTERNAL_BindGraphicsPipeline` and `SDLGPU_ApplyEffect` (plus `BeginPassRestore`/`EndPassRestore`), stopping redundant pipeline lookups and vertex/index/sampler rebinds when `pipeline == currentGraphicsPipeline` or shaders are unchanged.
-   - Added per-command-buffer vertex/fragment uniform packing & byte-equality caching (`SDLGPU_INTERNAL_UpdateUniformBuffers`, zero-padding `MOJOSHADER_UNIFORM_BOOL` slots for deterministic `memcmp`) to skip identical `SDL_PushGPU*UniformData` pushes without modifying the nested `MojoShader` submodule.
-   - Tracked `indexElementSize` alongside `indexBufferBinding.buffer` and `boundVertexBufferCount` / `bound*SamplerSlots` per render pass so SDL_GPU's debug-mode `CheckGraphicsBindings` contract and multi-slot shader transitions stay valid.
-3. **Dynamic Buffer Cycling & Partial `SETDATAOPTIONS_NONE` Safety (`external/FNA3D/src/FNA3D_Driver_SDL.c`):**
-   - Added `renderSubmitGeneration` / `SDLGPU_BufferHandle.lastDrawGeneration` tracking: partial `FNA3D_SETDATAOPTIONS_NONE` updates (`dataLen < size`) flush commands only when the target buffer was already drawn in the current `renderCommandBuffer` (preventing `uploadCommandBuffer`-before-`renderCommandBuffer` corruption while preserving untouched bytes), with zero flush on `DISCARD`, `NOOVERWRITE`, full-buffer `NONE` (`offset == 0 && dataLen == size`), or undrawn buffers.
-   - Added lock-free `pendingBufferCycleRebind` / `pendingTextureCycleRebind` atomics so cycled `SDL_GPUBuffer` / `SDL_GPUTexture` handles always rebind their new active Vulkan handle on the next draw; guarded zero-length buffer uploads and cleared cached sampler/buffer slots on texture/buffer disposal.
-4. **Custom `Effect` Sparse Sampler & Dummy-Type Hardening (`external/FNA3D/src/FNA3D_Driver_SDL.c`):**
-   - Fixed `SDLGPU_VerifySampler` / `SDLGPU_VerifyVertexSampler` indexing `pd->samplers[index]` directly instead of matching `pd->samplers[i].index == index`, and added `SDLGPU_INTERNAL_SyncDummySamplerTypes` so unbound slots match 2D/3D/Cube sampler types when switching to custom modded `Effect` shaders.
+1. **Mobile Tile-GPU Render-Pass Efficiency (`external/FNA3D/src/FNA3D_Driver_SDL.c`, commit `5719899`):**
+   - **Lazy depth/stencil attachment binding:** `SDLGPU_INTERNAL_BeginRenderPass` now takes `attachDepthStencil` and omits `depthStencilAttachmentInfo` (passing `NULL`) for 2D passes where `DepthStencilState` has both `depthBufferEnable == 0` and `stencilEnable == 0` (`SDLGPU_INTERNAL_DepthStencilStateActive`). This eliminates depth/stencil GMEM tile allocation, DRAM `LOAD_OP_LOAD`, DRAM `STORE_OP_STORE`, and depth image barriers across 2D `SpriteBatch` passes.
+   - **Per-texture deferred depth/stencil clears & first-use `DONT_CARE`:** Moved depth/stencil clear tracking (`pendingDepthClear`, `pendingStencilClear`, `pendingClearDepth`, `pendingClearStencil`, `hasValidDepthContents`, `hasValidStencilContents`) onto `SDLGPU_TextureHandle`. Calling `Clear(TARGET | DEPTH | STENCIL)` on a 2D pass executes only the color clear and defers depth/stencil clears until a draw actually enables depth or stencil (preserving deferred clears even across `SetRenderTargets` switches). Fresh uncleared depth/stencil buffers use `SDL_GPU_LOADOP_DONT_CARE`, and stencil-less formats (`D16_UNORM`, etc.) use `DONT_CARE` for stencil load/store ops.
+   - **Pipeline compatibility & mid-pass depth activation:** Tracked `activePassHasDepthStencil` in `SDLGPU_Renderer` and fed it into `GraphicsPipelineHash.hasDepthStencilAttachment` in `SDLGPU_INTERNAL_FetchGraphicsPipeline`. Switching from `DepthStencilState.None` to active depth/stencil splits the pass cleanly to attach depth/stencil; switching from active depth/stencil back to `None` stays in the current pass to avoid an extra color tile store/load.
+   - **No-op `SetRenderTargets` & `Clear` coalescing:** `SDLGPU_SetRenderTargets` now compares full target/resolve/cube-face/sample-count/depth-stencil state and returns early when unchanged instead of forcing a render-pass split. `SDLGPU_INTERNAL_PrepareRenderPassClear` masks out depth/stencil clears when no depth/stencil attachment (or stencil aspect) is bound, and clears stale `nextRenderPass*` pointers in `SDLGPU_INTERNAL_FreeTextureHandle`.
+2. **Persistent On-Disk `VkPipelineCache` (`android/native/cmake/sdl-vulkan-pipeline-cache.patch`, `ApplyPatchIdempotent.cmake`, `CMakeLists.txt`, `GameRuntime.kt`):**
+   - Added a 48-byte versioned cache header (`VKPC` magic, format version, `vendorID`, `deviceID`, `driverVersion`, `apiVersion`, 16-byte `pipelineCacheUUID`, payload size, and `SDL_crc32` checksum) in `SDL_gpu_vulkan.c` with automatic fallback to an empty `VkPipelineCache` if incompatible, corrupt, or rejected by the driver.
+   - Wired `renderer->pipelineCache` into both `vkCreateGraphicsPipelines` and `vkCreateComputePipelines`.
+   - Added safe non-blocking background persistence (`SDL_CreateThread` triggered on present submits after a 3s warm-up quiet window or every 32 new pipelines / 15s, skipping UFS writes when size+CRC32 are unchanged, with atomic `.tmp` write + `SDL_RenamePath` and 60s error backoff), plus synchronous flush on `SDL_EVENT_WILL_ENTER_BACKGROUND` / `SDL_EVENT_DID_ENTER_BACKGROUND` / `SDL_EVENT_TERMINATING` via `SDL_AddEventWatch` and final thread join + flush in `VULKAN_DestroyDevice`.
+   - Added `android/native/cmake/ApplyPatchIdempotent.cmake` so `FetchContent` applies both SDL3 patches cleanly on both clean and incremental builds.
+   - Wired `TML_VULKAN_PIPELINE_CACHE=${cacheDir}/vk_pipeline_cache.bin` in `GameRuntime.kt` (disableable for A/B profiling via `TML_PERF_VULKAN_PIPELINE_CACHE=0`).
+   - Updated pinned `external/FNA3D` SHA in `scripts/checks/check-native-sources.ps1`.
 
 ---
 
 ## 3. Verification & Benchmark Status
 
-- **Native Source Pin Check (`.\scripts\checks\check-native-sources.ps1`):** PASS (`external/FNA3D` verified at `796567831d905c8b496497258e2e6f378bdf36e1`).
+- **Native Source Pin Check (`.\scripts\checks\check-native-sources.ps1`):** PASS (`external/FNA3D` verified at `5719899abbac87b955b67aee6fe118ffa1ec9a9e`).
 - **Managed Build (`dotnet build MobileLauncher.slnx -c Release -m:4 "-p:DirectoryBuildPropsPath=C:\MTPort\managed\Directory.Build.props"`):** PASS (6 projects, 0 warnings, 0 errors).
-- **Android ARM64 Debug APK (`:app:assembleDebug` with `--max-workers=2`, JDK 21, `ANDROID_HOME=C:\Android\Sdk`, `CMAKE_BUILD_PARALLEL_LEVEL=4`):** PASS (`BUILD SUCCESSFUL in 31s`; 0 warnings in `FNA3D_Driver_SDL.c`).
+- **Android ARM64 Debug APK (`:app:assembleDebug` with `--max-workers=2`, JDK 21, `ANDROID_HOME=C:\Android\Sdk`, `CMAKE_BUILD_PARALLEL_LEVEL=4`):** PASS (`BUILD SUCCESSFUL in 44s`; verified both SDL3 patches applied cleanly via `ApplyPatchIdempotent.cmake`, 0 warnings in our FNA3D/SDL3 changes, and `libSDL3.so` contains compiled `TML_VULKAN_PIPELINE_CACHE` / save paths).
 - **`.\scripts\checks\check-apk.ps1 -ApkPath "android\app\build\outputs\apk\debug\app-arm64-v8a-debug.apk"`:** PASS (all native libs/assets present, zero game resources packaged, `libmain` & converter `DT_NEEDED` closure verified).
-- **Host C Self-Check (`test_p11_sdlgpu.c` compiled with `clang -Wall -Wextra -Werror`):** PASS (sparse sampler lookup, `BOOL`-padded uniform packing determinism, blend-factor float equality, buffer cycle/flush decision logic).
-- **On-Device Vulkan Smoke Test (`PGT-AN10`, API 36):** Not yet executed (device attached, left untouched pending user confirmation to install/test the debug APK).
+- **Host C Self-Check (`test_p12_vulkan_opt.c` compiled with `clang -std=c11 -Wall -Wextra -Werror`):** PASS (all 8 test scenarios covering 2D depth-elision, no-op `SetRenderTargets`, deferred depth/stencil clears across target switches, `DONT_CARE`/`LOAD`/`CLEAR` transitions, D16 stencil-less ops, and `VKPC` header/CRC32/UUID/driver-version validation).
+- **On-Device Vulkan Cache & Tile-GPU Capture (`PGT-AN10`, API 36):** Not yet executed (left untouched pending user confirmation to install/test the debug APK and verify `vk_pipeline_cache.bin` reload + Perfetto GPU frame time).
 
 ---
 
@@ -86,6 +84,6 @@ Pop-Location
 
 ## 5. Next Session Entry Point
 
-- **Exact Next Ticket:** `P1.2` — *Mobile Tile-GPU Render-Pass Efficiency & Persistent On-Disk Vulkan Pipeline Cache* (see `docs/PERF_PLAN.md`).
-- **Pending Push Note (Requires User Confirmation):** Local commits exist on `opt/perf` in `c:\MTPort`, `external/tML-Pocket-Patches` (`6a99b62e69f38cd51406b1195d96d713b99d7329`), and `external/FNA3D` (`796567831d905c8b496497258e2e6f378bdf36e1`). Do not push any repo without explicit confirmation.
-- **Pre-flight in Next Session:** Read `docs/HANDOFF.md` and `docs/PERF_PLAN.md`, run `git status` and `git submodule status`, then execute **only `P1.2`**.
+- **Exact Next Ticket:** `P1.3` — *Android ADPF (`APerformanceHint` + Thermal Headroom) & `GameManager.setGameState`* (see `docs/PERF_PLAN.md`).
+- **Pending Push Note (Requires User Confirmation):** Local commits exist on `opt/perf` in `c:\MTPort`, `external/tML-Pocket-Patches` (`6a99b62e69f38cd51406b1195d96d713b99d7329`), and `external/FNA3D` (`5719899abbac87b955b67aee6fe118ffa1ec9a9e`). Do not push any repo without explicit confirmation.
+- **Pre-flight in Next Session:** Read `docs/HANDOFF.md` and `docs/PERF_PLAN.md`, run `git status` and `git submodule status`, then execute **only `P1.3`**.

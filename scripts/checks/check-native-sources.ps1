@@ -10,7 +10,7 @@ $requiredSubmodules = @(
     }
     [pscustomobject]@{
         Path = 'external/FNA3D'
-        Revision = '796567831d905c8b496497258e2e6f378bdf36e1'
+        Revision = '5719899abbac87b955b67aee6fe118ffa1ec9a9e'
     }
     [pscustomobject]@{
         Path = 'external/FAudio'

@@ -73,6 +73,12 @@ object GameRuntime {
         // CoreCLR parses this setting as a hexadecimal byte count before creating managed threads.
         setEnvironment("DOTNET_Thread_DefaultStackSize", THREAD_STACK_BYTES.toString(16))
         val debugEnv = loadDebugPerfEnvOverrides(context)
+        val vulkanPipelineCacheEnabled =
+            debugEnv["TML_PERF_VULKAN_PIPELINE_CACHE"] != "0" &&
+                Os.getenv("TML_PERF_VULKAN_PIPELINE_CACHE")?.trim() != "0"
+        val vulkanPipelineCachePath =
+            if (vulkanPipelineCacheEnabled) File(context.cacheDir, "vk_pipeline_cache.bin").absolutePath else "0"
+        setEnvironment("TML_VULKAN_PIPELINE_CACHE", vulkanPipelineCachePath)
         configureDiagnostics(context, preferences)
         configureGcAndJit(preferences, debugEnv)
         configureXiaomiStartup(context, forStore = false)

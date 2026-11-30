@@ -23,7 +23,7 @@
 | Path | Upstream URL | Pinned Commit | Build Role & Fork Requirement |
 | --- | --- | --- | --- |
 | `external/SDL` | `https://github.com/RotatingArtDev/SDL.git` | `a11d64ff44fdeb22af604d7bc1c77e941bfd0d67` | Header include path in `android/native/CMakeLists.txt` (SDL3 itself is fetched via `FetchContent` zip `8cddfc209463...` and patched with `android/native/cmake/sdl-vulkan-optional-features.patch`, or overridden via `TML_SDL3_SOURCE_DIR`). Fork only if modifying SDL3 beyond CMake patches. |
-| `external/FNA3D` | `https://github.com/Khuraie/FNA3D.git` (forked from `RotatingArtDev/FNA3D`) | `796567831d905c8b496497258e2e6f378bdf36e1` (`opt/perf`) | Built directly via `add_subdirectory` (`libFNA3D_sdl3.so`, SONAME `libFNA3D.so`, `-O2` even in Debug). Forked in Session 4 for `P1.1`. |
+| `external/FNA3D` | `https://github.com/Khuraie/FNA3D.git` (forked from `RotatingArtDev/FNA3D`) | `5719899abbac87b955b67aee6fe118ffa1ec9a9e` (`opt/perf`) | Built directly via `add_subdirectory` (`libFNA3D_sdl3.so`, SONAME `libFNA3D.so`, `-O2` even in Debug). Forked in Session 4 for `P1.1`; updated in Session 5 for `P1.2`. |
 | `external/FNA3D/MojoShader` | `https://github.com/RotatingArtDev/mojoshader.git` | `860c6c1723d1522b6dc93a012339a49250e683a3` | Nested submodule under `external/FNA3D`. Fork only if SPIR-V / uniform-buffer changes in `MOJOSHADER_sdl*` are needed in `P1.1`. |
 | `external/FAudio` | `https://github.com/RotatingArtDev/FAudio.git` | `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` | Built directly via `add_subdirectory` (`libFAudio_sdl3.so`, SONAME `libFAudio.so`, `XNASONG=ON`). **No fork needed yet** — `XNA_Song.c` already streams OGG via `stb_vorbis`. |
 | `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `6a99b62e69f38cd51406b1195d96d713b99d7329` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`. |
@@ -135,12 +135,14 @@
   - On-device Vulkan smoke test: main menu, world entry, water/distortion/lighting shaders, and modded `Effect` shaders render without corruption or Vulkan validation errors.
 
 #### `P1.2` — Mobile Tile-GPU Render-Pass Efficiency & Persistent On-Disk Vulkan Pipeline Cache
-- **Status:** `[ ] Pending`
+- **Status:** `[x] Done (Session 5)`
 - **Files Touched:**
-  - `external/FNA3D/src/FNA3D_Driver_SDL.c`
-  - `android/native/cmake/sdl-vulkan-pipeline-cache.patch` (new patch applied to FetchContent `SDL3` in `android/native/CMakeLists.txt`, or forked SDL3)
+  - `external/FNA3D/src/FNA3D_Driver_SDL.c` (`5719899abbac87b955b67aee6fe118ffa1ec9a9e` on `opt/perf`)
+  - `android/native/cmake/sdl-vulkan-pipeline-cache.patch` (new patch applied to FetchContent `SDL3` in `android/native/CMakeLists.txt`)
+  - `android/native/cmake/ApplyPatchIdempotent.cmake` (new idempotent patch helper so incremental and clean FetchContent builds apply both SDL3 patches safely)
   - `android/native/CMakeLists.txt`
-  - `android/app/src/main/java/app/com/tmlpocket/core/runtime/GameRuntime.kt` (pass cache path via env `TML_VULKAN_PIPELINE_CACHE`)
+  - `android/app/src/main/java/app/com/tmlpocket/core/runtime/GameRuntime.kt` (pass cache path via env `TML_VULKAN_PIPELINE_CACHE`, A/B disableable via `TML_PERF_VULKAN_PIPELINE_CACHE=0`)
+  - `scripts/checks/check-native-sources.ps1` (updated pinned `external/FNA3D` SHA)
 - **Implementation Scope:**
   - **Tile-GPU load/store elimination:** In `SDLGPU_INTERNAL_BeginRenderPass` (`FNA3D_Driver_SDL.c:845-946`), avoid `SDL_GPU_LOADOP_LOAD` / `SDL_GPU_STOREOP_STORE` on depth/stencil attachments when depth/stencil is neither read nor written (e.g., standard 2D `SpriteBatch` passes with `DepthStencilState.None`) and avoid unnecessary render-pass splits on no-op state changes.
   - **Persistent `VkPipelineCache`:** Load a version/driver-UUID-validated `VkPipelineCache` blob from `${TML_ANDROID_CACHE}/vk_pipeline_cache.bin` on Vulkan device creation in `SDL_gpu_vulkan.c`, pass it to `vkCreateGraphicsPipelines`, and flush it asynchronously/safely on pause, world exit, and periodic warm-up completion so repeat launches and modded shader draws skip cold Adreno SPIR-V compilation stalls.
