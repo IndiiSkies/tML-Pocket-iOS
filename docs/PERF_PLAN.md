@@ -26,7 +26,7 @@
 | `external/FNA3D` | `https://github.com/Khuraie/FNA3D.git` (forked from `RotatingArtDev/FNA3D`) | `5719899abbac87b955b67aee6fe118ffa1ec9a9e` (`opt/perf`) | Built directly via `add_subdirectory` (`libFNA3D_sdl3.so`, SONAME `libFNA3D.so`, `-O2` even in Debug). Forked in Session 4 for `P1.1`; updated in Session 5 for `P1.2`. |
 | `external/FNA3D/MojoShader` | `https://github.com/RotatingArtDev/mojoshader.git` | `860c6c1723d1522b6dc93a012339a49250e683a3` | Nested submodule under `external/FNA3D`. Fork only if SPIR-V / uniform-buffer changes in `MOJOSHADER_sdl*` are needed in `P1.1`. |
 | `external/FAudio` | `https://github.com/RotatingArtDev/FAudio.git` | `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` | Built directly via `add_subdirectory` (`libFAudio_sdl3.so`, SONAME `libFAudio.so`, `XNASONG=ON`). **No fork needed yet** — `XNA_Song.c` already streams OGG via `stb_vorbis`. |
-| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `549fbcb2ca9f719a3f3096d97ceeeb9450dc35bc` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`; updated in Session 6 (`P1.3`), Session 7 (`P1.4`), and Session 8 (`P2.1`). |
+| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `6f73ba3269f590ab2560654d88de93018a1cf91f` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`; updated in Session 6 (`P1.3`), Session 7 (`P1.4`), Session 8 (`P2.1`), and Session 9 (`P2.2`). |
 
 > **Important Note (`scripts/checks/check-native-sources.ps1`):** Upstream pins exact commit SHAs for `external/SDL`, `external/FNA3D`, and `external/FAudio` in `scripts/checks/check-native-sources.ps1` (invoked by Gradle's `verifyExternalSources` task). Whenever a native submodule commit is intentionally advanced on our fork, update the corresponding revision entry in `check-native-sources.ps1` in the same ticket.
 
@@ -210,11 +210,11 @@
   - Self-test verifying malformed/missing `PerfConfig.json` falls back to safe defaults without crashing launch.
 
 #### `P2.2` — Off-Screen Dust/Gore/Particle Culling & Configurable Boss-Fight Budgets
-- **Status:** `[ ] Pending`
+- **Status:** `[x] Done (Session 9)`
 - **Files Touched:**
   - `external/tML-Pocket-Patches/Performance/ParticleBudgetPatch.cs` (new)
   - `external/tML-Pocket-Patches/Performance/LightingBudgetPatch.cs` (new)
-  - `external/tML-Pocket-Patches/Performance/PerfPatchManager.cs`
+  - `external/tML-Pocket-Patches/Performance/PerfPatchManager.cs` (`6f73ba3269f590ab2560654d88de93018a1cf91f` on `opt/perf`)
 - **Implementation Scope:**
   - **Off-screen Dust & Gore culling:** Skip draw/cosmetic updates (never gameplay-affecting projectiles/NPCs!) for dust and gore strictly outside the padded camera viewport (`Main.screenPosition` ± margin).
   - **Configurable Dust cap & spawn throttling:** Under heavy boss fights (e.g., Calamity bullet-hell), enforce a configurable soft cap on purely visual `Main.dust` slots and optionally scale it down automatically when `P1.3` reports `ThermalPressure >= Warm`.
