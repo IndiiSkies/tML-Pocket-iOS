@@ -25,6 +25,10 @@ object GameRuntime {
     private const val TAG = "tMLPocketCoreClr"
     private const val DIAGNOSTIC_PORT_FILE = "dotnet-diag.port"
     private const val DEFAULT_DIAGNOSTIC_PORTS = "127.0.0.1:9000,nosuspend,connect"
+    private const val PERF_ENV_FILE = "dotnet-perf.env"
+    private val PERF_ENV_KEY_REGEX = Regex("^(DOTNET_[A-Za-z0-9_]+|TML_PERF_[A-Za-z0-9_]+)$")
+    private val PERF_ENV_VALUE_REGEX = Regex("^[A-Za-z0-9_.,:-]{1,128}$")
+    private val HEX_VALUE_REGEX = Regex("^[0-9a-fA-F]{1,8}$")
     private val cryptoLoadLock = Any()
     private var cryptoLibraryLoaded = false
 
@@ -64,6 +68,7 @@ object GameRuntime {
         // CoreCLR parses this setting as a hexadecimal byte count before creating managed threads.
         setEnvironment("DOTNET_Thread_DefaultStackSize", THREAD_STACK_BYTES.toString(16))
         configureDiagnostics(context, preferences)
+        configureGcAndJit(context, preferences)
         configureXiaomiStartup(context, forStore = false)
         val renderResolution = preferences.optInt("renderResolutionPercent", 100)
         setEnvironment("TML_RENDER_RESOLUTION_PERCENT", renderResolution.toString())
@@ -166,6 +171,125 @@ object GameRuntime {
         setEnvironment("DOTNET_EnableDiagnostics", "1")
         setEnvironment("DOTNET_DiagnosticPorts", ports)
         Log.i(TAG, "CoreCLR diagnostics enabled: $ports")
+    }
+
+    private fun configureGcAndJit(context: Context, preferences: JSONObject) {
+        val debugEnv = loadDebugPerfEnvOverrides(context)
+        val applied = linkedMapOf<String, String>()
+
+        fun applySetting(envName: String, value: String) {
+            setEnvironment(envName, value)
+            applied[envName] = value
+        }
+
+        fun resolveBinaryFlag(envName: String, prefKey: String?, defaultValue: String?): String? {
+            val debugValue = debugEnv[envName]
+            if (debugValue == "0" || debugValue == "1") return debugValue
+            val osValue = Os.getenv(envName)?.trim()
+            if (osValue == "0" || osValue == "1") return osValue
+            if (prefKey != null && preferences.has(prefKey)) {
+                val prefRaw = preferences.opt(prefKey)
+                when (prefRaw) {
+                    is Boolean -> return if (prefRaw) "1" else "0"
+                    is String -> if (prefRaw == "0" || prefRaw == "1") return prefRaw
+                }
+            }
+            return defaultValue
+        }
+
+        val gcTuningEnabled = preferences.optBoolean("gcTuning", true)
+        resolveBinaryFlag(
+            "DOTNET_GCDynamicAdaptationMode",
+            "dotnetGcDynamicAdaptationMode",
+            if (gcTuningEnabled) "0" else null,
+        )?.let { applySetting("DOTNET_GCDynamicAdaptationMode", it) }
+        resolveBinaryFlag(
+            "DOTNET_gcServer",
+            "dotnetGcServer",
+            if (gcTuningEnabled) "0" else null,
+        )?.let { applySetting("DOTNET_gcServer", it) }
+        resolveBinaryFlag(
+            "DOTNET_gcConcurrent",
+            "dotnetGcConcurrent",
+            if (gcTuningEnabled) "1" else null,
+        )?.let { applySetting("DOTNET_gcConcurrent", it) }
+
+        val jitTieredPgoEnabled = preferences.optBoolean("jitTieredPgo", true)
+        resolveBinaryFlag(
+            "DOTNET_TieredCompilation",
+            "dotnetTieredCompilation",
+            if (jitTieredPgoEnabled) "1" else null,
+        )?.let { applySetting("DOTNET_TieredCompilation", it) }
+        resolveBinaryFlag(
+            "DOTNET_TieredPGO",
+            "dotnetTieredPgo",
+            if (jitTieredPgoEnabled) "1" else null,
+        )?.let { applySetting("DOTNET_TieredPGO", it) }
+        resolveBinaryFlag(
+            "DOTNET_TC_QuickJitForLoops",
+            "dotnetQuickJitForLoops",
+            if (jitTieredPgoEnabled) "1" else null,
+        )?.let { applySetting("DOTNET_TC_QuickJitForLoops", it) }
+
+        val callThresholdHex =
+            debugEnv["DOTNET_TC_CallCountThreshold"]?.takeIf { HEX_VALUE_REGEX.matches(it) }
+                ?: Os.getenv("DOTNET_TC_CallCountThreshold")?.trim()?.takeIf { HEX_VALUE_REGEX.matches(it) }
+                ?: if (jitTieredPgoEnabled && preferences.has("jitCallCountThreshold")) {
+                    preferences.optInt("jitCallCountThreshold", 0)
+                        .takeIf { it in 1..10000 }
+                        ?.toString(16)
+                } else {
+                    null
+                }
+        if (callThresholdHex != null) {
+            applySetting("DOTNET_TC_CallCountThreshold", callThresholdHex)
+        }
+
+        val gcLowLatency =
+            resolveBinaryFlag("TML_PERF_GC_TUNING", "gcSustainedLowLatency", "0") ?: "0"
+        applySetting("TML_PERF_GC_TUNING", gcLowLatency)
+
+        for ((key, value) in debugEnv) {
+            if (!applied.containsKey(key)) {
+                applySetting(key, value)
+            }
+        }
+
+        Log.i(
+            TAG,
+            "CoreCLR GC/JIT config: datas=${applied["DOTNET_GCDynamicAdaptationMode"] ?: "default"}, " +
+                "server=${applied["DOTNET_gcServer"] ?: "default"}, " +
+                "concurrent=${applied["DOTNET_gcConcurrent"] ?: "default"}, " +
+                "tiered=${applied["DOTNET_TieredCompilation"] ?: "default"}, " +
+                "pgo=${applied["DOTNET_TieredPGO"] ?: "default"}, " +
+                "quickJitLoops=${applied["DOTNET_TC_QuickJitForLoops"] ?: "default"}, " +
+                "callThreshold=${applied["DOTNET_TC_CallCountThreshold"]?.let { "0x$it" } ?: "default"}, " +
+                "gcLowLatencyPatch=$gcLowLatency",
+        )
+    }
+
+    private fun loadDebugPerfEnvOverrides(context: Context): Map<String, String> {
+        if (!BuildConfig.DEBUG) return emptyMap()
+        val file = File(context.cacheDir, PERF_ENV_FILE)
+        if (!file.isFile) return emptyMap()
+
+        val result = linkedMapOf<String, String>()
+        runCatching {
+            file.readLines(Charsets.UTF_8).forEach { rawLine ->
+                val line = rawLine.trim()
+                if (line.isEmpty() || line.startsWith("#")) return@forEach
+                val eq = line.indexOf('=')
+                if (eq <= 0) return@forEach
+                val key = line.substring(0, eq).trim()
+                val value = line.substring(eq + 1).trim()
+                if (PERF_ENV_KEY_REGEX.matches(key) && PERF_ENV_VALUE_REGEX.matches(value)) {
+                    result[key] = value
+                } else {
+                    Log.w(TAG, "Ignoring invalid $PERF_ENV_FILE entry for key=$key")
+                }
+            }
+        }
+        return result
     }
 
     private fun applyRendererSelection(context: Context, preferences: JSONObject) {

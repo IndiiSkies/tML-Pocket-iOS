@@ -26,7 +26,7 @@
 | `external/FNA3D` | `https://github.com/RotatingArtDev/FNA3D.git` | `d8f5025adc24e0afdd2c747e2c93b7b03f34616d` | Built directly via `add_subdirectory` (`libFNA3D_sdl3.so`, SONAME `libFNA3D.so`, `-O2` even in Debug). **Needs fork** before `P1.1`/`P1.2`. |
 | `external/FNA3D/MojoShader` | `https://github.com/RotatingArtDev/mojoshader.git` | `860c6c1723d1522b6dc93a012339a49250e683a3` | Nested submodule under `external/FNA3D`. Fork only if SPIR-V / uniform-buffer changes in `MOJOSHADER_sdl*` are needed in `P1.1`. |
 | `external/FAudio` | `https://github.com/RotatingArtDev/FAudio.git` | `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` | Built directly via `add_subdirectory` (`libFAudio_sdl3.so`, SONAME `libFAudio.so`, `XNASONG=ON`). **No fork needed yet** — `XNA_Song.c` already streams OGG via `stb_vorbis`. |
-| `external/tML-Pocket-Patches` | `https://github.com/FireworkSky/tML-Pocket-Patches.git` | `1264be068f0eec431636baedaa70a23ea6dc2154` | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. **Needs fork** before `P0.2` / `P2.1`. |
+| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `3fb86ef1f5c4c11a66302b73080c10499e84d4b8` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`. |
 
 > **Important Note (`scripts/checks/check-native-sources.ps1`):** Upstream pins exact commit SHAs for `external/SDL`, `external/FNA3D`, and `external/FAudio` in `scripts/checks/check-native-sources.ps1` (invoked by Gradle's `verifyExternalSources` task). Whenever a native submodule commit is intentionally advanced on our fork, update the corresponding revision entry in `check-native-sources.ps1` in the same ticket.
 
@@ -76,11 +76,14 @@
   - Verify `scripts/perf/capture-profile.ps1 -DryRun` parses cleanly and validates `adb`/`dotnet-trace`/`dotnet-gcdump` discovery.
 
 #### `P0.2` — CoreCLR `.NET 10` GC & JIT Tuning (Zero Gameplay Logic Changes)
-- **Status:** `[ ] Pending`
+- **Status:** `[x] Done (Session 2)`
 - **Files Touched:**
+  - `.gitmodules` (repointed `external/tML-Pocket-Patches` to `https://github.com/Khuraie/tML-Pocket-Patches.git`)
   - `android/app/src/main/java/app/com/tmlpocket/core/runtime/GameRuntime.kt`
-  - `external/tML-Pocket-Patches/PatchSession.cs` (fork `tML-Pocket-Patches` first!)
+  - `scripts/perf/capture-profile.ps1` (`-PerfEnvSpec` / `-ClearPerfEnv` for A/B `cache/dotnet-perf.env` overrides)
+  - `external/tML-Pocket-Patches/PatchSession.cs`
   - `external/tML-Pocket-Patches/Performance/GcTuningPatch.cs` (new)
+  - `external/tML-Pocket-Patches/.gitignore` (new, ignores `bin/` and `obj/`)
 - **Implementation Scope:**
   - Set `DOTNET_GCDynamicAdaptationMode=0` (disable DATAS heap shrinking so boss-fight allocation bursts don't thrash GC) and `DOTNET_gcServer=0` / `DOTNET_gcConcurrent=1` (explicit workstation background GC) in `GameRuntime.kt`, toggleable via `LauncherSettings` / env override.
   - Expose configurable Tiered Compilation / Dynamic PGO warm-up env knobs (`DOTNET_TieredCompilation=1`, `DOTNET_TieredPGO=1`, testable `DOTNET_TC_CallCountThreshold` / `DOTNET_TC_QuickJitForLoops=1`) for A/B profiling in `capture-profile.ps1`.

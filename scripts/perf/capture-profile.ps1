@@ -12,6 +12,8 @@ param(
     [string]$OutputRoot = '',
     [switch]$EnableDiagnostics,
     [switch]$DisableDiagnostics,
+    [string]$PerfEnvSpec = '',
+    [switch]$ClearPerfEnv,
     [switch]$SkipTrace,
     [switch]$SkipGcDump,
     [switch]$IncludePerfetto,
@@ -30,6 +32,18 @@ $captureDir = if ($OutputRoot) { $OutputRoot } else { Join-Path $repoRoot "build
 $portSpec = if ($DiagnosticPortSpec) { $DiagnosticPortSpec.Trim() } else { "127.0.0.1:$DevicePort,nosuspend,connect" }
 if ($portSpec -match '[\r\n]' -or $portSpec.Length -gt 256) {
     throw "Invalid DiagnosticPortSpec: must be a single line <= 256 characters."
+}
+
+$perfEnvLines = @()
+if ($PerfEnvSpec) {
+    foreach ($rawEntry in ($PerfEnvSpec -split '[;,]')) {
+        $entry = $rawEntry.Trim()
+        if (-not $entry) { continue }
+        if ($entry -notmatch '^(DOTNET_[A-Za-z0-9_]+|TML_PERF_[A-Za-z0-9_]+)=([A-Za-z0-9_.,:-]{1,128})$') {
+            throw "Invalid PerfEnvSpec entry '$entry'. Expected KEY=VALUE with DOTNET_* or TML_PERF_* key."
+        }
+        $perfEnvLines += $entry
+    }
 }
 
 function Resolve-ToolPath {
@@ -122,6 +136,11 @@ if ($DryRun) {
     if ($EnableDiagnostics) {
         Write-Output "  Step 0 (opt-in):     $adbDisplay shell run-as $PackageName sh -c `"printf '%s' '$portSpec' > cache/dotnet-diag.port`""
     }
+    if ($ClearPerfEnv) {
+        Write-Output "  Step 0 (perf-env):   $adbDisplay shell run-as $PackageName rm -f cache/dotnet-perf.env"
+    } elseif ($perfEnvLines.Count -gt 0) {
+        Write-Output "  Step 0 (perf-env):   $adbDisplay shell run-as $PackageName ... > cache/dotnet-perf.env ($($perfEnvLines -join '; '))"
+    }
     Write-Output "  Step 1 (transport):  $adbDisplay reverse tcp:$DevicePort tcp:$HostPort"
     if (-not $SkipTrace -or -not $SkipGcDump) {
         Write-Output "  Step 1 (router):     dotnet-dsrouter server-server --tcp-server 127.0.0.1:$HostPort"
@@ -174,6 +193,16 @@ if ($EnableDiagnostics) {
     $escapedSpec = $portSpec.Replace("'", "'""'""'")
     Invoke-Adb -AdbArgs @('shell', 'run-as', $PackageName, 'sh', '-c', "printf '%s' '$escapedSpec' > cache/dotnet-diag.port") | Out-Null
     Write-Output "Enabled CoreCLR diagnostics flag ($portSpec). Launch/restart :game now if not already running with diagnostics."
+}
+
+if ($ClearPerfEnv) {
+    Invoke-Adb -AdbArgs @('shell', 'run-as', $PackageName, 'rm', '-f', 'cache/dotnet-perf.env') | Out-Null
+    Write-Output "Cleared CoreCLR perf env overrides (cache/dotnet-perf.env) on $PackageName."
+} elseif ($perfEnvLines.Count -gt 0) {
+    $joinedPerfEnv = ($perfEnvLines -join '\n') + '\n'
+    $escapedPerfEnv = $joinedPerfEnv.Replace("'", "'""'""'")
+    Invoke-Adb -AdbArgs @('shell', 'run-as', $PackageName, 'sh', '-c', "printf '%b' '$escapedPerfEnv' > cache/dotnet-perf.env") | Out-Null
+    Write-Output "Wrote CoreCLR perf env overrides to cache/dotnet-perf.env: $($perfEnvLines -join ', ')"
 }
 
 $dsRouterProcess = $null
