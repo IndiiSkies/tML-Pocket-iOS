@@ -1,7 +1,7 @@
 # Performance Fork Session Handoff (`opt/perf`)
 
-> **Last Updated:** 2026-12-01 (Session 14 — `V2.4` Complete; All Roadmap Tickets Done)
-> **Next Ticket ID:** `None` (All Phase 0–2 & Phase V2 tickets complete; ready for Checkpoint #4 on-device verification & user push confirmation)
+> **Last Updated:** 2026-12-01 (Checkpoint #4 Verified + Android Game Mode Config + `ParallelAndLockPatch` Hotfix)
+> **Next Ticket ID:** `V3` (Optional: profile 55 → 60 FPS gap on 20-mod DoG + WotG + WoTM; fork & extend `b1nt1n/tOptimization` for `NoxusBoss`/`WoTM`/`Luminance`)
 
 ---
 
@@ -18,9 +18,9 @@
   - `external/FNA3D`: `95939b8821da3382581fdf054e09370168a6b425` (`Khuraie/FNA3D.git`, branch `opt/perf`, forked from `RotatingArtDev/FNA3D.git` at `d8f5025adc24e0afdd2c747e2c93b7b03f34616d`)
   - `external/FNA3D/MojoShader`: `860c6c1723d1522b6dc93a012339a49250e683a3` (`RotatingArtDev/mojoshader.git`)
   - `external/FAudio`: `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` (`RotatingArtDev/FAudio.git`)
-  - `external/tML-Pocket-Patches`: `7af6d5a7ac6a6bf1f4b7b15a375aa92065d79a9b` (`Khuraie/tML-Pocket-Patches.git`, branch `opt/perf`, rebased onto `FireworkSky/tML-Pocket-Patches.git` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`)
+  - `external/tML-Pocket-Patches`: `e30bdf4f453e7331def2bb2f32fddfc0026ac627` (`Khuraie/tML-Pocket-Patches.git`, branch `opt/perf`, rebased onto `FireworkSky/tML-Pocket-Patches.git` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`)
 - **Submodules Fork Status:**
-  - `external/tML-Pocket-Patches` → forked to `Khuraie/tML-Pocket-Patches.git` on `opt/perf` (`7af6d5a7ac6a6bf1f4b7b15a375aa92065d79a9b`, local `main` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`; awaiting user push confirmation).
+  - `external/tML-Pocket-Patches` → forked to `Khuraie/tML-Pocket-Patches.git` on `opt/perf` (`e30bdf4f453e7331def2bb2f32fddfc0026ac627`, local `main` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`; awaiting user push confirmation).
   - `external/FNA3D` → forked to `Khuraie/FNA3D.git` on `opt/perf` (`95939b8821da3382581fdf054e09370168a6b425`; awaiting user push confirmation).
   - `external/FNA3D/MojoShader` → **no fork needed**.
   - `external/SDL` → **no fork needed**; `android/native/CMakeLists.txt` fetches SDL3 via `FetchContent` and applies `sdl-vulkan-optional-features.patch`, `sdl-vulkan-pipeline-cache.patch`, and `sdl-swappy-pacing.patch`.
@@ -55,7 +55,12 @@
 - **Debug APK (`.\scripts\build\build-perf-apk.ps1`):** PASS (`BUILD SUCCESSFUL in 46s`, `app-arm64-v8a-debug.apk` `39.96 MB`, `check-apk.ps1` PASS).
 - **Non-Debuggable Daily-Driver APK (`.\scripts\build\build-perf-apk.ps1 -Release -SkipManagedBuild`):** PASS (`BUILD SUCCESSFUL in 3m 44s`, `app-arm64-v8a-perfRelease.apk` `36.91 MB`, `lintVitalPerfRelease` PASS, `check-apk.ps1` PASS; `aapt2 dump badging` confirms `application-debuggable` is absent and `apksigner verify` confirms valid signature).
 - **Raw Release APK (`.\scripts\build\build-perf-apk.ps1 -UnsignedRelease -SkipManagedBuild`):** PASS (`BUILD SUCCESSFUL in 1m 30s`, `app-arm64-v8a-release-unsigned.apk` `36.90 MB`, `lintVitalRelease` PASS, `check-apk.ps1` PASS).
-- **On-Device Benchmark Delta (Checkpoint #4):** Not run in Session 14 because no Android device was connected (`adb devices` empty). Ready for on-device install & Checkpoint #4 benchmark (calm world + DoG + SCal/Exo Mechs/Yharon on `app-arm64-v8a-perfRelease.apk` with diagnostics disabled and `mobile-perf` enabled in launcher UI).
+- **On-Device Benchmark Delta (Checkpoint #4 — Honor Magic5 Pro `PGT-AN10`, Snapdragon 8 Gen 2 / Adreno 740, Vulkan, `app-arm64-v8a-perfRelease.apk`, Honor Game Space + Performance Mode):**
+  - **Hotfix applied (`e30bdf4` / `df11ab4`):** Removed `AssetLookupCache.ModLoaderPrepareAssets` ILHook from `external/tML-Pocket-Patches/Performance/ParallelAndLockPatch.cs` because `ModLoader.PrepareAssets()` invokes `Assembly.GetExecutingAssembly()`, which fails inside MonoMod's `DynamicMethod`.
+  - **Android Game Mode declaration:** Added `android:isGame="true"` and `<meta-data android:name="android.game_mode_config" android:resource="@xml/game_mode_config" />` (`supportsPerformanceGameMode="true"`, `supportsBatteryGameMode="true"`, `allowGameDownscaling="false"`, `allowGameFpsOverride="false"`) so Android Game Mode API & OEM GameKit recognize the app as a game automatically.
+  - **Measured FPS progression:**
+    - **Infernum DoG (normal pack):** `40.2 FPS` (Checkpoint #3) → **locked 60 FPS (+50%)**.
+    - **Infernum DoG + WotG (`NoxusBoss`) + WoTM (20 mods):** `33.8 FPS` (before Game Space) → **50 FPS** (with Game Space + Performance Mode) → **~55 FPS** (with `b1nt1n/tOptimization` added).
 
 ---
 
@@ -83,9 +88,8 @@
 
 ## 5. Next Session Entry Point
 
-- **Roadmap Status:** All roadmap tickets are complete (`P0.1`–`P0.3`, `P1.1`–`P1.4`, `P2.1`–`P2.3`, `V2.1`–`V2.4`; Phase 3 `P3.1`–`P3.2` skipped per >15% hard gate).
-- **Recommended Next Action (Checkpoint #4 On-Device Verification):**
-  1. Connect phone via USB/ADB and install `app-arm64-v8a-perfRelease.apk` (`.\scripts\build\build-perf-apk.ps1 -Release -Install -SkipManagedBuild`).
-  2. Enable **性能优化套件 (`mobile-perf`)** in Launcher → Patches (if an older all-off `userdata/PerfConfig.json` exists from Sessions 8–10, delete it once so the V2.4 recommended preset auto-generates on launch).
-  3. Test calm world + Devourer of Gods + another heavy boss (SCal / Exo Mechs / Yharon) with diagnostics disabled and confirm stable 60 FPS pacing (`adb shell dumpsys SurfaceFlinger --latency` / `gfxinfo`).
-- **Pending Push Note (Requires User Confirmation):** Local `main` and `opt/perf` commits exist in `c:\MTPort` (`main` at `5dd9db40`), `external/tML-Pocket-Patches` (`main` at `d9ef42e9`, `opt/perf` at `7af6d5a7ac6a6bf1f4b7b15a375aa92065d79a9b`), and `external/FNA3D` (`opt/perf` at `95939b8821da3382581fdf054e09370168a6b425`). Do not push any repo without explicit confirmation.
+- **Roadmap Status:** All Phase 0–2 & Phase V2 tickets are complete and verified on-device (`P0.1`–`P0.3`, `P1.1`–`P1.4`, `P2.1`–`P2.3`, `V2.1`–`V2.4`; Phase 3 `P3.1`–`P3.2` skipped per >15% hard gate).
+- **Next Optimization Direction (55 → locked 60 FPS on 20-mod DoG + WotG + WoTM):**
+  1. Profile the remaining ~2 ms/frame gap with `capture-profile.ps1` during DoG + WotG + WoTM + `tOptimization` to see exact idle/passive tax from `NoxusBoss`, `WoTM`, and `Luminance`, and confirm which `tOptimization` IL hooks matched vs. auto-skipped on `tML 2026.9.3.1`.
+  2. Fork `b1nt1n/tOptimization` and add targeted `WoTM` / `Luminance` / `NoxusBoss` passive-frame & allocation fixes (plus any `2026.9.3.1` IL pattern updates) backed by the flamegraph.
+- **Pending Push Note (Requires User Confirmation):** Local `main` and `opt/perf` commits exist in `c:\MTPort` (`main` at `5dd9db40`), `external/tML-Pocket-Patches` (`main` at `d9ef42e9`, `opt/perf` at `e30bdf4f453e7331def2bb2f32fddfc0026ac627`), and `external/FNA3D` (`opt/perf` at `95939b8821da3382581fdf054e09370168a6b425`). Do not push any repo without explicit confirmation.
