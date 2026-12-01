@@ -8,12 +8,12 @@
 ## 1. Git & Submodule State
 
 - **Workspace:** `c:\MTPort`
-- **Active Branch:** `opt/perf` (branched cleanly off `main` at `5dd9db4028cc30c134742be060c364c6f25ba15b`)
+- **Active Branch:** `opt/perf` (branched cleanly off `main` at `e3a01e38da6a3c9fcf3eddc57be8c9f00e8e835c`)
 - **Remotes:**
   - `origin`: `https://github.com/Khuraie/tML-Pocket-Launcher.git` (forked from upstream)
   - `upstream`: `https://github.com/FireworkSky/tML-Pocket-Launcher.git`
 - **Pinned Commits:**
-  - Repo `main` base: `5dd9db4028cc30c134742be060c364c6f25ba15b` (`upstream/main`, `v0.1.15+`)
+  - Repo `main` base: `e3a01e38da6a3c9fcf3eddc57be8c9f00e8e835c` (`upstream/main`, `v0.1.15.1`)
   - `external/SDL`: `a11d64ff44fdeb22af604d7bc1c77e941bfd0d67` (`RotatingArtDev/SDL.git`)
   - `external/FNA3D`: `95939b8821da3382581fdf054e09370168a6b425` (`Khuraie/FNA3D.git`, branch `opt/perf`, forked from `RotatingArtDev/FNA3D.git` at `d8f5025adc24e0afdd2c747e2c93b7b03f34616d`)
   - `external/FNA3D/MojoShader`: `860c6c1723d1522b6dc93a012339a49250e683a3` (`RotatingArtDev/mojoshader.git`)
@@ -92,4 +92,4 @@
 - **Next Optimization Direction (55 → locked 60 FPS on 20-mod DoG + WotG + WoTM):**
   1. Profile the remaining ~2 ms/frame gap with `capture-profile.ps1` during DoG + WotG + WoTM + `tOptimization` to see exact idle/passive tax from `NoxusBoss`, `WoTM`, and `Luminance`, and confirm which `tOptimization` IL hooks matched vs. auto-skipped on `tML 2026.9.3.1`.
   2. Fork `b1nt1n/tOptimization` and add targeted `WoTM` / `Luminance` / `NoxusBoss` passive-frame & allocation fixes (plus any `2026.9.3.1` IL pattern updates) backed by the flamegraph.
-- **Pending Push Note (Requires User Confirmation):** Local `main` and `opt/perf` commits exist in `c:\MTPort` (`main` at `5dd9db40`), `external/tML-Pocket-Patches` (`main` at `d9ef42e9`, `opt/perf` at `e30bdf4f453e7331def2bb2f32fddfc0026ac627`), and `external/FNA3D` (`opt/perf` at `95939b8821da3382581fdf054e09370168a6b425`). Do not push any repo without explicit confirmation.
+- **Pending Push Note (Requires User Confirmation):** Local `main` and `opt/perf` commits exist in `c:\MTPort` (`main` at `e3a01e38`), `external/tML-Pocket-Patches` (`main` at `d9ef42e9`, `opt/perf` at `e30bdf4f453e7331def2bb2f32fddfc0026ac627`), and `external/FNA3D` (`opt/perf` at `95939b8821da3382581fdf054e09370168a6b425`). Do not push any repo without explicit confirmation.

@@ -7,7 +7,6 @@ import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
 import app.com.tmlpocket.feature.installation.TouchDrawings
-import app.com.tmlpocket.BuildConfig
 import app.com.tmlpocket.R
 import app.com.tmlpocket.BuildConfig
 import app.com.tmlpocket.core.platform.AndroidBridge
