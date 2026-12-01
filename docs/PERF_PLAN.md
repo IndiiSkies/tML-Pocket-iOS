@@ -26,7 +26,7 @@
 | `external/FNA3D` | `https://github.com/Khuraie/FNA3D.git` (forked from `RotatingArtDev/FNA3D`) | `95939b8821da3382581fdf054e09370168a6b425` (`opt/perf`) | Built directly via `add_subdirectory` (`libFNA3D_sdl3.so`, SONAME `libFNA3D.so`, `-O2` even in Debug). Forked in Session 4 for `P1.1`; updated in Session 5 (`P1.2`) and Session 12 (`V2.2`). |
 | `external/FNA3D/MojoShader` | `https://github.com/RotatingArtDev/mojoshader.git` | `860c6c1723d1522b6dc93a012339a49250e683a3` | Nested submodule under `external/FNA3D`. Fork only if SPIR-V / uniform-buffer changes in `MOJOSHADER_sdl*` are needed in `P1.1`. |
 | `external/FAudio` | `https://github.com/RotatingArtDev/FAudio.git` | `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` | Built directly via `add_subdirectory` (`libFAudio_sdl3.so`, SONAME `libFAudio.so`, `XNASONG=ON`). **No fork needed yet** — `XNA_Song.c` already streams OGG via `stb_vorbis`. |
-| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `e30bdf4f453e7331def2bb2f32fddfc0026ac627` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`; updated through `V2.4` + `ModLoader.PrepareAssets` hotfix (`e30bdf4`). |
+| `external/tML-Pocket-Patches` | `https://github.com/Khuraie/tML-Pocket-Patches.git` (forked from `FireworkSky/tML-Pocket-Patches`) | `bb9d9a1f61831c92874d53bb29f511f42b083b4c` (`opt/perf`) | Compiled into `MobileLauncher.Patches.dll` by `scripts/build/prepare-launcher.ps1`. Forked in Session 2 for `P0.2`; updated through `V3` Tier 1+2 (`bb9d9a1`). |
 
 > **Important Note (`scripts/checks/check-native-sources.ps1`):** Upstream pins exact commit SHAs for `external/SDL`, `external/FNA3D`, and `external/FAudio` in `scripts/checks/check-native-sources.ps1` (invoked by Gradle's `verifyExternalSources` task). Whenever a native submodule commit is intentionally advanced on our fork, update the corresponding revision entry in `check-native-sources.ps1` in the same ticket.
 
@@ -340,6 +340,19 @@
 - **Verification Gate:**
   - Managed Release build (0 warnings, 0 errors) + `dotnet format whitespace --verify-no-changes` (0 issues) + PowerShell syntax check + `V24SelfTest` (`V24SelfTest: ALL CHECKS PASSED`) + `.\scripts\build\build-perf-apk.ps1` (`debug` 39.96 MB, `perfRelease` 36.91 MB, `release` 36.90 MB) + `aapt2`/`apksigner` confirming `perfRelease` is non-debuggable and signed + `.\scripts\checks\check-apk.ps1` (PASS on all three).
   - **Checkpoint #4 On-Device Verified (Honor Magic5 Pro `PGT-AN10`, Vulkan, Honor Game Space + Performance Mode):** Infernum DoG **locked 60 FPS** (up from `40.2 FPS`); 20-mod Infernum DoG + WotG + WoTM **`50 FPS`** (up from `33.8 FPS`) and **`~55 FPS`** with `b1nt1n/tOptimization`. Also added `android:isGame="true"` + `@xml/game_mode_config` (`supportsPerformanceGameMode="true"`, `supportsBatteryGameMode="true"`, `allowGameDownscaling="false"`, `allowGameFpsOverride="false"`).
+
+#### `V3` — Mod-Compat Fast Paths, Engine Hot-Loop Caching & Launcher/Controls Zero-Alloc Cleanup
+- **Status:** `[x] Done & On-Device Verified`
+- **Proven Hotspot (`20261201-162248`):** Remaining ~10–13% main-thread CPU + 10+ idle GPU render passes/frame + 1 mid-frame Vulkan flush/frame on 20-mod Infernum DoG + WotG (`NoxusBoss`) + WoTM.
+- **Files Touched:**
+  - `external/tML-Pocket-Patches` (`9dcb8c5` → `34e16a4` → `bb9d9a1`): `Performance/ModCompatPerfPatch.cs`, `ModCompatPerfPatch.RenderTargets.cs`, `ModCompatPerfPatch.Systems.cs`, `EngineFastPathPatch.cs`, `AdpfPatch.cs`, `PerfPatchManager.cs`.
+  - Launcher & controls: `managed/MobileLauncher.Bootstrap/Compatibility/ImportedGameCompatibility.cs`, `managed/MobileLauncher.Controls/{Controls/MobileJoystickLayout.cs, Input/MobileJoystickPlayer.cs, UI/Common/MobileExternalUiHitTesting.cs, UI/Common/MobileInterfaceLayoutProfile.cs, UI/Hud/MobileCalamityUiSystem.cs}`.
+- **Implementation Scope:**
+  - **Engine & ADPF (`EngineFastPathPatch.cs`, `AdpfPatch.cs`):** O(1) generation-stamped `NPC.FindFirstNPC`/`NPC.AnyNPCs` cache, `LegacyAudioSystem.UpdateCommonTrackTowardStopping` idle modded track skip, and 4-frame / >14 ms spike ADPF JNI reporting cadence.
+  - **Launcher & Controls:** Direct typed `PlayerInput.MouseInput` hook, `MobileInterfaceLayoutProfile` cached region lookup, `MobileCalamityUiSystem` cached member delegates, `MobileJoystickLayout` cached layout key, `MobileJoystickPlayer` cached key bindings, and `MobileExternalUiHitTesting` cached `Type -> bool` lookup.
+  - **Mod-Compat Fast Paths (`ModCompatPerfPatch*.cs`, all under `PerfConfig.ModCompatPerf`):** Empty pixelation RT skip (Luminance 4 RTs + CalamityMod 9 RTs), single-batch `DoGSky.DrawRiftToRenderTarget`, `CalamityGlobalNPC.ResetEffects` once-per-tick static boss reset guard, `CalamityGlobalNPC.PreDraw`/`PreAI` pooled debuff list & singleplayer `dashImmunityTime` fast path, `CalamityMod.ModLavaStyleSystem.UpdateRT` unchanged-input skip (4 RTs), `CalamityMod.WorldMiscUpdateSystem.HandleTileGrowth` boss-fight throttle, `CalamityHunt.TileEdgeHighlight.CombineTileTargets` idle RT skip, `Daybreak.ItemPreRenderer.PopulateTargets` visibility-gated refresh, `InfernumModeMusic.ExoMechMusicHandler` cached reflection, `InfernumMode.TileLightingSystem`/`TipsManager` guards, and `NoxusBoss` `GenesisGrassTargetManager` (8x MSAA mid-frame Vulkan flush skip) + `TileTargetManagers` reader-gated skips.
+- **On-Device Verification (Honor Magic5 Pro `PGT-AN10`, Vulkan, `app-arm64-v8a-perfRelease.apk`):**
+  - 20-mod Infernum DoG + WotG (`NoxusBoss`) + WoTM: `55 FPS` → `58 FPS` (Batch 1) → **60 FPS (`45–51 FPS` lows)**!
 
 ---
 

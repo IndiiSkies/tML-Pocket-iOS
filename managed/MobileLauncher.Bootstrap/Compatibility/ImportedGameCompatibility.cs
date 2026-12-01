@@ -97,11 +97,20 @@ public sealed class ImportedGameCompatibility : IDisposable
 
             // The bundled touch patch is the single pointer adapter. This hook
             // only drains lifecycle/IME messages and must call the patched method.
-            Patch("Terraria.GameInput.PlayerInput", "MouseInput", (_, next) =>
+            var mouseInput = Find(game, "Terraria.GameInput.PlayerInput", "MouseInput")
+                ?? throw new NotSupportedException("This tML version is missing Android adapter target Terraria.GameInput.PlayerInput.MouseInput.");
+            if (mouseInput.IsStatic && mouseInput.ReturnType == typeof(void) && mouseInput.GetParameters().Length == 0)
             {
-                PumpEvents();
-                return next();
-            }, required: true);
+                _hooks.Add(new Hook(mouseInput, (Action<Action>)OnMouseInput));
+            }
+            else
+            {
+                _hooks.Add(new RuntimeMethodHook(mouseInput, (_, next) =>
+                {
+                    PumpEvents();
+                    return next();
+                }));
+            }
 
             string? renderResolutionEnv = Environment.GetEnvironmentVariable("TML_RENDER_RESOLUTION_PERCENT");
             bool autoRenderResolution = string.Equals(renderResolutionEnv, "auto", StringComparison.OrdinalIgnoreCase);
@@ -183,6 +192,12 @@ public sealed class ImportedGameCompatibility : IDisposable
             _ime.GetType().GetMethod("Enable", Flags)!.Invoke(_ime, null);
         else
             _bridge.SetImeVisible(true);
+    }
+
+    private void OnMouseInput(Action next)
+    {
+        PumpEvents();
+        next();
     }
 
     private void PumpEvents()
