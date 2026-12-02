@@ -15,7 +15,7 @@ private let cLogCallback: TmlIosLogCallback = { priority, msgPtr in
 private let cStatusCallback: TmlIosStatusCallback = { titlePtr, detailPtr, progress in
     let title = titlePtr.map { String(cString: $0) } ?? ""
     let detail = detailPtr.map { String(cString: $0) } ?? ""
-    let update = {
+    let update: () -> Void = {
         gActiveLauncher?.updateStartupOverlay(title: title, detail: detail, progress: Int(progress))
     }
     if Thread.isMainThread {
@@ -26,7 +26,7 @@ private let cStatusCallback: TmlIosStatusCallback = { titlePtr, detailPtr, progr
 }
 
 private let cHideStatusCallback: TmlIosHideStatusCallback = {
-    let hide = {
+    let hide: () -> Void = {
         gActiveLauncher?.hideStartupOverlay()
     }
     if Thread.isMainThread {
