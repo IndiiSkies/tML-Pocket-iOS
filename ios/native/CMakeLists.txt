@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(tml_pocket_ios_native LANGUAGES C CXX OBJCXX)
+project(tml_pocket_ios_native LANGUAGES C CXX OBJC OBJCXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
