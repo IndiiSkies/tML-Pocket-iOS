@@ -36,6 +36,9 @@ target_compile_definitions(FAudio-shared PRIVATE
 
 target_compile_options(FAudio-shared PRIVATE -std=c99)
 target_link_libraries(FAudio-shared PRIVATE SDL3-shared m)
+# FAudio uses #pragma pack(1) structs containing pointers (F3DAUDIO_DISTANCE_CURVE),
+# which Apple ld_prime rejects under chained fixups unless -no_fixup_chains is passed.
+target_link_options(FAudio-shared PRIVATE "-Wl,-no_fixup_chains")
 
 set_target_properties(FAudio-shared PROPERTIES
     OUTPUT_NAME "FAudio"
