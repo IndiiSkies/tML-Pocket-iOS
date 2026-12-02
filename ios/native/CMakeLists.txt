@@ -84,6 +84,7 @@ target_include_directories(main PRIVATE
 target_link_libraries(main PRIVATE
     SDL3-shared
     "-framework Foundation"
+    "-framework CoreGraphics"
     "-framework UIKit"
     "-framework Metal"
     "-framework QuartzCore"
