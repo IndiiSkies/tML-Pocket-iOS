@@ -119,31 +119,89 @@ public sealed class ImportedGameCompatibility : IDisposable
             var mainType = game.GetType("Terraria.Main", throwOnError: true)!;
             var minWidth = mainType.GetField("minScreenW", Flags);
             var minHeight = mainType.GetField("minScreenH", Flags);
-            Patch("Terraria.Main", "SetDisplayMode", (args, next) =>
+            int cachedMinW = -1;
+            int cachedMinH = -1;
+            int lastDisplayW = -1;
+            int lastDisplayH = -1;
+            int cachedScaledW = 0;
+            int cachedScaledH = 0;
+            bool fullscreenApplied = false;
+
+            void ResolveAndroidDisplaySize(ref int width, ref int height, ref bool fullscreen)
             {
-                if (bridge.TryGetDisplaySize(out var width, out var height))
+                if (bridge.TryGetDisplaySize(out var rawW, out var rawH))
                 {
-                    (width, height) = AndroidDisplayResolution.NormalizeLandscape(width, height);
-                    int targetPercent = autoRenderResolution
-                        ? AndroidDisplayResolution.RecommendPercentForDisplay(width, height)
-                        : renderPercent;
-                    if (fixed1080p)
+                    if (rawW != lastDisplayW || rawH != lastDisplayH)
                     {
-                        (width, height) = (2400, 1080);
+                        if (cachedMinW < 0)
+                        {
+                            // Read lazily after Terraria.Main..cctor() runs during tML startup.
+                            cachedMinW = (int?)minWidth?.GetValue(null) ?? 800;
+                            cachedMinH = (int?)minHeight?.GetValue(null) ?? 720;
+                        }
+
+                        (int normW, int normH) = AndroidDisplayResolution.NormalizeLandscape(rawW, rawH);
+                        int targetPercent = autoRenderResolution
+                            ? AndroidDisplayResolution.RecommendPercentForDisplay(normW, normH)
+                            : renderPercent;
+                        if (fixed1080p)
+                        {
+                            (normW, normH) = (2400, 1080);
+                        }
+                        else if (AndroidDisplayResolution.IsValidScalePercent(targetPercent) &&
+                                 targetPercent < AndroidDisplayResolution.MaxScalePercent)
+                        {
+                            (normW, normH) = AndroidDisplayResolution.Scale(normW, normH, targetPercent, cachedMinW, cachedMinH);
+                        }
+
+                        lastDisplayW = rawW;
+                        lastDisplayH = rawH;
+                        cachedScaledW = normW;
+                        cachedScaledH = normH;
+                        fullscreenApplied = false;
                     }
-                    else if (AndroidDisplayResolution.IsValidScalePercent(targetPercent) &&
-                             targetPercent < AndroidDisplayResolution.MaxScalePercent)
-                    {
-                        (width, height) = AndroidDisplayResolution.Scale(width, height, targetPercent,
-                            (int?)minWidth?.GetValue(null) ?? 800, (int?)minHeight?.GetValue(null) ?? 720);
-                    }
-                    args[0] = width;
-                    args[1] = height;
-                    args[2] = true;
+
+                    width = cachedScaledW;
+                    height = cachedScaledH;
+                    fullscreen = true;
                 }
-                bridge.SetFullscreen(true);
-                return next();
-            }, required: true);
+
+                if (!fullscreenApplied)
+                {
+                    bridge.SetFullscreen(true);
+                    fullscreenApplied = true;
+                }
+            }
+
+            var setDisplayMode = Find(game, "Terraria.Main", "SetDisplayMode")
+                ?? throw new NotSupportedException("This tML version is missing Android adapter target Terraria.Main.SetDisplayMode.");
+            var setDisplayParams = setDisplayMode.GetParameters();
+            if (setDisplayMode.IsStatic && setDisplayMode.ReturnType == typeof(void) &&
+                setDisplayParams.Length == 3 &&
+                setDisplayParams[0].ParameterType == typeof(int) &&
+                setDisplayParams[1].ParameterType == typeof(int) &&
+                setDisplayParams[2].ParameterType == typeof(bool))
+            {
+                _hooks.Add(new Hook(setDisplayMode, (Action<Action<int, int, bool>, int, int, bool>)((orig, width, height, fullscreen) =>
+                {
+                    ResolveAndroidDisplaySize(ref width, ref height, ref fullscreen);
+                    orig(width, height, fullscreen);
+                })));
+            }
+            else
+            {
+                Patch("Terraria.Main", "SetDisplayMode", (args, next) =>
+                {
+                    int w = (int)args[0]!;
+                    int h = (int)args[1]!;
+                    bool fs = (bool)args[2]!;
+                    ResolveAndroidDisplaySize(ref w, ref h, ref fs);
+                    args[0] = w;
+                    args[1] = h;
+                    args[2] = fs;
+                    return next();
+                }, required: true);
+            }
 
             var relogic = Assembly.Load(new AssemblyName("ReLogic"));
             PatchAssembly(relogic, "ReLogic.Localization.IME.PlatformIme", "Enable", (args, next) =>

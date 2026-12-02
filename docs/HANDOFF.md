@@ -1,7 +1,7 @@
 # Performance Fork Session Handoff (`opt/perf`)
 
-> **Last Updated:** 2026-12-01 (V3 Tier 1 + Tier 2 Verified On-Device — **60 FPS** on 20-mod DoG + WotG + WoTM, 45–51 FPS lows)
-> **Next Ticket ID:** `V3.3` (Optional: profile remaining 45–51 FPS lows on 20-mod DoG + WotG + WoTM if desired)
+> **Last Updated:** 2026-12-02 (V4–V6 Verified On-Device — **Stable 60 FPS, 40+ stable lows up to 52–54** vs. upstream vanilla `v0.1.15.1` **<40 FPS, 15–25 lows** on 21-mod Infernum DoG + WotG + WoTM)
+> **Next Ticket ID:** Optional post-V6 trace if pushing lows strictly above 50+ under sustained thermal load; otherwise ready for user-approved push of `opt/perf`
 
 ---
 
@@ -18,9 +18,9 @@
   - `external/FNA3D`: `95939b8821da3382581fdf054e09370168a6b425` (`Khuraie/FNA3D.git`, branch `opt/perf`, forked from `RotatingArtDev/FNA3D.git` at `d8f5025adc24e0afdd2c747e2c93b7b03f34616d`)
   - `external/FNA3D/MojoShader`: `860c6c1723d1522b6dc93a012339a49250e683a3` (`RotatingArtDev/mojoshader.git`)
   - `external/FAudio`: `c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6` (`RotatingArtDev/FAudio.git`)
-  - `external/tML-Pocket-Patches`: `bb9d9a1f61831c92874d53bb29f511f42b083b4c` (`Khuraie/tML-Pocket-Patches.git`, branch `opt/perf`, rebased onto `FireworkSky/tML-Pocket-Patches.git` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`)
+  - `external/tML-Pocket-Patches`: `cfbea433a1610735b6e59f5b02524e2a86e73fa8` (`Khuraie/tML-Pocket-Patches.git`, branch `opt/perf`, rebased onto `FireworkSky/tML-Pocket-Patches.git` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`)
 - **Submodules Fork Status:**
-  - `external/tML-Pocket-Patches` → forked to `Khuraie/tML-Pocket-Patches.git` on `opt/perf` (`bb9d9a1f61831c92874d53bb29f511f42b083b4c`, local `main` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`; awaiting user push confirmation).
+  - `external/tML-Pocket-Patches` → forked to `Khuraie/tML-Pocket-Patches.git` on `opt/perf` (`cfbea433a1610735b6e59f5b02524e2a86e73fa8`, local `main` at `d9ef42e99f547778b7abd258d849ebcbd271cef6`; awaiting user push confirmation).
   - `external/FNA3D` → forked to `Khuraie/FNA3D.git` on `opt/perf` (`95939b8821da3382581fdf054e09370168a6b425`; awaiting user push confirmation).
   - `external/FNA3D/MojoShader` → **no fork needed**.
   - `external/SDL` → **no fork needed**; `android/native/CMakeLists.txt` fetches SDL3 via `FetchContent` and applies `sdl-vulkan-optional-features.patch`, `sdl-vulkan-pipeline-cache.patch`, and `sdl-swappy-pacing.patch`.
@@ -60,7 +60,8 @@
   - **Android Game Mode declaration:** Added `android:isGame="true"` and `<meta-data android:name="android.game_mode_config" android:resource="@xml/game_mode_config" />` (`supportsPerformanceGameMode="true"`, `supportsBatteryGameMode="true"`, `allowGameDownscaling="false"`, `allowGameFpsOverride="false"`) so Android Game Mode API & OEM GameKit recognize the app as a game automatically.
   - **Measured FPS progression:**
     - **Infernum DoG (normal pack):** `40.2 FPS` (Checkpoint #3) → **locked 60 FPS (+50%)**.
-    - **Infernum DoG + WotG (`NoxusBoss`) + WoTM (20 mods):** `33.8 FPS` (before Game Space) → **50 FPS** (Game Space + Performance Mode) → **~55 FPS** (with `b1nt1n/tOptimization`) → **58 FPS** (`V3` Batch 1 `9dcb8c5` + `HighFPSSupport` Motion Interpolation/Mouse Every Frame OFF) → **60 FPS, 45–51 FPS lows** (`V3` Batch 2 `34e16a4` + Tier 1/2 `bb9d9a1` + launcher/controls hot-loop caching).
+    - **Infernum DoG + WotG (`NoxusBoss`) + WoTM (20–21 mods):** `33.8 FPS` (before Game Space) → **50 FPS** (Game Space + Performance Mode) → **~55 FPS** (with `b1nt1n/tOptimization`) → **58 FPS** (`V3` Batch 1 `9dcb8c5` + `HighFPSSupport` Motion Interpolation/Mouse Every Frame OFF) → **60 FPS, 45–51 FPS lows** (`V3` Batch 2 `34e16a4` + Tier 1/2 `bb9d9a1`) → **59–60 FPS, 47–52 lows** (`V4`) → **stable 60 FPS, 48–54 lows** (`V5`, `MinItemsPerWorker = 256` inline lighting on Cortex-X3) → **stable 60 FPS, 40+ stable lows up to 52** (`V6` `cfbea43`, `app-arm64-v8a-perfRelease.apk` `36.97 MB`, `check-apk.ps1` PASS).
+    - **Direct On-Device A/B vs. Official Upstream Vanilla (`v0.1.15.1`, same Honor Magic5 Pro, 21 mods, Performance Mode, Infernum DoG):** Upstream vanilla **<40 FPS avg / 15–25 FPS lows** vs. `opt/perf` V6 **stable 60 FPS / 40+ stable lows up to 52** (~+50%+ FPS, ~2×–2.5× 1% lows).
 
 ---
 
@@ -88,5 +89,5 @@
 
 ## 5. Next Session Entry Point
 
-- **Roadmap Status:** All Phase 0–2, Phase V2 (`V2.1`–`V2.4`), and `V3` (Batch 1 `9dcb8c5`, Batch 2 `34e16a4`, Tier 1+2 `bb9d9a1` + launcher/controls hot-loop caching) are complete and verified on-device (**60 FPS, 45–51 FPS lows** on 20-mod Infernum DoG + WotG + WoTM).
-- **Pending Push Note (Requires User Confirmation):** Local `main` and `opt/perf` commits exist in `c:\MTPort` (`main` at `e3a01e38`), `external/tML-Pocket-Patches` (`main` at `d9ef42e9`, `opt/perf` at `bb9d9a1f61831c92874d53bb29f511f42b083b4c`), and `external/FNA3D` (`opt/perf` at `95939b8821da3382581fdf054e09370168a6b425`). Do not push any repo without explicit confirmation.
+- **Roadmap Status:** All Phase 0–2, Phase V2 (`V2.1`–`V2.4`), `V3` (`bb9d9a1`), and `V4`–`V6` (`cfbea43` + launcher/controls hot-loop pooling & lock-free touch reads) are complete and verified on-device (**stable 60 FPS, 40+ stable lows up to 52–54** vs. upstream vanilla `v0.1.15.1` **<40 FPS, 15–25 lows** on 21-mod Infernum DoG + WotG + WoTM).
+- **Pending Push Note (Requires User Confirmation):** Local `main` and `opt/perf` commits exist in `c:\MTPort` (`main` at `e3a01e38`), `external/tML-Pocket-Patches` (`main` at `d9ef42e9`, `opt/perf` at `cfbea433a1610735b6e59f5b02524e2a86e73fa8`), and `external/FNA3D` (`opt/perf` at `95939b8821da3382581fdf054e09370168a6b425`). Do not push any repo without explicit confirmation.
