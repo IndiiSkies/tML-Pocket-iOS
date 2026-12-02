@@ -35,15 +35,19 @@ public sealed class TmlLoaderEntrypoint
         try
         {
             var assemblyDirectory = Path.GetDirectoryName(Path.GetFullPath(assemblyPath))!;
-            var monoModPath = Path.Combine(AppContext.BaseDirectory, "MonoMod.Android");
+            var monoModPath = Path.Combine(AppContext.BaseDirectory, IsIosRuntime() ? "MonoMod.iOS" : "MonoMod.Android");
+            if (IsIosRuntime() && !Directory.Exists(monoModPath))
+            {
+                monoModPath = AppContext.BaseDirectory;
+            }
             Environment.SetEnvironmentVariable("MONOMOD_PATH", monoModPath);
             using var dependencies = new GameAssemblyResolver(assemblyDirectory, monoModPath);
             Assembly assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.GetFullPath(assemblyPath));
             ApplyAndroidCompatibilityPatch(assembly);
             using var platformServices = AndroidPlatformServiceProxy.TryConfigure(assembly, androidBridge);
-            using var mobilePatches = IsAndroidRuntime() ? LoadBundledPatches(assembly, androidBridge) : null;
-            using var mobileControls = IsAndroidRuntime() ? LoadBundledControls() : null;
-            using var importedCompatibility = IsAndroidRuntime()
+            using var mobilePatches = IsMobileRuntime() ? LoadBundledPatches(assembly, androidBridge) : null;
+            using var mobileControls = IsMobileRuntime() ? LoadBundledControls() : null;
+            using var importedCompatibility = IsMobileRuntime()
                 ? new ImportedGameCompatibility(assembly, androidBridge, platformServices is null)
                 : null;
             LogPlatformConfiguration(androidBridge, platformServices is not null);
@@ -64,19 +68,29 @@ public sealed class TmlLoaderEntrypoint
         }
     }
 
-    private static IDisposable LoadBundledPatches(Assembly game, IAndroidBridge bridge)
+    private static IDisposable? LoadBundledPatches(Assembly game, IAndroidBridge bridge)
     {
-        // Only this fixed APK-owned path may provide executable patches.
+        // Only this fixed app-owned path may provide executable patches.
         var path = Path.Combine(AppContext.BaseDirectory, "MobileLauncher.Patches.dll");
+        if (IsIosRuntime() && !File.Exists(path))
+        {
+            Console.WriteLine("[MobileLauncher.Bootstrap] Optional MobileLauncher.Patches.dll not bundled; continuing without patches.");
+            return null;
+        }
         var patches = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
         var entry = patches.GetType("MobileLauncher.Patches.PatchSession", true)!
             .GetMethod("Initialize", BindingFlags.Public | BindingFlags.Static)!;
         return (IDisposable)entry.Invoke(null, new object[] { game, bridge })!;
     }
 
-    private static IDisposable LoadBundledControls()
+    private static IDisposable? LoadBundledControls()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "MobileLauncher.Controls.dll");
+        if (IsIosRuntime() && !File.Exists(path))
+        {
+            Console.WriteLine("[MobileLauncher.Bootstrap] Optional MobileLauncher.Controls.dll not bundled; continuing without touch overlay.");
+            return null;
+        }
         var controls = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
         var initialize = controls.GetType("MobileJoystick.MobileControlsSession", true)!
             .GetMethod("Initialize", BindingFlags.Public | BindingFlags.Static)!;
@@ -96,12 +110,15 @@ public sealed class TmlLoaderEntrypoint
 
     private static void ApplyAndroidCompatibilityPatch(Assembly assembly)
     {
-        if (!IsAndroidRuntime())
+        if (!IsMobileRuntime())
         {
             return;
         }
 
-        ConfigureMonoModArchitecture(RuntimeInformation.ProcessArchitecture);
+        if (!IsIosRuntime())
+        {
+            ConfigureMonoModArchitecture(RuntimeInformation.ProcessArchitecture);
+        }
         var loggingHooks = assembly.GetType("Terraria.ModLoader.Engine.LoggingHooks");
         var initialize = loggingHooks?.GetMethod(
             "Init",
@@ -112,7 +129,7 @@ public sealed class TmlLoaderEntrypoint
         }
 
         _loggingHooksBypass = new Hook(initialize, new Action<Action>(SkipUnsupportedAndroidLoggingHooks));
-        Console.WriteLine("[MobileLauncher.Bootstrap] Applied Android LoggingHooks MonoMod hook.");
+        Console.WriteLine($"[MobileLauncher.Bootstrap] Applied {(IsIosRuntime() ? "iOS" : "Android")} LoggingHooks MonoMod hook.");
     }
 
     private static void SkipUnsupportedAndroidLoggingHooks(Action original)
@@ -141,4 +158,9 @@ public sealed class TmlLoaderEntrypoint
 
     private static bool IsAndroidRuntime() => OperatingSystem.IsAndroid() ||
         !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ANDROID_ROOT"));
+
+    private static bool IsIosRuntime() => OperatingSystem.IsIOS() ||
+        !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TML_IOS"));
+
+    private static bool IsMobileRuntime() => IsAndroidRuntime() || IsIosRuntime();
 }

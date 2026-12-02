@@ -101,6 +101,19 @@ public sealed class GameAssemblyResolver : IDisposable
 
     private static int GetAssemblyCandidatePriority(string path)
     {
+        if (IsIosRuntime())
+        {
+            if (path.Contains($"{Path.DirectorySeparatorChar}runtimes{Path.DirectorySeparatorChar}ios", StringComparison.OrdinalIgnoreCase) ||
+                path.Contains($"{Path.DirectorySeparatorChar}runtimes{Path.DirectorySeparatorChar}osx", StringComparison.OrdinalIgnoreCase))
+            {
+                return 0;
+            }
+            if (path.Contains($"{Path.DirectorySeparatorChar}runtimes{Path.DirectorySeparatorChar}unix{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
+            {
+                return 1;
+            }
+        }
+
         if (IsAndroidRuntime() &&
             path.Contains(
                 $"{Path.DirectorySeparatorChar}runtimes{Path.DirectorySeparatorChar}linux{Path.DirectorySeparatorChar}",
@@ -123,6 +136,12 @@ public sealed class GameAssemblyResolver : IDisposable
     {
         return OperatingSystem.IsAndroid() ||
             !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ANDROID_ROOT"));
+    }
+
+    private static bool IsIosRuntime()
+    {
+        return OperatingSystem.IsIOS() ||
+            !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TML_IOS"));
     }
 
     private static bool IsReferenceAssembly(string path)

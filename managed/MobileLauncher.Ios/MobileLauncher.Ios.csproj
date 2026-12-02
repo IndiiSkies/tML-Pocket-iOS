@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>MobileLauncher.Ios</AssemblyName>
+    <RootNamespace>MobileLauncher.Ios</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MonoMod.Core" Version="1.4.0-prerelease.4" />
+    <PackageReference Include="MonoMod.RuntimeDetour" Version="25.4.0-prerelease.4" />
+    <PackageReference Include="MonoMod.Utils" Version="25.1.0-prerelease.4" />
+  </ItemGroup>
+</Project>

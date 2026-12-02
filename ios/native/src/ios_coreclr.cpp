@@ -1,0 +1,308 @@
+#include "ios_host.h"
+
+#include <cstdlib>
+#include <cstring>
+#include <dlfcn.h>
+#include <filesystem>
+#include <mutex>
+#include <string>
+#include <unordered_set>
+#include <unistd.h>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+using CoreClrInitializeFn = int (*)(
+    const char* exePath,
+    const char* appDomainFriendlyName,
+    int propertyCount,
+    const char** propertyKeys,
+    const char** propertyValues,
+    void** hostHandle,
+    unsigned int* domainId);
+
+using CoreClrExecuteAssemblyFn = int (*)(
+    void* hostHandle,
+    unsigned int domainId,
+    int argc,
+    const char** argv,
+    const char* managedAssemblyPath,
+    unsigned int* exitCode);
+
+std::mutex g_mutex;
+std::string g_last_error;
+void* g_coreclr_lib = nullptr;
+void* g_host_handle = nullptr;
+unsigned int g_domain_id = 0;
+CoreClrExecuteAssemblyFn g_execute_assembly = nullptr;
+
+void set_error(std::string msg) {
+    std::lock_guard lock(g_mutex);
+    g_last_error = std::move(msg);
+    if (!g_last_error.empty()) {
+        tml_pocket_managed_log(6, g_last_error.c_str());
+    }
+}
+
+void collect_dlls(const fs::path& dir, std::unordered_set<std::string>& seen, std::string& tpa) {
+    std::error_code ec;
+    if (!fs::exists(dir, ec) || !fs::is_directory(dir, ec)) {
+        return;
+    }
+    for (const auto& entry : fs::directory_iterator(dir, ec)) {
+        if (!entry.is_regular_file(ec)) {
+            continue;
+        }
+        auto ext = entry.path().extension().string();
+        if (ext != ".dll" && ext != ".DLL") {
+            continue;
+        }
+        auto fname = entry.path().filename().string();
+        if (!seen.insert(fname).second) {
+            continue;
+        }
+        if (!tpa.empty()) {
+            tpa.push_back(':');
+        }
+        tpa += entry.path().string();
+    }
+}
+
+void preload_framework_dylibs(const std::string& frameworks_dir) {
+    const char* libs[] = {
+        "libSystem.Native.dylib",
+        "libSystem.Globalization.Native.dylib",
+        "libSystem.IO.Compression.Native.dylib",
+        "libSystem.Net.Security.Native.dylib",
+        "libSystem.Security.Cryptography.Native.Apple.dylib",
+        "libclrjit.dylib",
+        "libSDL3.0.dylib",
+        "libSDL2.dylib",
+        "libFNA3D.dylib",
+        "libFAudio.dylib"
+    };
+    for (const char* name : libs) {
+        std::string full = frameworks_dir + "/" + name;
+        void* handle = dlopen(full.c_str(), RTLD_NOW | RTLD_GLOBAL);
+        if (!handle) {
+            std::string rpath = std::string("@rpath/") + name;
+            handle = dlopen(rpath.c_str(), RTLD_NOW | RTLD_GLOBAL);
+        }
+        if (!handle) {
+            std::string msg = std::string("[iOS CoreCLR] Optional preload note for ") + name + ": " + (dlerror() ? dlerror() : "not found");
+            tml_pocket_managed_log(4, msg.c_str());
+        }
+    }
+}
+
+bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mode) {
+    if (g_host_handle != nullptr && g_execute_assembly != nullptr) {
+        return true;
+    }
+
+    std::string frameworks_dir = app_bundle_dir + "/Frameworks";
+    std::string bcl_dir = app_bundle_dir + "/runtime/bcl";
+    std::string launcher_dir = app_bundle_dir + "/launcher";
+    std::string monomod_dir = launcher_dir + "/MonoMod.iOS";
+    std::string host_dll = launcher_dir + "/MobileLauncher.Host.dll";
+
+    if (!fs::exists(host_dll)) {
+        set_error("Missing managed host assembly: " + host_dll);
+        return false;
+    }
+
+    // CoreCLR runtime configuration via environment variables (must be set before coreclr_initialize).
+    setenv("DOTNET_EnableDiagnostics", "0", 1);
+    setenv("DOTNET_ReadyToRun", "0", 1);
+    setenv("DOTNET_InterpMode", std::to_string(interp_mode).c_str(), 1);
+    if (getenv("DOTNET_EnableWriteXorExecute") == nullptr) {
+        setenv("DOTNET_EnableWriteXorExecute", interp_mode == 0 ? "0" : "1", 1);
+    }
+    setenv("DOTNET_Thread_DefaultStackSize", "800000", 1); // 8 MiB for WorldGen / modded stacks
+
+    preload_framework_dylibs(frameworks_dir);
+
+    std::string coreclr_path = frameworks_dir + "/libcoreclr.dylib";
+    g_coreclr_lib = dlopen(coreclr_path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+    if (!g_coreclr_lib) {
+        g_coreclr_lib = dlopen("@rpath/libcoreclr.dylib", RTLD_NOW | RTLD_GLOBAL);
+    }
+    if (!g_coreclr_lib) {
+        set_error(std::string("dlopen(libcoreclr.dylib) failed: ") + (dlerror() ? dlerror() : "unknown"));
+        return false;
+    }
+
+    auto init_fn = reinterpret_cast<CoreClrInitializeFn>(dlsym(g_coreclr_lib, "coreclr_initialize"));
+    auto exec_fn = reinterpret_cast<CoreClrExecuteAssemblyFn>(dlsym(g_coreclr_lib, "coreclr_execute_assembly"));
+    if (!init_fn || !exec_fn) {
+        set_error("libcoreclr.dylib is missing coreclr_initialize or coreclr_execute_assembly");
+        return false;
+    }
+
+    // Build TPA list: MonoMod.iOS first, then launcher, then BCL.
+    std::unordered_set<std::string> seen;
+    std::string tpa;
+    collect_dlls(monomod_dir, seen, tpa);
+    collect_dlls(launcher_dir, seen, tpa);
+    collect_dlls(bcl_dir, seen, tpa);
+
+    if (tpa.empty()) {
+        set_error("No BCL or launcher assemblies found under " + bcl_dir);
+        return false;
+    }
+
+    std::string app_paths = launcher_dir + ":" + monomod_dir + ":" + bcl_dir;
+    std::string native_dirs = frameworks_dir + ":" + app_bundle_dir;
+
+    const char* prop_keys[] = {
+        "TRUSTED_PLATFORM_ASSEMBLIES",
+        "APP_PATHS",
+        "APP_NI_PATHS",
+        "NATIVE_DLL_SEARCH_DIRECTORIES",
+        "System.GC.Server",
+        "System.Globalization.Invariant"
+    };
+    const char* prop_vals[] = {
+        tpa.c_str(),
+        app_paths.c_str(),
+        app_paths.c_str(),
+        native_dirs.c_str(),
+        "false",
+        "false"
+    };
+
+    tml_pocket_managed_log(4, ("[iOS CoreCLR] Initializing CoreCLR (interp_mode=" + std::to_string(interp_mode) +
+                               ", jit=" + std::to_string(tml_ios_is_jit_enabled()) +
+                               ", tpa_assemblies=" + std::to_string(seen.size()) + ")").c_str());
+
+    int hr = init_fn(
+        host_dll.c_str(),
+        "tMLPocket",
+        static_cast<int>(sizeof(prop_keys) / sizeof(prop_keys[0])),
+        prop_keys,
+        prop_vals,
+        &g_host_handle,
+        &g_domain_id);
+
+    if (hr < 0 || g_host_handle == nullptr) {
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "coreclr_initialize failed with HRESULT 0x%08X", static_cast<unsigned>(hr));
+        set_error(buf);
+        return false;
+    }
+
+    g_execute_assembly = exec_fn;
+    tml_pocket_managed_log(4, "[iOS CoreCLR] coreclr_initialize succeeded.");
+    return true;
+}
+
+void configure_common_env(const std::string& docs_dir, const std::string& cache_dir) {
+    std::string userdata = docs_dir + "/userdata";
+    std::error_code ec;
+    fs::create_directories(userdata, ec);
+    fs::create_directories(cache_dir, ec);
+
+    setenv("TML_IOS", "1", 1);
+    setenv("TML_ANDROID_GAME_ROOT", userdata.c_str(), 1);
+    setenv("TML_ANDROID_CACHE", cache_dir.c_str(), 1);
+    setenv("HOME", userdata.c_str(), 1);
+    setenv("XDG_DATA_HOME", userdata.c_str(), 1);
+    setenv("XDG_CONFIG_HOME", userdata.c_str(), 1);
+    setenv("XDG_CACHE_HOME", cache_dir.c_str(), 1);
+    setenv("TMPDIR", cache_dir.c_str(), 1);
+
+    // SDL3 Metal + CoreAudio configuration for FNA/FNA3D/FAudio.
+    setenv("FNA_PLATFORM_BACKEND", "SDL2", 1);
+    setenv("FNA3D_FORCE_DRIVER", "SDL", 1);
+    setenv("FNA3D_MOJOSHADER_PROFILE", "metal", 1);
+    setenv("SDL_TOUCH_MOUSE_EVENTS", "0", 1);
+    setenv("SDL_MOUSE_TOUCH_EVENTS", "0", 1);
+    setenv("SDL_AUDIODRIVER", "coreaudio", 1);
+}
+
+int execute_host(const std::string& app_bundle_dir, const std::vector<const char*>& args, int interp_mode) {
+    if (!ensure_coreclr_initialized(app_bundle_dir, interp_mode)) {
+        return -1;
+    }
+
+    std::string host_dll = app_bundle_dir + "/launcher/MobileLauncher.Host.dll";
+    unsigned int exit_code = 0;
+    int hr = g_execute_assembly(
+        g_host_handle,
+        g_domain_id,
+        static_cast<int>(args.size()),
+        args.empty() ? nullptr : args.data(),
+        host_dll.c_str(),
+        &exit_code);
+
+    if (hr < 0) {
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "coreclr_execute_assembly failed with HRESULT 0x%08X", static_cast<unsigned>(hr));
+        set_error(buf);
+        return -2;
+    }
+    return static_cast<int>(exit_code);
+}
+
+} // namespace
+
+extern "C" {
+
+__attribute__((visibility("default"))) int tml_ios_run_selftest(
+    const char* app_bundle_dir,
+    const char* docs_dir,
+    const char* cache_dir,
+    int interp_mode) {
+    set_error("");
+    if (!app_bundle_dir || !docs_dir || !cache_dir) {
+        set_error("tml_ios_run_selftest received null path");
+        return -1;
+    }
+
+    configure_common_env(docs_dir, cache_dir);
+    chdir(docs_dir);
+
+    std::vector<const char*> args = {"--ios-selftest"};
+    return execute_host(app_bundle_dir, args, interp_mode);
+}
+
+__attribute__((visibility("default"))) int tml_ios_launch_game(
+    const char* app_bundle_dir,
+    const char* docs_dir,
+    const char* cache_dir,
+    const char* tml_assembly_path,
+    const char* terraria_content_dir,
+    int interp_mode) {
+    set_error("");
+    if (!app_bundle_dir || !docs_dir || !cache_dir || !tml_assembly_path || !terraria_content_dir) {
+        set_error("tml_ios_launch_game received null argument");
+        return -1;
+    }
+
+    configure_common_env(docs_dir, cache_dir);
+    setenv("TML_TMODLOADER_ASSEMBLY", tml_assembly_path, 1);
+    setenv("TML_ANDROID_CONTENT", terraria_content_dir, 1);
+    std::string terraria_root = fs::path(terraria_content_dir).parent_path().string();
+    setenv("TML_ANDROID_TERRARIA_ROOT", terraria_root.c_str(), 1);
+    setenv("TML_MOBILE_PATCHES", "", 1);
+
+    std::string work_dir = fs::path(tml_assembly_path).parent_path().string();
+    chdir(work_dir.c_str());
+
+    std::string save_dir = std::string(docs_dir) + "/userdata";
+    std::vector<const char*> args = {
+        "-savedirectory",
+        save_dir.c_str()
+    };
+
+    return execute_host(app_bundle_dir, args, interp_mode);
+}
+
+__attribute__((visibility("default"))) const char* tml_ios_last_error(void) {
+    std::lock_guard lock(g_mutex);
+    return g_last_error.c_str();
+}
+
+} // extern "C"

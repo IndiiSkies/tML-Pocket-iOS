@@ -235,6 +235,11 @@ public sealed class ImportedGameCompatibility : IDisposable
             {
                 bridge.SetClipboardText((string)args[1]!); return null;
             });
+            PatchAssembly(relogic, "ReLogic.OS.OSX.Clipboard", "GetClipboard", (_, _) => bridge.GetClipboardText() ?? string.Empty);
+            PatchAssembly(relogic, "ReLogic.OS.OSX.Clipboard", "SetClipboard", (args, _) =>
+            {
+                bridge.SetClipboardText((string)args[1]!); return null;
+            });
             Console.WriteLine($"[ImportedGame] Installed {_hooks.Count} Android runtime adapters for {game.GetName().Version}.");
         }
         catch

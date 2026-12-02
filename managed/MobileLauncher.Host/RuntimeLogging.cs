@@ -18,10 +18,12 @@ internal static class RuntimeLogging
 
             var output = Console.Out;
             var error = Console.Error;
-            if (OperatingSystem.IsAndroid() || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANDROID_ROOT")))
+            var isAndroid = OperatingSystem.IsAndroid() || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANDROID_ROOT"));
+            var isIos = OperatingSystem.IsIOS() || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TML_IOS"));
+            if (isAndroid || isIos)
             {
-                output = new AndroidLogTextWriter(4); // ANDROID_LOG_INFO
-                error = new AndroidLogTextWriter(6); // ANDROID_LOG_ERROR
+                output = new AndroidLogTextWriter(4, useAndroidLogcat: isAndroid); // INFO
+                error = new AndroidLogTextWriter(6, useAndroidLogcat: isAndroid); // ERROR
                 Console.SetOut(output);
                 Console.SetError(error);
             }

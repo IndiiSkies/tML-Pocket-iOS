@@ -7,17 +7,22 @@ var gameRoot = Environment.GetEnvironmentVariable("TML_ANDROID_GAME_ROOT")
     ?? Directory.GetCurrentDirectory();
 var cacheRoot = Environment.GetEnvironmentVariable("TML_ANDROID_CACHE")
     ?? Path.Combine(gameRoot, "cache");
-var assemblyPath = Environment.GetEnvironmentVariable("TML_TMODLOADER_ASSEMBLY")
-    ?? throw new InvalidOperationException("No imported tModLoader package was selected.");
-var contentRoot = Environment.GetEnvironmentVariable("TML_ANDROID_CONTENT")
-    ?? throw new InvalidOperationException("No imported Terraria Content directory was selected.");
+var isIos = OperatingSystem.IsIOS() ||
+    !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TML_IOS"));
+var isAndroid = OperatingSystem.IsAndroid() ||
+    !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANDROID_ROOT"));
 
 Directory.CreateDirectory(cacheRoot);
 RuntimeLogging.Initialize(gameRoot);
 Environment.SetEnvironmentVariable("TML_ANDROID_FILES", gameRoot);
 
-// The launcher ships its own Android detour libraries, independently of the game package.
-var compatibilityRoot = Path.Combine(AppContext.BaseDirectory, "MonoMod.Android");
+// The launcher ships its own mobile detour libraries, independently of the game package.
+var compatibilityRoot = Path.Combine(AppContext.BaseDirectory, isIos ? "MonoMod.iOS" : "MonoMod.Android");
+if (isIos && !Directory.Exists(compatibilityRoot))
+{
+    compatibilityRoot = AppContext.BaseDirectory;
+}
+
 Environment.SetEnvironmentVariable("MONOMOD_PATH", compatibilityRoot);
 AssemblyLoadContext.Default.Resolving += (_, name) =>
 {
@@ -25,9 +30,39 @@ AssemblyLoadContext.Default.Resolving += (_, name) =>
     return File.Exists(path) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(path) : null;
 };
 
-var isAndroid = OperatingSystem.IsAndroid() ||
-    !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANDROID_ROOT"));
-IAndroidBridge bridge = isAndroid
+Assembly? iosAssembly = null;
+if (isIos)
+{
+    var iosPath = Path.Combine(AppContext.BaseDirectory, "MobileLauncher.Ios.dll");
+    if (File.Exists(iosPath))
+    {
+        iosAssembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(iosPath);
+        iosAssembly.GetType("MobileLauncher.Ios.IosPlatformSetup", throwOnError: true)!
+            .GetMethod("Initialize", BindingFlags.Public | BindingFlags.Static)!
+            .Invoke(null, null);
+    }
+}
+
+if (isIos && args.Contains("--ios-selftest", StringComparer.Ordinal))
+{
+    if (iosAssembly is null)
+    {
+        Console.Error.WriteLine("[MobileLauncher.Host] MobileLauncher.Ios.dll is missing.");
+        return 2;
+    }
+
+    var selfTestResult = iosAssembly.GetType("MobileLauncher.Ios.IosSelfTest", throwOnError: true)!
+        .GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!
+        .Invoke(null, null);
+    return selfTestResult is int code ? code : 0;
+}
+
+var assemblyPath = Environment.GetEnvironmentVariable("TML_TMODLOADER_ASSEMBLY")
+    ?? throw new InvalidOperationException("No imported tModLoader package was selected.");
+var contentRoot = Environment.GetEnvironmentVariable("TML_ANDROID_CONTENT")
+    ?? throw new InvalidOperationException("No imported Terraria Content directory was selected.");
+
+IAndroidBridge bridge = (isAndroid || isIos)
     ? new JniAndroidBridge(gameRoot, cacheRoot)
     : new NullAndroidBridge(gameRoot, cacheRoot);
 

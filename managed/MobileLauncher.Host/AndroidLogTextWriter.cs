@@ -4,7 +4,7 @@ using System.Text;
 namespace MobileLauncher.Host;
 
 /// <summary>Buffers console fragments into bounded UTF-8 logcat entries.</summary>
-internal sealed class AndroidLogTextWriter(int priority) : TextWriter
+internal sealed class AndroidLogTextWriter(int priority, bool useAndroidLogcat = true) : TextWriter
 {
     private readonly StringBuilder _line = new();
     private readonly object _sync = new();
@@ -64,7 +64,10 @@ internal sealed class AndroidLogTextWriter(int priority) : TextWriter
         if (_line.Length == 0) return;
         var message = _line.ToString().TrimEnd('\r');
         WriteSessionLog(priority, message);
-        NativeWrite(priority, "tMLPocketCoreClr", message);
+        if (useAndroidLogcat)
+        {
+            NativeWrite(priority, "tMLPocketCoreClr", message);
+        }
         _line.Clear();
     }
 

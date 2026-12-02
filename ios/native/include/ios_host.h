@@ -1,0 +1,50 @@
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef void (*TmlIosLogCallback)(int priority, const char* message);
+typedef void (*TmlIosStatusCallback)(const char* title, const char* detail, int progress_percent);
+typedef void (*TmlIosHideStatusCallback)(void);
+typedef void (*TmlIosToastCallback)(const char* message, int long_duration);
+
+// Register UI callbacks from Swift/Obj-C++ launcher shell.
+void tml_ios_set_callbacks(
+    TmlIosLogCallback log_cb,
+    TmlIosStatusCallback status_cb,
+    TmlIosHideStatusCallback hide_status_cb,
+    TmlIosToastCallback toast_cb);
+
+// JIT & memory diagnostics.
+int tml_ios_is_jit_enabled(void);
+uint64_t tml_ios_available_memory_bytes(void);
+uint64_t tml_ios_physical_memory_bytes(void);
+
+// CoreCLR launch entry points.
+// interp_mode: 0 = full RyuJIT (requires JIT), 3 = pure CoreCLR interpreter fallback.
+int tml_ios_run_selftest(
+    const char* app_bundle_dir,
+    const char* docs_dir,
+    const char* cache_dir,
+    int interp_mode);
+
+int tml_ios_launch_game(
+    const char* app_bundle_dir,
+    const char* docs_dir,
+    const char* cache_dir,
+    const char* tml_assembly_path,
+    const char* terraria_content_dir,
+    int interp_mode);
+
+const char* tml_ios_last_error(void);
+
+// Managed log sink (called by MobileLauncher.Host).
+void tml_pocket_managed_log(int priority, const char* message);
+
+#ifdef __cplusplus
+}
+#endif
