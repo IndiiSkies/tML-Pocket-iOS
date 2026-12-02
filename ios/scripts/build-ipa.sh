@@ -155,7 +155,7 @@ xcrun --sdk iphoneos swiftc \
     -framework UIKit \
     -framework Foundation \
     -framework UniformTypeIdentifiers \
-    -framework Compression \
+    -lcompression \
     "${REPO_ROOT}/ios/app/AppDelegate.swift" \
     "${REPO_ROOT}/ios/app/LauncherViewController.swift" \
     "${REPO_ROOT}/ios/app/ZipExtractor.swift" \
