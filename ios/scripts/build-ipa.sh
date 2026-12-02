@@ -96,7 +96,7 @@ copy_native_dylib() {
     echo "  Bundled ${dest_name} <- ${found}"
 }
 
-copy_native_dylib "libSDL3*.dylib" "libSDL3.0.dylib"
+copy_native_dylib "libSDL3*.dylib" "libSDL3.dylib"
 copy_native_dylib "libSDL2*.dylib" "libSDL2.dylib"
 copy_native_dylib "libFNA3D*.dylib" "libFNA3D.dylib"
 copy_native_dylib "libFAudio*.dylib" "libFAudio.dylib"
@@ -114,11 +114,9 @@ normalize_dylib() {
         case "${dep}" in
             /System/*|/usr/lib/*|@executable_path/*|@loader_path/*)
                 ;;
-            @rpath/libSDL3.dylib|@rpath/libSDL3.*.dylib)
-                if [[ "${dep}" != "@rpath/libSDL3.0.dylib" ]]; then
-                    echo "  Rewriting ${base}: ${dep} -> @rpath/libSDL3.0.dylib"
-                    install_name_tool -change "${dep}" "@rpath/libSDL3.0.dylib" "${dylib}"
-                fi
+            @rpath/libSDL3.*.dylib)
+                echo "  Rewriting ${base}: ${dep} -> @rpath/libSDL3.dylib"
+                install_name_tool -change "${dep}" "@rpath/libSDL3.dylib" "${dylib}"
                 ;;
             @rpath/*)
                 ;;
@@ -126,7 +124,7 @@ normalize_dylib() {
                 local dep_base
                 dep_base="$(basename "${dep}")"
                 if [[ "${dep_base}" == libSDL3*.dylib ]]; then
-                    dep_base="libSDL3.0.dylib"
+                    dep_base="libSDL3.dylib"
                 elif [[ "${dep_base}" == libSDL2*.dylib ]]; then
                     dep_base="libSDL2.dylib"
                 elif [[ "${dep_base}" == libFNA3D*.dylib ]]; then
@@ -169,7 +167,7 @@ printf 'APPL????' > "${APP_DIR}/PkgInfo"
 # Verify zero non-system host paths in the main executable or Frameworks.
 echo "=== Verifying Mach-O load commands ==="
 otool -L "${APP_DIR}/tMLPocket"
-for dylib in "${APP_DIR}/Frameworks/libmain.dylib" "${APP_DIR}/Frameworks/libFNA3D.dylib" "${APP_DIR}/Frameworks/libFAudio.dylib" "${APP_DIR}/Frameworks/libSDL2.dylib" "${APP_DIR}/Frameworks/libSDL3.0.dylib"; do
+for dylib in "${APP_DIR}/Frameworks/libmain.dylib" "${APP_DIR}/Frameworks/libFNA3D.dylib" "${APP_DIR}/Frameworks/libFAudio.dylib" "${APP_DIR}/Frameworks/libSDL2.dylib" "${APP_DIR}/Frameworks/libSDL3.dylib"; do
     echo "--- $(basename "${dylib}") ---"
     otool -L "${dylib}"
 done

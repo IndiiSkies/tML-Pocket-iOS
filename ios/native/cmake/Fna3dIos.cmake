@@ -7,6 +7,7 @@ add_library(mojoshader STATIC
     "${FNA3D_DIR}/MojoShader/mojoshader_common.c"
     "${FNA3D_DIR}/MojoShader/mojoshader_sdlgpu.c"
     "${FNA3D_DIR}/MojoShader/profiles/mojoshader_profile_common.c"
+    "${FNA3D_DIR}/MojoShader/profiles/mojoshader_profile_spirv.c"
     "${FNA3D_DIR}/MojoShader/profiles/mojoshader_profile_metal.c"
 )
 
@@ -33,7 +34,6 @@ target_compile_definitions(mojoshader PUBLIC
     SUPPORT_PROFILE_GLSLES=0
     SUPPORT_PROFILE_GLSLES3=0
     SUPPORT_PROFILE_GLSPIRV=0
-    SUPPORT_PROFILE_SPIRV=0
     SUPPORT_PROFILE_METAL=1
 )
 

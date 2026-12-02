@@ -39,7 +39,7 @@ jobs:
           key: ios-coreclr-runtime-11.0.0
 
       - name: Fetch compile-only tModLoader references (optional)
-        if: ${{ inputs.fetch_tml_references != false }}
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.fetch_tml_references != false }}
         continue-on-error: true
         shell: bash
         run: |

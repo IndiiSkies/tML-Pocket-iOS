@@ -81,7 +81,6 @@ public static class IosPlatformSetup
         // Map common FNA/tML aliases to our bundled iOS Frameworks dylibs.
         return name switch
         {
-            "SDL3" => "SDL3.0",
             "SDL2_compat" => "SDL2",
             "FNA3D_sdl3" => "FNA3D",
             "FAudio_sdl3" => "FAudio",

@@ -52,6 +52,7 @@ FetchContent_Declare(
     sdl2_compat
     URL https://codeload.github.com/libsdl-org/sdl2-compat/zip/9831c2e1fcf0a115a351339dfa29d7f32e202f36
     URL_HASH SHA256=7400ef9e08cc705891f7966b68b5759c4b74860e6a1a3dc389ac30579bd07a54
+    PATCH_COMMAND python3 -c "p='src/sdl2_protos.h'; s=open(p).read(); s=s.replace('SDL2_PROTO(int,iPhoneSetAnimationCallback,(SDL_Window *a, int b, void (SDLCALL *c)(void *))\n', 'SDL2_PROTO(int,iPhoneSetAnimationCallback,(SDL_Window *a, int b, void (SDLCALL *c)(void *), void *d))\n'); open(p,'w').write(s)"
 )
 FetchContent_MakeAvailable(sdl2_compat)
 
@@ -61,8 +62,6 @@ set_target_properties(SDL2 PROPERTIES
     INSTALL_NAME_DIR "@rpath"
     MACOSX_RPATH ON
 )
-# Tell sdl2-compat to dlopen @rpath/libSDL3.0.dylib (which matches SDL3-shared's default Apple soname).
-target_compile_definitions(SDL2 PRIVATE SDL3_LIBNAME="@rpath/libSDL3.0.dylib")
 
 include(cmake/FaudioIos.cmake)
 include(cmake/Fna3dIos.cmake)
