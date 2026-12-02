@@ -1,5 +1,6 @@
 package app.com.tmlpocket.core.runtime
 
+import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
 import android.system.Os
@@ -32,7 +33,7 @@ object GameRuntime {
     private const val QHD_PLUS_DEFAULT_RENDER_PERCENT = 80
     private val PERF_ENV_KEY_REGEX = Regex("^(DOTNET_[A-Za-z0-9_]+|TML_(?:PERF_[A-Za-z0-9_]+|RENDER_RESOLUTION_PERCENT)|SDL_AUDIO_DEVICE_SAMPLE_FRAMES)$")
     private val PERF_ENV_VALUE_REGEX = Regex("^[A-Za-z0-9_.,:-]{1,128}$")
-    private val HEX_VALUE_REGEX = Regex("^[0-9a-fA-F]{1,8}$")
+    private val HEX_VALUE_REGEX = Regex("^[0-9a-fA-F]{1,16}$")
     private val cryptoLoadLock = Any()
     private var cryptoLibraryLoaded = false
 
@@ -81,7 +82,7 @@ object GameRuntime {
             if (vulkanPipelineCacheEnabled) File(context.cacheDir, "vk_pipeline_cache.bin").absolutePath else "0"
         setEnvironment("TML_VULKAN_PIPELINE_CACHE", vulkanPipelineCachePath)
         configureDiagnostics(context, preferences)
-        configureGcAndJit(preferences, debugEnv)
+        configureGcAndJit(context, preferences, debugEnv)
         configureXiaomiStartup(context, forStore = false)
         val renderResolution = resolveRenderResolutionPercent(context, preferences, debugEnv)
         setEnvironment("TML_RENDER_RESOLUTION_PERCENT", renderResolution.toString())
@@ -236,7 +237,37 @@ object GameRuntime {
             ?: DEFAULT_AUDIO_SAMPLE_FRAMES
     }
 
-    private fun configureGcAndJit(preferences: JSONObject, debugEnv: Map<String, String>) {
+    private fun computeDefaultGcHeapHardLimitHex(context: Context): String? {
+        val activityManager = context.getSystemService(ActivityManager::class.java) ?: return null
+        val memInfo = ActivityManager.MemoryInfo()
+        activityManager.getMemoryInfo(memInfo)
+        val totalMem = memInfo.totalMem
+        if (totalMem <= 0L) return null
+        val mib = 1024L * 1024L
+        val gib = 1024L * mib
+        val limitBytes = if (totalMem >= 4L * gib) {
+            minOf(totalMem * 55L / 100L, totalMem - 2L * gib, 6L * gib).coerceAtLeast(1536L * mib)
+        } else {
+            (totalMem * 50L / 100L).coerceAtLeast(512L * mib)
+        }
+        return limitBytes.toString(16)
+    }
+
+    private fun computeDefaultGcGen0SizeHex(context: Context): String? {
+        val activityManager = context.getSystemService(ActivityManager::class.java) ?: return null
+        val memInfo = ActivityManager.MemoryInfo()
+        activityManager.getMemoryInfo(memInfo)
+        val totalMem = memInfo.totalMem
+        if (totalMem <= 0L) return null
+        val gib = 1024L * 1024L * 1024L
+        return when {
+            totalMem >= 6L * gib -> "800000" // 8 MiB Gen0 floor (matches Snapdragon L3, prevents 465 KB micro-GC churn)
+            totalMem >= 4L * gib -> "400000" // 4 MiB Gen0 floor
+            else -> null
+        }
+    }
+
+    private fun configureGcAndJit(context: Context, preferences: JSONObject, debugEnv: Map<String, String>) {
         val applied = linkedMapOf<String, String>()
 
         fun applySetting(envName: String, value: String) {
@@ -275,6 +306,30 @@ object GameRuntime {
             "dotnetGcConcurrent",
             if (gcTuningEnabled) "1" else null,
         )?.let { applySetting("DOTNET_gcConcurrent", it) }
+
+        // Android's Linux page-cache/zram accounting makes CoreCLR read ~95% system memory pressure
+        // even with gigabytes available, shrinking Gen0 to ~558 KB and forcing panic Gen2 GCs.
+        val heapHardLimitHex =
+            debugEnv["DOTNET_GCHeapHardLimit"]?.takeIf { HEX_VALUE_REGEX.matches(it) }
+                ?: Os.getenv("DOTNET_GCHeapHardLimit")?.trim()?.takeIf { HEX_VALUE_REGEX.matches(it) }
+                ?: if (gcTuningEnabled) computeDefaultGcHeapHardLimitHex(context) else null
+        if (heapHardLimitHex != null) {
+            applySetting("DOTNET_GCHeapHardLimit", heapHardLimitHex)
+        }
+        val highMemPercentHex =
+            debugEnv["DOTNET_GCHighMemPercent"]?.takeIf { HEX_VALUE_REGEX.matches(it) }
+                ?: Os.getenv("DOTNET_GCHighMemPercent")?.trim()?.takeIf { HEX_VALUE_REGEX.matches(it) }
+                ?: if (gcTuningEnabled) "62" else null // 0x62 = 98%
+        if (highMemPercentHex != null) {
+            applySetting("DOTNET_GCHighMemPercent", highMemPercentHex)
+        }
+        val gen0SizeHex =
+            debugEnv["DOTNET_GCgen0size"]?.takeIf { HEX_VALUE_REGEX.matches(it) }
+                ?: Os.getenv("DOTNET_GCgen0size")?.trim()?.takeIf { HEX_VALUE_REGEX.matches(it) }
+                ?: if (gcTuningEnabled) computeDefaultGcGen0SizeHex(context) else null
+        if (gen0SizeHex != null) {
+            applySetting("DOTNET_GCgen0size", gen0SizeHex)
+        }
 
         val jitTieredPgoEnabled = preferences.optBoolean("jitTieredPgo", true)
         resolveBinaryFlag(
@@ -331,6 +386,9 @@ object GameRuntime {
             "CoreCLR GC/JIT config: datas=${applied["DOTNET_GCDynamicAdaptationMode"] ?: "default"}, " +
                 "server=${applied["DOTNET_gcServer"] ?: "default"}, " +
                 "concurrent=${applied["DOTNET_gcConcurrent"] ?: "default"}, " +
+                "heapHardLimit=${applied["DOTNET_GCHeapHardLimit"]?.let { "0x$it" } ?: "default"}, " +
+                "highMemPct=${applied["DOTNET_GCHighMemPercent"]?.let { "0x$it" } ?: "default"}, " +
+                "gen0Size=${applied["DOTNET_GCgen0size"]?.let { "0x$it" } ?: "default"}, " +
                 "tiered=${applied["DOTNET_TieredCompilation"] ?: "default"}, " +
                 "pgo=${applied["DOTNET_TieredPGO"] ?: "default"}, " +
                 "quickJitLoops=${applied["DOTNET_TC_QuickJitForLoops"] ?: "default"}, " +
