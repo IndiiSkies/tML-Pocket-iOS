@@ -52,7 +52,7 @@ FetchContent_Declare(
     sdl2_compat
     URL https://codeload.github.com/libsdl-org/sdl2-compat/zip/9831c2e1fcf0a115a351339dfa29d7f32e202f36
     URL_HASH SHA256=7400ef9e08cc705891f7966b68b5759c4b74860e6a1a3dc389ac30579bd07a54
-    PATCH_COMMAND python3 -c "p='src/sdl2_protos.h'; s=open(p).read(); s=s.replace('SDL2_PROTO(int,iPhoneSetAnimationCallback,(SDL_Window *a, int b, void (SDLCALL *c)(void *))\n', 'SDL2_PROTO(int,iPhoneSetAnimationCallback,(SDL_Window *a, int b, void (SDLCALL *c)(void *), void *d))\n'); open(p,'w').write(s)"
+    PATCH_COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/PatchSdl2CompatIos.cmake"
 )
 FetchContent_MakeAvailable(sdl2_compat)
 

@@ -42,7 +42,7 @@ done
 
 if [[ -f "${REPO_ROOT}/build/game-references/tModLoader.dll" ]]; then
     echo "Found compile-only game references; building MobileLauncher.Patches & MobileLauncher.Controls..."
-    if dotnet build external/tML-Pocket-Patches/MobileLauncher.Patches.csproj -c Release -p:TargetFramework=net10.0 -o "${MANAGED_STAGE}/patches-pub"; then
+    if dotnet build external/tML-Pocket-Patches/MobileLauncher.Patches.csproj -c Release -p:DirectoryBuildPropsPath="${REPO_ROOT}/managed/Directory.Build.props" -o "${MANAGED_STAGE}/patches-pub"; then
         cp -f "${MANAGED_STAGE}/patches-pub/MobileLauncher.Patches.dll" "${MANAGED_STAGE}/launcher/"
     else
         echo "WARNING: MobileLauncher.Patches build failed; continuing without optional patches."

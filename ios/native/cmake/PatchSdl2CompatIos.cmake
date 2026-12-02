@@ -1,0 +1,18 @@
+# Fix upstream sdl2-compat iOS header typo: missing ", void *d))" on iPhoneSetAnimationCallback.
+set(PROTO_FILE "${CMAKE_CURRENT_LIST_DIR}/src/sdl2_protos.h")
+if(NOT EXISTS "${PROTO_FILE}")
+    set(PROTO_FILE "src/sdl2_protos.h")
+endif()
+if(NOT EXISTS "${PROTO_FILE}")
+    message(FATAL_ERROR "PatchSdl2CompatIos: src/sdl2_protos.h not found in ${CMAKE_CURRENT_BINARY_DIR}")
+endif()
+
+file(READ "${PROTO_FILE}" CONTENT)
+set(BROKEN "SDL2_PROTO(int,iPhoneSetAnimationCallback,(SDL_Window *a, int b, void (SDLCALL *c)(void *))")
+set(FIXED "SDL2_PROTO(int,iPhoneSetAnimationCallback,(SDL_Window *a, int b, void (SDLCALL *c)(void *), void *d))")
+string(FIND "${CONTENT}" "${FIXED}" ALREADY_FIXED)
+if(ALREADY_FIXED EQUAL -1)
+    string(REPLACE "${BROKEN}" "${FIXED}" CONTENT "${CONTENT}")
+    file(WRITE "${PROTO_FILE}" "${CONTENT}")
+    message(STATUS "Patched sdl2_protos.h iPhoneSetAnimationCallback signature for iOS")
+endif()
