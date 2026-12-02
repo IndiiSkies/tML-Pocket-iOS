@@ -56,3 +56,18 @@ typedef double GLclampd;
     file(WRITE "${COMPAT_FILE}" "${COMPAT_CONTENT}")
     message(STATUS "Patched sdl2_compat.c with iOS base GL typedefs")
 endif()
+
+set(SYMS_FILE "src/sdl3_syms.h")
+if(NOT EXISTS "${SYMS_FILE}")
+    message(FATAL_ERROR "PatchSdl2CompatIos: src/sdl3_syms.h not found")
+endif()
+
+file(READ "${SYMS_FILE}" SYMS_CONTENT)
+set(BROKEN_SYM "SDL3_SYM(void,iPhoneSetEventPump,SetiOSEventPump,(bool a),(a),)")
+set(FIXED_SYM "SDL3_SYM(void,SetiOSEventPump,(bool a),(a),)")
+string(FIND "${SYMS_CONTENT}" "${BROKEN_SYM}" HAS_BROKEN_SYM)
+if(NOT HAS_BROKEN_SYM EQUAL -1)
+    string(REPLACE "${BROKEN_SYM}" "${FIXED_SYM}" SYMS_CONTENT "${SYMS_CONTENT}")
+    file(WRITE "${SYMS_FILE}" "${SYMS_CONTENT}")
+    message(STATUS "Patched sdl3_syms.h SetiOSEventPump macro for iOS")
+endif()
