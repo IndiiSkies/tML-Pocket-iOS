@@ -14,19 +14,25 @@
 
 namespace {
 
-// Compare a single hardware metric across all cores the calling thread may use.
+// Compare a single hardware metric across online readable cores the calling thread may use.
 bool read_core_scores(const cpu_set_t& allowed, const char* attribute, std::array<int, CPU_SETSIZE>& scores) {
+    scores.fill(0);
+    int valid_count = 0;
     for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
         if (!CPU_ISSET(cpu, &allowed)) continue;
         char path[128];
         std::snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/%s", cpu, attribute);
         FILE* file = std::fopen(path, "r");
-        if (!file) return false;
-        const bool valid = std::fscanf(file, "%d", &scores[cpu]) == 1 && scores[cpu] > 0;
+        if (!file) continue;
+        int value = 0;
+        const bool valid = std::fscanf(file, "%d", &value) == 1 && value > 0;
         std::fclose(file);
-        if (!valid) return false;
+        if (valid) {
+            scores[cpu] = value;
+            ++valid_count;
+        }
     }
-    return true;
+    return valid_count >= 2;
 }
 
 }
@@ -50,7 +56,7 @@ void mobile_launcher::configure_game_thread_scheduling() {
     }
     int lowest = INT_MAX;
     for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
-        if (CPU_ISSET(cpu, &allowed) && scores[cpu] < lowest) lowest = scores[cpu];
+        if (CPU_ISSET(cpu, &allowed) && scores[cpu] > 0 && scores[cpu] < lowest) lowest = scores[cpu];
     }
     // Include both big and prime cores on three-cluster devices.
     cpu_set_t performance;

@@ -159,15 +159,12 @@
  static void SDLGPU_SwapBuffers(
  	FNA3D_Renderer *driverData,
  	FNA3D_Rect *sourceRectangle,
-@@ -1138,26 +1175,32 @@
+@@ -1272,23 +1309,31 @@
  	SDL_GPUBlitInfo blitInfo;
  	uint32_t width, height;
  	uint32_t i;
--
--	SDL_LockMutex(renderer->copyPassMutex);
--	SDLGPU_INTERNAL_EndCopyPass(renderer);
 +	Uint64 start;
-+
+ 
 +	SDL_LockMutex(renderer->presentMutex);
  	SDLGPU_INTERNAL_EndRenderPass(renderer);
  
@@ -175,7 +172,6 @@
  		renderer,
  		(SDL_Window*) overrideWindowHandle
  	)) {
--		SDL_UnlockMutex(renderer->copyPassMutex);
 +		SDL_UnlockMutex(renderer->presentMutex);
  		return;
  	}
@@ -193,24 +189,37 @@
 +	if (renderer->diagnostics)
 +		renderer->acquireWaitNs += SDL_GetTicksNS() - start;
 +
-+	SDL_LockMutex(renderer->copyPassMutex);
 +	if (acquired && swapchainTexture != NULL) {
  		blitInfo.source.texture = renderer->fauxBackbufferColorTexture->texture;
  		blitInfo.source.mip_level = 0;
  		blitInfo.source.layer_or_depth_plane = 0;
-@@ -1211,6 +1254,8 @@
+@@ -1340,7 +1385,20 @@
  		);
  	}
  
+-	SDLGPU_INTERNAL_FlushCommands(renderer);
 +	if (renderer->diagnostics)
++	{
++		SDL_LockMutex(renderer->copyPassMutex);
 +		SDLGPU_INTERNAL_RecordFrame(renderer);
- 	SDLGPU_INTERNAL_FlushCommands(renderer);
++		SDLGPU_INTERNAL_FlushUploadCommands(renderer);
++		SDL_UnlockMutex(renderer->copyPassMutex);
++		SDLGPU_INTERNAL_EndRenderPass(renderer);
++		SDL_SubmitGPUCommandBuffer(renderer->renderCommandBuffer);
++		SDLGPU_INTERNAL_ResetRenderCommandBufferState(renderer);
++	}
++	else
++	{
++		SDLGPU_INTERNAL_FlushCommands(renderer);
++	}
  
  	/* Reset bound RT state */
-@@ -1228,6 +1273,7 @@
+ 	for (i = 0; i < renderer->boundRenderTargetCount; i += 1)
+@@ -1356,6 +1414,8 @@
+ 		}
+ 	}
  	renderer->boundRenderTargetCount = 0;
- 
- 	SDL_UnlockMutex(renderer->copyPassMutex);
++
 +	SDL_UnlockMutex(renderer->presentMutex);
  }
  

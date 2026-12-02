@@ -54,8 +54,10 @@ object GameRuntime {
         setEnvironment("TMPDIR", context.cacheDir.absolutePath)
         // Android game launches do not require the debugger/profiler IPC endpoint.
         setEnvironment("DOTNET_EnableDiagnostics", "0")
-        setEnvironment("DOTNET_HOST_TRACE", "1")
-        setEnvironment("COREHOST_TRACE", "1")
+        if (BuildConfig.DEBUG) {
+            setEnvironment("DOTNET_HOST_TRACE", "1")
+            setEnvironment("COREHOST_TRACE", "1")
+        }
         setEnvironment("TML_ANDROID", "1")
         val patchRepository = PatchRepository(File(context.filesDir, "patches"))
         setEnvironment("TML_MOBILE_PATCHES", patchRepository.enabledBuiltinIds().joinToString(","))
@@ -304,6 +306,13 @@ object GameRuntime {
         if (callThresholdHex != null) {
             applySetting("DOTNET_TC_CallCountThreshold", callThresholdHex)
         }
+        val callCountingDelayMs =
+            debugEnv["DOTNET_TC_CallCountingDelayMs"]?.takeIf { HEX_VALUE_REGEX.matches(it) }
+                ?: Os.getenv("DOTNET_TC_CallCountingDelayMs")?.trim()?.takeIf { HEX_VALUE_REGEX.matches(it) }
+                ?: if (jitTieredPgoEnabled) "0" else null
+        if (callCountingDelayMs != null) {
+            applySetting("DOTNET_TC_CallCountingDelayMs", callCountingDelayMs)
+        }
 
         val gcLowLatency =
             resolveBinaryFlag("TML_PERF_GC_TUNING", "gcSustainedLowLatency", "0") ?: "0"
@@ -326,6 +335,7 @@ object GameRuntime {
                 "pgo=${applied["DOTNET_TieredPGO"] ?: "default"}, " +
                 "quickJitLoops=${applied["DOTNET_TC_QuickJitForLoops"] ?: "default"}, " +
                 "callThreshold=${applied["DOTNET_TC_CallCountThreshold"]?.let { "0x$it" } ?: "default"}, " +
+                "callDelay=${applied["DOTNET_TC_CallCountingDelayMs"] ?: "default"}, " +
                 "gcLowLatencyPatch=$gcLowLatency",
         )
     }
