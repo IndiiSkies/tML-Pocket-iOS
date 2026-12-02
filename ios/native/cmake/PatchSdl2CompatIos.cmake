@@ -1,18 +1,58 @@
-# Fix upstream sdl2-compat iOS header typo: missing ", void *d))" on iPhoneSetAnimationCallback.
-set(PROTO_FILE "${CMAKE_CURRENT_LIST_DIR}/src/sdl2_protos.h")
+# Patch upstream sdl2-compat for iOS:
+# 1. Fix missing ", void *d))" on iPhoneSetAnimationCallback in src/sdl2_protos.h.
+# 2. Provide base GL typedefs before SDL_opengl_glext.h on iOS (which has no desktop OpenGL/gl.h).
+
+set(PROTO_FILE "src/sdl2_protos.h")
 if(NOT EXISTS "${PROTO_FILE}")
-    set(PROTO_FILE "src/sdl2_protos.h")
-endif()
-if(NOT EXISTS "${PROTO_FILE}")
-    message(FATAL_ERROR "PatchSdl2CompatIos: src/sdl2_protos.h not found in ${CMAKE_CURRENT_BINARY_DIR}")
+    message(FATAL_ERROR "PatchSdl2CompatIos: src/sdl2_protos.h not found")
 endif()
 
-file(READ "${PROTO_FILE}" CONTENT)
+file(READ "${PROTO_FILE}" PROTO_CONTENT)
 set(BROKEN "SDL2_PROTO(int,iPhoneSetAnimationCallback,(SDL_Window *a, int b, void (SDLCALL *c)(void *))")
 set(FIXED "SDL2_PROTO(int,iPhoneSetAnimationCallback,(SDL_Window *a, int b, void (SDLCALL *c)(void *), void *d))")
-string(FIND "${CONTENT}" "${FIXED}" ALREADY_FIXED)
+string(FIND "${PROTO_CONTENT}" "${FIXED}" ALREADY_FIXED)
 if(ALREADY_FIXED EQUAL -1)
-    string(REPLACE "${BROKEN}" "${FIXED}" CONTENT "${CONTENT}")
-    file(WRITE "${PROTO_FILE}" "${CONTENT}")
+    string(REPLACE "${BROKEN}" "${FIXED}" PROTO_CONTENT "${PROTO_CONTENT}")
+    file(WRITE "${PROTO_FILE}" "${PROTO_CONTENT}")
     message(STATUS "Patched sdl2_protos.h iPhoneSetAnimationCallback signature for iOS")
+endif()
+
+set(COMPAT_FILE "src/sdl2_compat.c")
+if(NOT EXISTS "${COMPAT_FILE}")
+    message(FATAL_ERROR "PatchSdl2CompatIos: src/sdl2_compat.c not found")
+endif()
+
+file(READ "${COMPAT_FILE}" COMPAT_CONTENT)
+string(FIND "${COMPAT_CONTENT}" "TML_IOS_GL_TYPEDEFS" GL_PATCHED)
+if(GL_PATCHED EQUAL -1)
+    set(GL_SHIM "/* TML_IOS_GL_TYPEDEFS */
+#ifdef SDL_PLATFORM_IOS
+typedef unsigned int GLenum;
+typedef unsigned char GLboolean;
+typedef unsigned int GLbitfield;
+typedef void GLvoid;
+typedef signed char GLbyte;
+typedef short GLshort;
+typedef int GLint;
+typedef int GLsizei;
+typedef unsigned char GLubyte;
+typedef unsigned short GLushort;
+typedef unsigned int GLuint;
+typedef float GLfloat;
+typedef float GLclampf;
+typedef double GLdouble;
+typedef double GLclampd;
+#ifndef GLAPIENTRY
+#define GLAPIENTRY
+#endif
+#ifndef GL_TEXTURE0
+#define GL_TEXTURE0 0x84C0
+#define GL_TEXTURE1 0x84C1
+#define GL_TEXTURE2 0x84C2
+#endif
+#endif
+#include <SDL3/SDL_opengl.h>")
+    string(REPLACE "#include <SDL3/SDL_opengl.h>" "${GL_SHIM}" COMPAT_CONTENT "${COMPAT_CONTENT}")
+    file(WRITE "${COMPAT_FILE}" "${COMPAT_CONTENT}")
+    message(STATUS "Patched sdl2_compat.c with iOS base GL typedefs")
 endif()
