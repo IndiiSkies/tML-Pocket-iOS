@@ -71,3 +71,38 @@ if(NOT HAS_BROKEN_SYM EQUAL -1)
     file(WRITE "${SYMS_FILE}" "${SYMS_CONTENT}")
     message(STATUS "Patched sdl3_syms.h SetiOSEventPump macro for iOS")
 endif()
+
+set(OBJC_FILE "src/sdl2_compat_objc.m")
+if(EXISTS "${OBJC_FILE}")
+    file(WRITE "${OBJC_FILE}" "/* iOS-compatible replacement for macOS Cocoa support in sdl2-compat */
+#import <Foundation/Foundation.h>
+
+__attribute__((visibility(\"hidden\"))) void SDL2Compat_NSLog(const char *prefix, const char *text)
+{
+    @autoreleasepool {
+        NSString *nsText = text ? [NSString stringWithUTF8String:text] : @\"\";
+        if (prefix && *prefix) {
+            NSString *nsPrefix = [NSString stringWithUTF8String:prefix];
+            NSLog(@\"%@%@\", nsPrefix, nsText);
+        } else {
+            NSLog(@\"%@\", nsText);
+        }
+    }
+}
+
+__attribute__((visibility(\"hidden\"))) void error_dialog(const char *errorMsg)
+{
+    NSLog(@\"[sdl2-compat fatal] %s\", errorMsg ? errorMsg : \"\");
+}
+")
+    message(STATUS "Replaced sdl2_compat_objc.m with UIKit/Foundation iOS implementation")
+endif()
+
+set(CMAKE_FILE "CMakeLists.txt")
+if(EXISTS "${CMAKE_FILE}")
+    file(READ "${CMAKE_FILE}" CMAKE_CONTENT)
+    string(REPLACE "-Wl,-framework,AppKit" "-Wl,-framework,Foundation" CMAKE_CONTENT "${CMAKE_CONTENT}")
+    string(REPLACE "-Wl,-framework,Cocoa" "-Wl,-framework,Foundation" CMAKE_CONTENT "${CMAKE_CONTENT}")
+    file(WRITE "${CMAKE_FILE}" "${CMAKE_CONTENT}")
+    message(STATUS "Replaced macOS AppKit/Cocoa linker flags with Foundation for iOS")
+endif()
