@@ -222,7 +222,7 @@ void configure_common_env(const std::string& docs_dir, const std::string& cache_
     setenv("SDL_AUDIODRIVER", "coreaudio", 1);
 }
 
-int execute_host(const std::string& app_bundle_dir, const std::vector<const char*>& args, int interp_mode) {
+int execute_host(const std::string& app_bundle_dir, std::vector<const char*>& args, int interp_mode) {
     if (!ensure_coreclr_initialized(app_bundle_dir, interp_mode)) {
         return -1;
     }
