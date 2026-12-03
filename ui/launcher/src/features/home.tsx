@@ -38,9 +38,9 @@ export function useWorkspaceActions() {
       drawer: true,
     });
   const openTool = (id: Tool) => {
-    if (id === 'mods' || id === 'patches') navigate(id);
-    else if (id === 'browse' || id === 'packs') {
-      update((current) => ({ ...current, modTab: id }));
+    if (id === 'patches') navigate(id);
+    else if (id === 'mods' || id === 'browse' || id === 'packs') {
+      update((current) => ({ ...current, modTab: id === 'mods' ? 'installed' : id }));
       navigate('mods');
     } else if (id === 'controls' && nativeMode) {
       actions.openWorkspace('control-packs');
@@ -346,7 +346,7 @@ function ActivityPanel() {
         ) : (
           <div className="activity-empty">
             <Icon name="reset" />
-            <strong>{t(filter === '全部' ? '暂无记录' : `暂无${filter}记录`)}</strong>
+            <strong>{t(({ 全部: '暂无记录', 配置: '暂无配置记录', 任务: '暂无任务记录', 提示: '暂无提示记录' } as const)[filter])}</strong>
             <p>{t('操作后会显示在这里，不会在刷新后保留。')}</p>
           </div>
         )}

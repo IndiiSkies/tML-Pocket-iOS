@@ -46,6 +46,10 @@ export function LayoutThumbnail({
         const data = entry.Launcher?.Data;
         if (data?.isVisible === false) return null;
         const { x, y, width, height } = controlBounds(entry, profile, !!customControls, viewport);
+        const previewWidth = Math.min(1, width * 1.25);
+        const previewHeight = Math.min(1, height * 1.25);
+        const center = (position: number, size: number) =>
+          Math.max(size / 2, Math.min(1 - size / 2, position));
         return (
           <span
             key={entry.Id}
@@ -55,10 +59,10 @@ export function LayoutThumbnail({
               !!textures.JoystickPad || !!entry.CustomTexture || data?.type === 'button'
             }
             style={{
-              left: x * 100 + '%',
-              top: y * 100 + '%',
-              width: width * 100 + '%',
-              height: height * 100 + '%',
+              left: center(x, previewWidth) * 100 + '%',
+              top: center(y, previewHeight) * 100 + '%',
+              width: previewWidth * 100 + '%',
+              height: previewHeight * 100 + '%',
               borderRadius:
                 entry.CustomTexture || entry.Appearance ? 0 : !data || data.shape === 'CIRCLE' || data.type !== 'button' ? '50%' : '3px',
               rotate: Number(data?.rotation ?? 0) + 'deg',
@@ -71,8 +75,8 @@ export function LayoutThumbnail({
               builtIn={!customControls}
               mode={builtInMode}
               jumpHint={profile.JoystickUpJumps !== false}
-              width={width * viewport.width}
-              height={height * viewport.height}
+              width={previewWidth * viewport.width}
+              height={previewHeight * viewport.height}
             />
           </span>
         );

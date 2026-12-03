@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -14,21 +13,23 @@ var steam = new SteamSession();
 var gog = new GogSession();
 var gate = new SemaphoreSlim(1);
 CancellationTokenSource? download = null;
-var listener = new TcpListener(IPAddress.Loopback, 0);
-listener.Start(8);
-File.WriteAllText(endpoint, ((IPEndPoint)listener.LocalEndpoint).Port.ToString());
+using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+File.Delete(endpoint); // A stopped Android process can leave its filesystem socket behind.
+listener.Bind(new UnixDomainSocketEndPoint(endpoint));
+listener.Listen(8);
+File.WriteAllText(endpoint + ".ready", "");
 while (true)
 {
-    var socket = await listener.AcceptTcpClientAsync();
+    var socket = await listener.AcceptAsync();
     _ = HandleAsync(socket);
 }
 
-async Task HandleAsync(TcpClient socket)
+async Task HandleAsync(Socket socket)
 {
     using (socket)
     {
         socket.ReceiveTimeout = 30000;
-        using var stream = socket.GetStream();
+        using var stream = new NetworkStream(socket);
         using var reader = new StreamReader(stream, new UTF8Encoding(false), false, 8192, true);
         using var writer = new StreamWriter(stream, new UTF8Encoding(false), 8192, true) { AutoFlush = true };
         var entered = false;
@@ -42,8 +43,8 @@ async Task HandleAsync(TcpClient socket)
             var method = request["method"]!.GetValue<string>();
             var data = request["params"]?.AsObject() ?? [];
             if (method == "cancel") { download?.Cancel(); await ReplyAsync(true); return; }
-            // Ownership checks use a generation-checked Steam session and can run during a transfer.
-            if (method != "steam.verify")
+            // Per-request sockets and Steam job IDs let these read-only calls run during a transfer.
+            if (method is not ("steam.verify" or "workshop.query" or "workshop.details" or "workshop.checkMods" or "gog.installers"))
             {
                 await gate.WaitAsync();
                 entered = true;
@@ -103,7 +104,8 @@ async Task HandleAsync(TcpClient socket)
                         var last = Environment.TickCount64;
                         void Progress(string text, int percent)
                         {
-                            if (Environment.TickCount64 - last < 150 && percent != 100) return;
+                            bool finalWorkshopBytes = method == "workshop.download" && percent == 90;
+                            if (Environment.TickCount64 - last < 150 && percent != 100 && !finalWorkshopBytes) return;
                             last = Environment.TickCount64;
                             writer.WriteLine(new JsonObject { ["event"] = "progress", ["message"] = text, ["progress"] = percent }.ToJsonString());
                         }

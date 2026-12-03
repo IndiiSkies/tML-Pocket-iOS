@@ -1,6 +1,7 @@
+import { LensStage } from './components/lens-stage';
+import { WallpaperVideo } from './components/wallpaper-video';
 import { useTranslation } from './i18n';
 import { useLayoutEffect, useRef } from 'react';
-import { RippleButton, RippleButtonRipples } from '@animate-ui/react/primitives/buttons/ripple';
 import {
   BottomNavigation,
   BottomNavigationHighlight,
@@ -65,8 +66,10 @@ export function App() {
     <>
       <div
         data-view={nativeWorkspace || state.page}
-        className={`app-shell ${nativeWorkspace ? 'has-native-workspace' : ''} ${isResourceWorkspace(nativeWorkspace) ? 'resource-workspace' : ''}`}
+        className={`app-shell ${state.preferences.background === 'video' ? 'has-video-wallpaper' : ''} ${nativeWorkspace ? 'has-native-workspace' : ''} ${isResourceWorkspace(nativeWorkspace) ? 'resource-workspace' : ''}`}
       >
+        {state.preferences.background === 'video' && <WallpaperVideo />}
+        {state.preferences.themeStyle === 'liquid' && state.preferences.background !== 'video' && <LensStage prefs={state.preferences} />}
         <Navigation />
         <main className={`main ${nativeWorkspace ? 'native-workspace' : ''}`}>
           <Header />
@@ -97,6 +100,7 @@ function Navigation() {
   const { state, navigate, tasks, nativeMode, nativeState, nativeWorkspace, openWorkspace } =
     useGameActions();
   const resource = isResourceWorkspace(nativeWorkspace);
+  const { motionEnabled } = useLauncher();
   const activeItem = resource || nativeWorkspace === 'control-packs' ? nativeWorkspace : state.page;
   const items = resource
     ? resourceDestinations.map((item) => ({ ...item, open: () => openWorkspace(item.id) }))
@@ -105,8 +109,43 @@ function Navigation() {
           ? { id: 'control-packs', symbol: 'sliders', label: '控制', open: () => openWorkspace('control-packs') }
           : { ...item, label: pageNames[item.id], open: () => navigate(item.id) },
       );
+  const rail = useRef<HTMLElement>(null);
+  const press = useRef<Animation | null>(null);
+  const releaseLens = () => {
+    const lens = rail.current?.querySelector<HTMLElement>('.nav-lens');
+    if (!lens || !press.current) return;
+    const scale = getComputedStyle(lens).scale;
+    press.current.cancel();
+    press.current = lens.animate([{ scale: scale === 'none' ? '1' : scale }, { scale: '1' }], {
+      duration: 190, easing: 'cubic-bezier(.18,.8,.24,1)',
+    });
+    const current = press.current;
+    current.onfinish = () => { if (press.current === current) press.current = null; };
+  };
+  useLayoutEffect(() => {
+    const cancel = () => { press.current?.cancel(); press.current = null; };
+    window.addEventListener('pointerup', releaseLens);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('blur', cancel);
+    return () => {
+      cancel();
+      window.removeEventListener('pointerup', releaseLens);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('blur', cancel);
+    };
+  }, [motionEnabled, state.preferences.themeStyle]);
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" ref={rail} onPointerDown={(event) => {
+      if (!event.isPrimary || event.button !== 0 || !motionEnabled || state.preferences.themeStyle !== 'liquid'
+          || !(event.target instanceof Element) || !event.target.closest('.nav-item')) return;
+      const lens = rail.current?.querySelector<HTMLElement>('.nav-lens');
+      if (!lens || !lens.animate) return;
+      const from = getComputedStyle(lens).scale;
+      press.current?.cancel();
+      press.current = lens.animate([{ scale: from === 'none' ? '1' : from }, { scale: '.965 1.045' }], {
+        duration: 90, easing: 'ease-out', fill: 'forwards',
+      });
+    }}>
       <a
         className="brand"
         href="#home"
@@ -128,6 +167,9 @@ function Navigation() {
           <BottomNavigationHighlight
             mode="parent"
             hover={false}
+            transition={!motionEnabled ? { duration: 0 } : state.preferences.themeStyle === 'liquid'
+              ? { type: 'spring', stiffness: 510, damping: 41, mass: .85 }
+              : { type: 'tween', duration: .24, ease: [.22, .72, .25, 1] }}
             className="nav-lens animate-nav-lens"
           >
             <ul className="main-nav">
@@ -185,6 +227,8 @@ function Header() {
   const {
     state,
     notice,
+    openDialog,
+    closeDialog,
     tasks,
     importInfo,
     addMods,
@@ -196,7 +240,7 @@ function Header() {
     nativeWorkspace,
     closeWorkspace,
   } = useGameActions();
-  const { activeCount } = useDownloads();
+  const { activeCount, tasks: downloadTasks, clearRecords } = useDownloads();
   const downloadCount = nativeMode ? activeCount : Number(Boolean(state.task));
   const resource = isResourceWorkspace(nativeWorkspace);
   const pageTitle = t(nativeWorkspace ? workspaceNames[nativeWorkspace] : pageNames[state.page]);
@@ -207,9 +251,7 @@ function Header() {
       ? { label: '导入资源', action: 'get-terraria', run: getTerraria }
       : state.page === 'mods'
         ? nativeMode
-          ? state.modTab === 'packs'
-            ? { label: '导入 JSON', action: 'import-pack', run: () => importInfo('pack') }
-            : { label: '添加模组', action: 'add-mod', run: addMods }
+          ? { label: '导入', action: 'import-mod', run: addMods }
           : { label: '导入游戏模组', action: 'import-mod', run: () => importInfo('mod') }
         : state.page === 'patches' || (nativeMode && state.page === 'settings' && state.settingsTab === 'patches')
           ? { label: '导入补丁', action: 'import-patch', run: () => importInfo('patch') }
@@ -247,7 +289,11 @@ function Header() {
               title={t(primary.label)}
               onClick={primary.run}
             >
-              <Icon name="plus" />
+              {nativeMode && state.page === 'mods' ? (
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+                </svg>
+              ) : <Icon name="plus" />}
               <span>{t(primary.label)}</span>
             </Button>
           )}
@@ -297,6 +343,15 @@ function Header() {
           >
             <Icon name={nativeMode && !resource ? 'game' : 'user'} />
           </Button>
+        )}
+        {nativeWorkspace === 'downloads' && (
+          <Button disabled={!downloadTasks.some(task => task.status !== 'queued' && task.status !== 'running')}
+            onClick={() => openDialog({
+              title: t('删除所有记录'),
+              description: t('清除已完成、失败、已取消和已暂停的记录？已安装文件会保留，正在下载和排队的任务会继续。'),
+              actions: <><Button onClick={() => closeDialog()}>{t('取消')}</Button>
+                <Button onClick={() => { clearRecords(); closeDialog(); }}>{t('删除所有记录')}</Button></>,
+            })}>{t('删除所有记录')}</Button>
         )}
         <Button
           className={resource ? 'resource-download-action' : 'icon-button'}
@@ -475,7 +530,7 @@ function LaunchDock() {
           <Icon name="chevron" />
         </Button>
         <div className="launch-group">
-          <RippleButton
+          <button
             type="button"
             className="launch-button"
             disabled={
@@ -486,7 +541,7 @@ function LaunchDock() {
             onClick={(event) => {
               if (nativeMode) {
                 if (ready) launchTransition.start(event.currentTarget);
-                else if (!nativeState?.tml || nativeState.peContentMismatch) openWorkspace('resource-versions');
+                else if (!nativeState?.tml) openWorkspace('resource-versions');
                 else openGameSources();
               } else if (state.demo) {
                 notice(
@@ -503,8 +558,7 @@ function LaunchDock() {
           >
             <Icon name="play" />
             <span>{ready ? t('启动游戏') : t('准备游戏')}</span>
-            <RippleButtonRipples className="launch-ripple" scale={16} aria-hidden="true" />
-          </RippleButton>
+          </button>
         </div>
         <Button className="launch-utility" data-action="logs" onClick={() => showInfo('logs')}>
           <Icon name="file" />

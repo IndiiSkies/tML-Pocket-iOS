@@ -38,6 +38,7 @@ struct BridgeMethods {
     jmethodID report_frame_rate = nullptr;
     jmethodID set_game_state = nullptr;
     jmethodID report_java_hint_work_duration = nullptr;
+    jmethodID recent_process_pss_kib = nullptr;
     jmethodID hide_startup_status = nullptr;
     jmethodID has_permission = nullptr;
     jmethodID request_permission = nullptr;
@@ -88,6 +89,7 @@ void cache_bridge_methods(JNIEnv* env, jclass cls) {
     g_methods.report_frame_rate = resolve_static_method(env, cls, "reportFrameRate", "(I)I");
     g_methods.set_game_state = resolve_static_method(env, cls, "setGameState", "(II)I");
     g_methods.report_java_hint_work_duration = resolve_static_method(env, cls, "reportJavaHintWorkDuration", "(IJJ)I");
+    g_methods.recent_process_pss_kib = resolve_static_method(env, cls, "recentProcessPssKiB", "()I");
     g_methods.hide_startup_status = resolve_static_method(env, cls, "hideStartupStatus", "()I");
     g_methods.has_permission = resolve_static_method(env, cls, "hasPermission", "(Ljava/lang/String;)Z");
     g_methods.request_permission = resolve_static_method(env, cls, "requestPermission", "(Ljava/lang/String;I)I");
@@ -510,6 +512,14 @@ int adpf_java_report_frame_work(
 }
 
 }  // namespace mobile_launcher
+
+extern "C" int tml_pocket_bridge_recent_process_pss_kib() {
+    JNIEnv* env = mobile_launcher_get_env();
+    if (env == nullptr) return -1;
+    const int result = call_int(env, &BridgeMethods::recent_process_pss_kib, nullptr);
+    mobile_launcher_detach_current_thread();
+    return result;
+}
 
 extern "C" int tml_pocket_bridge_hide_startup_status() {
     // Called synchronously by the game loop after its first presented frame.

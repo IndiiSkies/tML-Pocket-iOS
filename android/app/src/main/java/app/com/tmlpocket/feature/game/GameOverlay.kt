@@ -4,7 +4,6 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.res.Configuration
 import android.graphics.Color
-import android.os.Looper
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -83,8 +82,7 @@ class GameOverlay(
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 if (disposed) return true
-                release()
-                activity.overlayUnavailable("The game overlay WebView renderer stopped.")
+                activity.overlayUnavailable(this@GameOverlay, detail.didCrash())
                 return true
             }
         }

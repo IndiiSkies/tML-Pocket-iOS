@@ -17,6 +17,8 @@ internal static class MobileWorldInteraction
 	private static bool tilePending, syntheticWasDown, rightDown, rightPressed;
 	private static bool directToolPress, directToolStarted, rightOnlyContact, worldAltUse, suppressTouchMouseTail;
 	private static bool stickRightWasDown, suppressStickLeft;
+	private static int aimOnlyFinger = NoContact;
+	private static bool aimOnlyTouchHeld;
 	private static bool DirectRight => rightOnlyContact && OwnsWorldPress || MobileInventorySystem.WorldRightUseHeld;
 	private static bool GuardLeft => DirectRight || suppressTouchMouseTail || suppressStickLeft || machinePressHandled;
 
@@ -115,7 +117,8 @@ internal static class MobileWorldInteraction
 	{
 		MobileInteractionTarget.Reset();
 		contactId = NoContact;
-		machineFinger = NoContact;
+		machineFinger = aimOnlyFinger = NoContact;
+		aimOnlyTouchHeld = false;
 		machinePressHandled = trackpadDown = false;
 		rightOnlyContact = worldAltUse = directToolPress = directToolStarted = suppressTouchMouseTail = false;
 		stickRightWasDown = suppressStickLeft = false;
@@ -144,7 +147,31 @@ internal static class MobileWorldInteraction
 			return;
 		}
 
-		machinePressHandled = UpdateBatteryMachinePress();
+		bool aimOnly = MobileJoystickInput.AimOnlyWorld;
+		machinePressHandled = !aimOnly && UpdateBatteryMachinePress();
+		if (aimOnly) {
+			machineFinger = contactId = NoContact;
+			tilePending = directToolPress = rightOnlyContact = worldAltUse = false;
+			bool heldAimFinger = false;
+			foreach (var touch in MobileJoystickInput.ActiveContacts) {
+				if (touch.Id == aimOnlyFinger) heldAimFinger |= !touch.IsReleased;
+				if (touch.State != TouchLocationState.Pressed || MobileJoystickInput.ContactBelongsToControl(touch)
+					|| MobileInventorySystem.OwnsContact(touch.Id) || MobileInventorySystem.BlocksControl(touch.Position)
+					|| MobileChatSystem.BlocksControl(touch.Position) || OverUi(touch.Position)) continue;
+				MobileJoystickInput.ParkAimOnlyCursor(touch.Position);
+				aimOnlyFinger = touch.Id;
+				heldAimFinger = true;
+				break;
+			}
+			if (!heldAimFinger) aimOnlyFinger = NoContact;
+			aimOnlyTouchHeld = heldAimFinger || MobileJoystickInput.AimOnlyStickHeld;
+			if (!MobileJoystickInput.HasExternalUiTouch) {
+				Vector2 cursor = MobileJoystickInput.AimOnlyCursor;
+				MobileJoystickInput.ParkAimOnlyCursor(cursor);
+				SetPointer(cursor);
+			}
+		}
+		else { aimOnlyFinger = NoContact; aimOnlyTouchHeld = false; }
 		if (machinePressHandled) {
 			contactId = NoContact;
 			tilePending = directToolPress = rightDown = syntheticWasDown = false;
@@ -168,7 +195,7 @@ internal static class MobileWorldInteraction
 		if (!found) { contactId = NoContact; tilePending = rightOnlyContact = worldAltUse = directToolPress = false; }
 
 		bool startedContact = false;
-		if (!mobileBag && !MobileTrackpad.Enabled && contactId == NoContact) foreach (MobileTouchContact contact in MobileJoystickInput.ActiveContacts) {
+		if (!aimOnly && !mobileBag && !MobileTrackpad.Enabled && contactId == NoContact) foreach (MobileTouchContact contact in MobileJoystickInput.ActiveContacts) {
 			if (contact.State != TouchLocationState.Pressed || MobileJoystickInput.ContactBelongsToControl(contact)
 				|| contact.Position.X < 0 || contact.Position.Y < 0 || contact.Position.X >= PlayerInput.RealScreenWidth || contact.Position.Y >= PlayerInput.RealScreenHeight
 				|| MobileInventorySystem.OwnsContact(contact.Id) || MobileInventorySystem.BlocksControl(contact.Position) || OverUi(contact.Position)) continue;
@@ -199,11 +226,11 @@ internal static class MobileWorldInteraction
 		bool sdlLeft = PlayerInput.MouseInfo.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed;
 		bool otherLeft = DirectUseHeld || MobileInventorySystem.WorldLeftUseHeld || MobileJoystickInput.AimAndUseMode
 			|| MobileJoystickInput.IsActionDown(MobileControlAction.UseItem);
-		suppressStickLeft = !otherLeft && (aimRight || stickRightWasDown || suppressStickLeft && sdlLeft);
+		suppressStickLeft = !otherLeft && (aimRight || aimOnlyTouchHeld || stickRightWasDown || suppressStickLeft && sdlLeft);
 		stickRightWasDown = aimRight;
 		bool buttonRight = MobileJoystickInput.IsActionDown(MobileControlAction.Interact);
 		if (MobileCalamityMechInput.HasActiveMech) {
-			aimRight &= MobileJoystickInput.AttackJustPressed || MobileJoystickInput.WasActionPressed(MobileControlAction.AimModeToggle);
+			// Dedicated mech interactions use a press edge; the aim wheel remains a held right button.
 			buttonRight &= MobileJoystickInput.WasActionPressed(MobileControlAction.Interact);
 		}
 		bool explicitRight = aimRight || buttonRight
@@ -256,9 +283,11 @@ internal static class MobileWorldInteraction
 			SetPointer(target);
 			Main.SmartCursorWanted_Mouse = player.controlSmart = false;
 			player.controlUseTile = false;
-			player.delayUseItem = false;
 			player.controlUseItem = true;
-			if (directToolStarted) player.releaseUseItem = true;
+			if (directToolStarted) {
+				player.delayUseItem = false;
+				player.releaseUseItem = true;
+			}
 			player.mouseInterface = false;
 			Main.blockMouse = false;
 			return;

@@ -2,12 +2,11 @@ import type { LanguagePreference } from '../i18n';
 
 export type Page = 'home' | 'games' | 'mods' | 'patches' | 'settings';
 export type Profile = 'stable' | 'preview';
-export type ModTab = 'installed' | 'browse' | 'packs';
+export type ModTab = 'installed' | 'browse' | 'assets' | 'versions' | 'packs';
 export type GameTab = 'installed' | 'sources' | 'accounts';
 export type SettingsTab =
   | 'appearance'
   | 'runtime'
-  | 'rendering'
   | 'controls'
   | 'patches'
   | 'storage'
@@ -27,10 +26,16 @@ export type Tool =
 export interface Preferences {
   language: LanguagePreference;
   theme: 'dark' | 'light' | 'system' | 'tml';
-  themeStyle: 'default' | 'tml';
+  themeStyle: 'default' | 'tml' | 'liquid';
+  liquidBlur: number;
+  liquidHighlight: number;
+  liquidTint: string;
+  liquidTransparency: number;
+  liquidRefraction: number;
+  liquidDispersion: number;
   orientation: 'landscape' | 'portrait';
   motion: boolean;
-  background: 'none' | 'diy' | 'custom';
+  background: 'none' | 'diy' | 'custom' | 'video';
   backgroundTint: string;
   customImage?: string;
   quickTools: Tool[];

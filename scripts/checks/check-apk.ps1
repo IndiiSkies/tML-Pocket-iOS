@@ -42,7 +42,7 @@ foreach ($required in @(
     'assets/launcher/MobileLauncher.Bootstrap.dll',
     'assets/launcher/MobileLauncher.Patches.dll',
     'assets/launcher/RotatingartLauncher-LICENSE.txt',
-    'assets/launcher/MobileLauncher.Controls.dll',
+    'assets/launcher/MobileLauncher.Gameplay.dll',
     'assets/launcher/Stores/MobileLauncher.Stores.dll',
     'assets/launcher/Stores/MobileLauncher.Stores.runtimeconfig.json',
     'assets/launcher/Stores/SteamKit2.dll',
@@ -78,6 +78,9 @@ Write-Output 'Verified APK excludes the tModLoader release ZIP and game resource
 if ($entries -contains 'assets/ui/preview.html' -or @($entries | Where-Object { $_ -like 'assets/ui/*.map' -or $_ -like 'assets/ui/assets/*.map' }).Count -gt 0) {
     throw 'Production UI must not contain development previews or source maps'
 }
+
+& python (Join-Path $PSScriptRoot 'check-runtime-assets.py') $ApkPath
+if ($LASTEXITCODE -ne 0) { throw 'Packaged runtime and control artwork checks failed' }
 
 # The stores host loads libmain directly, without the game's SDL preloads.
 # Validate its transitive DT_NEEDED entries against actual APK filenames.
