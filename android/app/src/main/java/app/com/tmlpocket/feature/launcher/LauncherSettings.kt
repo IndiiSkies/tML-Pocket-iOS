@@ -46,9 +46,11 @@ class LauncherSettings(private val context: Context) {
             "zh-CN" -> Locale.SIMPLIFIED_CHINESE
             "en" -> Locale.ENGLISH
             "ru" -> Locale.forLanguageTag("ru")
+            "tr" -> Locale.forLanguageTag("tr")
             else -> when (context.resources.configuration.locales[0].language) {
                 "zh" -> Locale.SIMPLIFIED_CHINESE
                 "ru" -> Locale.forLanguageTag("ru")
+                "tr" -> Locale.forLanguageTag("tr")
                 else -> Locale.ENGLISH
             }
         }
@@ -63,7 +65,7 @@ class LauncherSettings(private val context: Context) {
             when (key) {
                 "controlTextureSource" -> require(value in listOf("drawn", "pe"))
                 "cpuScheduling" -> require(value in listOf("system", "performance"))
-                "language" -> require(value in listOf("system", "zh-CN", "en", "ru"))
+                "language" -> require(value in listOf("system", "zh-CN", "en", "ru", "tr"))
                 "theme" -> require(value in listOf("dark", "light", "system", "tml"))
                 "themeStyle" -> require(value in listOf("default", "tml", "liquid"))
                 "liquidTint" -> require(value is String && (value.isEmpty() || Regex("^#[0-9a-fA-F]{6}$").matches(value)))

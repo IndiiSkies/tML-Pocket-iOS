@@ -205,6 +205,7 @@ function Appearance() {
                 ['zh-CN', '简体中文'],
                 ['en', 'English'],
                 ['ru', 'Русский'],
+                ['tr', 'Türkçe'],
               ]}
               value={prefs.language}
               onChange={(language) => {

@@ -229,7 +229,7 @@ public partial class MobileMenuSystem : MobileSystem
 
 	private void Open(On_IngameOptions.orig_Open orig)
 	{
-		if (!UiTextureAssets.Available || MobileJoystickConfig.Instance?.EnableMobileControls != true) { orig(); return; }
+		if (!UiTextureAssets.Available || MobileJoystickConfig.Instance?.EnableMobileControls != true || PlayerInput.UsingGamepad) { orig(); return; }
 		inventoryBeforePause = Main.playerInventory;
 		string npcText = Main.npcChatText;
 		bool editingChest = Main.editChest;
@@ -464,6 +464,7 @@ public partial class MobileMenuSystem : MobileSystem
 
 	private void Draw(On_IngameOptions.orig_Draw orig, Main main, SpriteBatch sb)
 	{
+		if (session && !DrawingEditorScene && PlayerInput.UsingGamepad) { session = false; ResetInput(); }
 		if (!session) { orig(main, sb); return; }
 		DrawMenu(sb);
 	}

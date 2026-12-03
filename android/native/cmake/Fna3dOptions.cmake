@@ -13,9 +13,10 @@ set(fna_overlay "${CMAKE_CURRENT_BINARY_DIR}/fna3d-android")
 set(fna_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-vulkan.patch")
 set(fna_texture_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-vulkan-texture-lifetime.patch")
 set(fna_vulkan_astc_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-vulkan-astc.patch")
+set(fna_vulkan_loadop_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-vulkan-loadop-fix.patch")
 set(gles_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-gles.patch")
 set(astc_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-astc.patch")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fna_patch}" "${fna_texture_patch}" "${fna_vulkan_astc_patch}" "${gles_patch}" "${astc_patch}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fna_patch}" "${fna_texture_patch}" "${fna_vulkan_astc_patch}" "${fna_vulkan_loadop_patch}" "${gles_patch}" "${astc_patch}")
 get_target_property(fna_sources FNA3D SOURCES)
 foreach(source src/FNA3D.c src/FNA3D_Driver_SDL.c src/FNA3D_Driver_OpenGL.c)
     configure_file("${LIBS_DIR}/FNA3D/${source}" "${fna_overlay}/${source}" COPYONLY)
@@ -36,7 +37,7 @@ execute_process(
 # fna3d-android-vulkan-perf.patch is already baked into external/FNA3D (opt/perf) along with V7-W1 fast paths.
 set_property(TARGET FNA3D PROPERTY SOURCES "${fna_sources}")
 execute_process(
-    COMMAND "${GIT_EXECUTABLE}" --git-dir=.unused-git-dir apply --ignore-space-change "${fna_texture_patch}" "${fna_vulkan_astc_patch}"
+    COMMAND "${GIT_EXECUTABLE}" --git-dir=.unused-git-dir apply --ignore-space-change "${fna_texture_patch}" "${fna_vulkan_astc_patch}" "${fna_vulkan_loadop_patch}"
     WORKING_DIRECTORY "${fna_overlay}"
     COMMAND_ERROR_IS_FATAL ANY
 )
