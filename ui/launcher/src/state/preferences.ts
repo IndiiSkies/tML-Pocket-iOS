@@ -20,6 +20,12 @@ export const defaultPreferences: Preferences = {
   language: 'system',
   theme: 'system',
   themeStyle: 'tml',
+  liquidBlur: 18,
+  liquidHighlight: 65,
+  liquidTint: '',
+  liquidTransparency: 20,
+  liquidRefraction: 90,
+  liquidDispersion: 65,
   orientation: 'landscape',
   motion: true,
   background: 'none',
@@ -41,13 +47,19 @@ export function readPreferences(): Preferences {
       result.theme = 'dark';
       result.themeStyle = 'tml';
     }
-    if (saved.themeStyle === 'default' || saved.themeStyle === 'tml')
+    if (saved.themeStyle === 'default' || saved.themeStyle === 'tml' || saved.themeStyle === 'liquid')
       result.themeStyle = saved.themeStyle;
+    for (const [key, max] of [['liquidBlur', 32], ['liquidHighlight', 100], ['liquidTransparency', 100], ['liquidRefraction', 100], ['liquidDispersion', 100]] as const) {
+      const value = saved[key];
+      if (typeof value === 'number' && Number.isFinite(value))
+        result[key] = Math.max(0, Math.min(max, Math.round(value)));
+    }
+    if (typeof saved.liquidTint === 'string' && /^#[0-9a-f]{6}$/i.test(saved.liquidTint)) result.liquidTint = saved.liquidTint;
     if (saved.orientation === 'landscape' || saved.orientation === 'portrait')
       result.orientation = saved.orientation;
     if (typeof saved.motion === 'boolean') result.motion = saved.motion;
     if (saved.background === 'soft') result.background = 'diy';
-    if (saved.background === 'none' || saved.background === 'diy')
+    if (saved.background === 'none' || saved.background === 'diy' || (nativeMode && saved.background === 'video'))
       result.background = saved.background;
     if (typeof saved.backgroundTint === 'string' && /^#[0-9a-f]{6}$/i.test(saved.backgroundTint))
       result.backgroundTint = saved.backgroundTint;

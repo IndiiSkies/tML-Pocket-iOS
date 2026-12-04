@@ -355,19 +355,20 @@ function Library() {
           </div>
         ) : (
           <div className="pack-summary">
+            <div className="pack-detail-controls">
             <div className="pack-line">
               <h2 title={displayName(selected)}>{displayName(selected)}</h2>
               {activeId === selected.id && <small className="pack-applied">{t('已应用')}</small>}
             </div>
-            <div className="pack-preview-settings">
-              <div className="pack-meta">
+            <div className="pack-meta">
                 <span>
                   {t('作者')} · {author}
                 </span>
                 <span>
                   {t('版本')} · {version}
                 </span>
-              </div>
+            </div>
+            <div className="pack-preview-settings">
               <label className="preview-background-toggle">
                 {t('控件纹理')}
                 <select aria-label={t('控件纹理')} value={textureSource} disabled={busy}
@@ -384,14 +385,6 @@ function Library() {
                   label={t('显示游戏背景')}
                 />
               </label>
-            </div>
-            <div className="pack-art">
-              <LayoutThumbnail
-                showGameBackground={showGameBackground}
-                key={selected.id}
-                id={selected.id}
-                revision={generation}
-              />
             </div>
             <button
               className="pack-blurb"
@@ -431,6 +424,20 @@ function Library() {
                 >
                   {t('应用')}
                 </Button>
+
+              </div>
+            )}
+            </div>
+            <div className="pack-detail-preview">
+            <div className="pack-art">
+              <LayoutThumbnail
+                showGameBackground={showGameBackground}
+                key={selected.id}
+                id={selected.id}
+                revision={generation}
+              />
+            </div>
+              {!confirm && (
                 <div className="pack-file-actions" role="group" aria-label={t('控制布局包')}>
                   <IconButton
                     symbol="export"
@@ -451,8 +458,8 @@ function Library() {
                     onClick={() => setConfirm({ action: 'delete', id: selected.id })}
                   />
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
       </article>

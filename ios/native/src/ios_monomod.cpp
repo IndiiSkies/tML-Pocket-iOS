@@ -2,6 +2,7 @@
 
 #include <cerrno>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
 #include <libkern/OSCacheControl.h>
@@ -96,11 +97,49 @@ void monomod_allocate(void* info, AllocMemArgs* args) {
     }
 }
 
+bool prefer_wx_jit() {
+    const char* env = std::getenv("DOTNET_EnableWriteXorExecute");
+    return env != nullptr && env[0] == '1';
+}
+
+bool query_page_protection(vm_address_t addr, vm_prot_t* out_prot) {
+    vm_address_t region_addr = addr;
+    vm_size_t region_size = 0;
+    vm_region_basic_info_data_64_t info{};
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t object_name = MACH_PORT_NULL;
+
+    kern_return_t kr = vm_region_64(
+        mach_task_self(),
+        &region_addr,
+        &region_size,
+        VM_REGION_BASIC_INFO_64,
+        reinterpret_cast<vm_region_info_t>(&info),
+        &count,
+        &object_name);
+    if (kr != KERN_SUCCESS || region_addr > addr) {
+        return false;
+    }
+    if (out_prot) {
+        *out_prot = info.protection;
+    }
+    return true;
+}
+
 void* map_memory(void* hint, size_t size, int executable) {
     size_t aligned = align_up(size > 0 ? size : 1, page_size());
     if (!executable) {
         void* p = mmap(hint, aligned, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
         return (p == MAP_FAILED) ? nullptr : p;
+    }
+
+    // In RWX mode (DOTNET_EnableWriteXorExecute=0), prefer plain RWX without MAP_JIT so
+    // Apple Silicon APRR doesn't fault direct writes into MonoMod trampoline slabs.
+    if (!prefer_wx_jit()) {
+        void* rwx_mem = mmap(hint, aligned, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANON, -1, 0);
+        if (rwx_mem != MAP_FAILED) {
+            return rwx_mem;
+        }
     }
 
 #ifdef MAP_JIT
@@ -110,9 +149,9 @@ void* map_memory(void* hint, size_t size, int executable) {
     }
 #endif
 
-    void* rwx_mem = mmap(hint, aligned, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANON, -1, 0);
-    if (rwx_mem != MAP_FAILED) {
-        return rwx_mem;
+    void* rwx_fallback = mmap(hint, aligned, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (rwx_fallback != MAP_FAILED) {
+        return rwx_fallback;
     }
 
     void* rx_mem = mmap(hint, aligned, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -209,6 +248,12 @@ __attribute__((visibility("default"))) int tml_ios_patch_data(
     vm_address_t page_end = align_up(reinterpret_cast<vm_address_t>(dst) + length, pg);
     vm_size_t page_len = page_end - page_start;
 
+    vm_prot_t orig_prot = (target_kind == 0)
+        ? (VM_PROT_READ | VM_PROT_EXECUTE)
+        : VM_PROT_READ;
+    bool has_orig_prot = query_page_protection(page_start, &orig_prot);
+    bool already_writable = has_orig_prot && ((orig_prot & VM_PROT_WRITE) != 0);
+
     bool changed_prot = false;
     bool toggled_wx = false;
 
@@ -217,34 +262,34 @@ __attribute__((visibility("default"))) int tml_ios_patch_data(
         toggled_wx = true;
     }
 
-    kern_return_t kr = vm_protect(
-        mach_task_self(),
-        page_start,
-        page_len,
-        FALSE,
-        VM_PROT_READ | VM_PROT_WRITE);
-    if (kr != KERN_SUCCESS) {
-        kr = vm_protect(
+    if (!already_writable) {
+        kern_return_t kr = vm_protect(
             mach_task_self(),
             page_start,
             page_len,
             FALSE,
-            VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
-    }
-    if (kr == KERN_SUCCESS) {
-        changed_prot = true;
-    } else if (!toggled_wx) {
-        // Neither vm_protect nor pthread_jit_write_protect_np succeeded.
-        return static_cast<int>(kr);
+            VM_PROT_READ | VM_PROT_WRITE);
+        if (kr != KERN_SUCCESS) {
+            kr = vm_protect(
+                mach_task_self(),
+                page_start,
+                page_len,
+                FALSE,
+                VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
+        }
+        if (kr == KERN_SUCCESS) {
+            changed_prot = true;
+        } else if (!toggled_wx) {
+            // Neither vm_protect nor pthread_jit_write_protect_np succeeded.
+            return static_cast<int>(kr);
+        }
     }
 
     std::memcpy(dst, src, length);
 
     if (changed_prot) {
-        vm_prot_t restore = (target_kind == 0)
-            ? (VM_PROT_READ | VM_PROT_EXECUTE)
-            : VM_PROT_READ;
-        vm_protect(mach_task_self(), page_start, page_len, FALSE, restore);
+        // Restore the page's exact prior protection so CoreCLR RWX slabs stay writable.
+        vm_protect(mach_task_self(), page_start, page_len, FALSE, orig_prot);
     }
 
     if (toggled_wx) {

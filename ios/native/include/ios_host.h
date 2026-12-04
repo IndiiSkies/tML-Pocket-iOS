@@ -11,6 +11,7 @@ typedef void (*TmlIosLogCallback)(int priority, const char* message);
 typedef void (*TmlIosStatusCallback)(const char* title, const char* detail, int progress_percent);
 typedef void (*TmlIosHideStatusCallback)(void);
 typedef void (*TmlIosToastCallback)(const char* message, int long_duration);
+typedef void (*TmlIosOrientationCallback)(int landscape);
 
 // Register UI callbacks from Swift/Obj-C++ launcher shell.
 void tml_ios_set_callbacks(
@@ -19,10 +20,14 @@ void tml_ios_set_callbacks(
     TmlIosHideStatusCallback hide_status_cb,
     TmlIosToastCallback toast_cb);
 
-// JIT & memory diagnostics.
+void tml_ios_set_orientation_callback(TmlIosOrientationCallback orientation_cb);
+
+// JIT, runtime & memory diagnostics.
 int tml_ios_is_jit_enabled(void);
+int tml_ios_is_coreclr_initialized(void);
 uint64_t tml_ios_available_memory_bytes(void);
 uint64_t tml_ios_physical_memory_bytes(void);
+int tml_pocket_bridge_recent_process_pss_kib(void);
 
 // CoreCLR launch entry points.
 // interp_mode: 0 = full RyuJIT (requires JIT), 3 = pure CoreCLR interpreter fallback.

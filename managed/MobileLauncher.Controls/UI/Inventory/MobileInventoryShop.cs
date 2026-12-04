@@ -15,7 +15,7 @@ public partial class MobileInventorySystem
 	private int selectedShopSlot = -1, selectedShopNpc = -1;
 	private Item[] selectedShopStock;
 	private Item heldShopItem;
-	private ulong nextBuyTick;
+	private bool ownsShopRepeat;
 
 	private void SelectShopItem(Item[] stock, int index, Rectangle bounds)
 	{
@@ -54,10 +54,21 @@ public partial class MobileInventorySystem
 		Text(T("Buy"), new Rectangle(buy.X, buy.Bottom - (int)(buy.Width * (22f / 62)), buy.Width, (int)(buy.Width * (22f / 62))), .8f);
 		Item offer = available ? shop.item[selectedShopSlot] : null;
 		bool clicked = available && Click(buy);
-		if (ShouldBuy(offer, clicked, pointerDown && !pointerReleased && Hover(buy), !used, InventoryUiTick)) {
+		bool held = available && pointerDown && !pointerReleased && Hover(buy);
+		if (clicked) {
+			heldShopItem = held ? offer : null;
+		}
+		if (!held || !ReferenceEquals(offer, heldShopItem)) heldShopItem = null;
+		if (heldShopItem == null && ownsShopRepeat) {
+			Main.preventStackSplitReset = false;
+			ownsShopRepeat = false;
+		}
+		if (clicked || heldShopItem != null && !used) {
 			used = true;
+			// Main.Draw owns the stack cooldown and acceleration even when gameplay is paused.
+			// Keep it running while this touch owns the buy button (SDL may clear the mouse triggers).
+			if (heldShopItem != null) Main.preventStackSplitReset = ownsShopRepeat = true;
 			BuyShopItem(selectedShopSlot);
-			Recipe.FindRecipes();
 		}
 		double price = Main.LocalPlayer.currentShoppingSettings.PriceAdjustment;
 		Text(T("Price") + $" {price:P0}", layout.WithinRight(MobileInterfaceRegion.Shop, 300, 260, 150, 32), .75f);
@@ -70,19 +81,6 @@ public partial class MobileInventorySystem
 		for (int i = 0; stock != null && i < Math.Min(40, stock.Length); i++)
 			if (layout.ShopSlot(i).Contains(point)) return true;
 		return false;
-	}
-
-	private bool ShouldBuy(Item offer, bool clicked, bool held, bool fresh, ulong tick)
-	{
-		if (clicked) {
-			heldShopItem = held ? offer : null;
-			nextBuyTick = tick + 24;
-			return offer != null;
-		}
-		if (!held || !ReferenceEquals(offer, heldShopItem)) heldShopItem = null;
-		if (!fresh || heldShopItem == null || tick < nextBuyTick) return false;
-		nextBuyTick = tick + 6;
-		return true;
 	}
 
 	private void DrawShopSellAction()
@@ -104,16 +102,17 @@ public partial class MobileInventorySystem
 	private void BuyShopItem(int index)
 	{
 		if (!MobileShop || Main.npcShop >= Main.instance.shop.Length) return;
-		int cooldown = Main.stackSplit, acceleration = Main.superFastStack;
 		bool intoInventory = Main.mouseItem.IsAir;
+		bool oldRight = Main.mouseRight;
 		try {
-			// Confirmation is one purchase, even if autopause froze native repeat state.
-			Main.stackSplit = Main.superFastStack = 0;
-			NativeTouchClick(() => ItemSlot.Handle(Main.instance.shop[Main.npcShop].item, ItemSlot.Context.ShopItem, index));
-			if (intoInventory && !Main.mouseItem.IsAir)
-				Main.mouseItem = Main.LocalPlayer.GetItem(Main.myPlayer, Main.mouseItem, GetItemSettings.InventoryUIToInventorySettingsShowAsNew);
+			Main.mouseRight = true;
+			ItemSlot.RightClick(Main.instance.shop[Main.npcShop].item, ItemSlot.Context.ShopItem, index);
 		}
-		finally { Main.stackSplit = cooldown; Main.superFastStack = acceleration; }
+		finally { Main.mouseRight = oldRight; }
+		if (intoInventory && !Main.mouseItem.IsAir) {
+			Main.mouseItem = Main.LocalPlayer.GetItem(Main.myPlayer, Main.mouseItem, GetItemSettings.InventoryUIToInventorySettingsShowAsNew);
+			Recipe.FindRecipes();
+		}
 	}
 
 	private void SellInventoryItem(InventoryGestureSlot source, int amount = 0)

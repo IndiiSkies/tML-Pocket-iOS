@@ -26,7 +26,7 @@ export function useNativeActions(launcher: LauncherContextValue) {
   const tasks = () => openWorkspace('downloads');
   const versions = () => openWorkspace('resource-versions');
   const importFile = (
-    kind: 'terraria-steam' | 'terraria-gog' | 'tml' | 'mod' | 'patch' | 'pack',
+    kind: 'terraria-steam' | 'terraria-gog' | 'tml' | 'mod' | 'texture' | 'patch' | 'pack',
   ) => {
     browse({
       kind,
@@ -68,13 +68,15 @@ export function useNativeActions(launcher: LauncherContextValue) {
               </Button>
             ),
           });
-        } else
+        } else {
+          if (kind === 'texture') window.dispatchEvent(new Event('launcher-textures-imported'));
           notify(
             kind === 'terraria-gog'
               ? t('GOG 资源已导入并校验，无需登录即可启动。')
               : t('文件已导入并校验。'),
             '配置',
           );
+        }
       },
     });
   };
@@ -115,29 +117,22 @@ export function useNativeActions(launcher: LauncherContextValue) {
             '登录拥有 Terraria 的账户，下载并校验游戏资源。安装时保留现有模组与存档。',
           ),
           body: <NativeGogPanel />,
-          drawer: true,
+          surface: 'gog',
         });
-  const addMods = () =>
-    openDialog({
-      title: t('添加模组'),
-      description: t('选择获取方式。安装后可在「已安装」中管理启用状态。'),
-      body: (
-        <div className="native-acquire-options">
-          <NativeAcquireAction
-            title={t('下载模组')}
-            description={t('进入 Steam 创意工坊下载中心')}
-            symbol="download"
-            onClick={() => openWorkspace('resource-mods')}
-          />
-          <NativeAcquireAction
-            title={t('导入游戏模组')}
-            description={t('选择本地模组文件，支持多选')}
-            symbol="folder"
-            onClick={() => importInfo('mod')}
-          />
-        </div>
-      ),
-    });
+  const addMods = () => openDialog({
+    title: t('导入'),
+    description: t('选择要导入的文件类型。'),
+    body: <div className="native-acquire-options">
+      {([
+        ['mod', '导入模组', '本地 .tmod 文件，可多选'],
+        ['texture', '导入材质', 'Terraria 材质包 ZIP'],
+        ['pack', '导入整合包', '启动器模组包清单 JSON'],
+      ] as const).map(([kind, title, description]) => (
+        <NativeAcquireAction key={kind} title={t(title)} description={t(description)}
+          symbol="folder" onClick={() => importFile(kind)} />
+      ))}
+    </div>,
+  });
   const installedVersions = () =>
     openDialog({
       title: t('已安装版本'),
@@ -217,7 +212,7 @@ export function useNativeActions(launcher: LauncherContextValue) {
             <p>{t('SteamKit2: LGPL-2.1-only。未修改的独立程序集，源码来自 SteamRE/SteamKit。')}</p>
             <p>
               {t(
-                'RotatingartLauncher 触摸、显示、帧率、控制台与联机适配：GPL-3.0，源码位于 external/tML-Pocket-Patches。MobileJoystick 作者为 yu，游戏补丁源码和素材来源见 managed/MobileLauncher.Controls。',
+                'RotatingartLauncher 触摸、显示、帧率、控制台与联机适配：GPL-3.0，源码位于 external/tML-Pocket-Patches。MobileJoystick 作者为 yu，游戏补丁源码和素材来源见 managed/MobileLauncher.Gameplay。',
               )}
             </p>
             <p>{t('完整许可文件随 APK 提供。')}</p>
@@ -366,11 +361,11 @@ function NativeStorage({ clear }: { clear: boolean }) {
               >
                 {t('授予文件访问权限')}
               </Button>
-            ) : data.shared ? (
+            ) : data.shared && data.sharedExists ? (
               <p role="status">{t('已使用共享游戏目录')}</p>
             ) : (
               <Button disabled={nativeState?.busy} onClick={() => read('storage.enable')}>
-                {t(data.sharedExists ? '接回已有共享游戏目录' : '使用共享游戏目录')}
+                {t(data.sharedExists ? '接回已有共享游戏目录' : data.shared ? '恢复共享游戏目录' : '使用共享游戏目录')}
               </Button>
             )}
           </>

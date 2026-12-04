@@ -1,5 +1,8 @@
 #include "ios_host.h"
 
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL_main.h>
+
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
@@ -122,6 +125,16 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     }
     setenv("DOTNET_Thread_DefaultStackSize", "800000", 1); // 8 MiB for WorldGen / modded stacks
 
+    // Apply Jetsam-aware GC memory conservation before CoreCLR boots if not overridden.
+    if (getenv("DOTNET_GCConserveMemory") == nullptr) {
+        uint64_t avail_bytes = tml_ios_available_memory_bytes();
+        const char* conserve = (avail_bytes > 0 && avail_bytes < 2500ULL * 1024ULL * 1024ULL) ? "7" : "5";
+        setenv("DOTNET_GCConserveMemory", conserve, 1);
+    }
+
+    // Inform SDL3 that our UIKit AppDelegate owns main() before FNA initializes SDL.
+    SDL_SetMainReady();
+
     preload_framework_dylibs(frameworks_dir);
 
     std::string coreclr_path = frameworks_dir + "/libcoreclr.dylib";
@@ -220,6 +233,9 @@ void configure_common_env(const std::string& docs_dir, const std::string& cache_
     setenv("SDL_TOUCH_MOUSE_EVENTS", "0", 1);
     setenv("SDL_MOUSE_TOUCH_EVENTS", "0", 1);
     setenv("SDL_AUDIODRIVER", "coreaudio", 1);
+    if (getenv("SDL_AUDIO_DEVICE_SAMPLE_FRAMES") == nullptr) {
+        setenv("SDL_AUDIO_DEVICE_SAMPLE_FRAMES", "1024", 1);
+    }
 }
 
 int execute_host(const std::string& app_bundle_dir, std::vector<const char*>& args, int interp_mode) {
@@ -286,7 +302,13 @@ __attribute__((visibility("default"))) int tml_ios_launch_game(
     setenv("TML_ANDROID_CONTENT", terraria_content_dir, 1);
     std::string terraria_root = fs::path(terraria_content_dir).parent_path().string();
     setenv("TML_ANDROID_TERRARIA_ROOT", terraria_root.c_str(), 1);
-    setenv("TML_MOBILE_PATCHES", "", 1);
+    // Preserve launcher-selected mobile patches (e.g. "mobile-perf"); default to mobile-perf.
+    if (getenv("TML_MOBILE_PATCHES") == nullptr) {
+        setenv("TML_MOBILE_PATCHES", "mobile-perf", 1);
+    }
+
+    // Ensure SDL3 main-ready flag is set even if CoreCLR was already initialized earlier.
+    SDL_SetMainReady();
 
     std::string work_dir = fs::path(tml_assembly_path).parent_path().string();
     chdir(work_dir.c_str());
@@ -298,6 +320,10 @@ __attribute__((visibility("default"))) int tml_ios_launch_game(
     };
 
     return execute_host(app_bundle_dir, args, interp_mode);
+}
+
+__attribute__((visibility("default"))) int tml_ios_is_coreclr_initialized(void) {
+    return (g_host_handle != nullptr && g_execute_assembly != nullptr) ? 1 : 0;
 }
 
 __attribute__((visibility("default"))) const char* tml_ios_last_error(void) {

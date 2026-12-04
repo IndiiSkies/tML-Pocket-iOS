@@ -7,8 +7,9 @@ private let cLogCallback: TmlIosLogCallback = { priority, msgPtr in
     guard let msgPtr = msgPtr else { return }
     let text = String(cString: msgPtr)
     let prefix = priority >= 6 ? "[ERR] " : ""
+    IosLauncherState.shared.appendLog(prefix + text)
     DispatchQueue.main.async {
-        gActiveLauncher?.appendLog(prefix + text)
+        gActiveLauncher?.refreshLogView()
     }
 }
 
@@ -39,15 +40,19 @@ private let cHideStatusCallback: TmlIosHideStatusCallback = {
 private let cToastCallback: TmlIosToastCallback = { msgPtr, _ in
     guard let msgPtr = msgPtr else { return }
     let text = String(cString: msgPtr)
+    IosLauncherState.shared.appendLog("[Toast] " + text)
     DispatchQueue.main.async {
-        gActiveLauncher?.appendLog("[Toast] " + text)
+        gActiveLauncher?.refreshLogView()
     }
 }
 
 final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
+    var onDismiss: (() -> Void)?
+
     private enum ImportKind {
         case tmodloader
         case terrariaContent
+        case mods
     }
 
     private let scrollView = UIScrollView()
@@ -57,11 +62,15 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
     private let infoLabel = UILabel()
     private let modeControl = UISegmentedControl(items: ["RyuJIT (Fast)", "Interpreter (No JIT)"])
     private let wxControl = UISegmentedControl(items: ["W^X: RWX (0)", "W^X: Dual-Map (1)"])
+    private let runtimeLockHint = UILabel()
+    private let perfControl = UISegmentedControl(items: ["Perf: Auto", "Perf: Low-RAM", "Perf: Off"])
+    private let scaleControl = UISegmentedControl(items: ["Scale: 100%", "Scale: 80%", "Scale: 65%"])
     private let filesStatusLabel = UILabel()
 
     private let selfTestButton = UIButton(type: .system)
     private let importTmlButton = UIButton(type: .system)
     private let importContentButton = UIButton(type: .system)
+    private let importModsButton = UIButton(type: .system)
     private let launchButton = UIButton(type: .system)
     private let logTextView = UITextView()
 
@@ -70,24 +79,27 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
     private var startupDetailLabel: UILabel?
 
     private var activeImport: ImportKind?
-    private var logLines: [String] = []
     private var busy = false
+    private let sharedState = IosLauncherState.shared
 
-    private var docsDir: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    }
-
-    private var cacheDir: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-    }
-
-    private var tmlDir: URL { docsDir.appendingPathComponent("games/tmodloader", isDirectory: true) }
-    private var terrariaDir: URL { docsDir.appendingPathComponent("games/terraria", isDirectory: true) }
+    private var docsDir: URL { sharedState.docsDir }
+    private var cacheDir: URL { sharedState.cacheDir }
+    private var tmlDir: URL { sharedState.tmlDir }
+    private var terrariaDir: URL { sharedState.terrariaDir }
+    private var modsDir: URL { sharedState.modsDir }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "tML Pocket iOS (PoC)"
+        title = "iOS JIT & Diagnostics"
         view.backgroundColor = .systemGroupedBackground
+
+        if presentingViewController != nil {
+            navigationItem.leftBarButtonItem = UIBarButtonItem(
+                barButtonSystemItem: .done,
+                target: self,
+                action: #selector(dismissSheet)
+            )
+        }
 
         navigationItem.rightBarButtonItems = [
             UIBarButtonItem(barButtonSystemItem: .action, target: self, action: #selector(shareLogs)),
@@ -97,13 +109,9 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         gActiveLauncher = self
         tml_ios_set_callbacks(cLogCallback, cStatusCallback, cHideStatusCallback, cToastCallback)
 
-        // Ensure Documents/games directories exist so they appear in the Apple Files app immediately.
-        let fm = FileManager.default
-        try? fm.createDirectory(at: tmlDir, withIntermediateDirectories: true)
-        try? fm.createDirectory(at: terrariaDir.appendingPathComponent("Content", isDirectory: true), withIntermediateDirectories: true)
-        try? fm.createDirectory(at: docsDir.appendingPathComponent("userdata", isDirectory: true), withIntermediateDirectories: true)
-
         buildUI()
+        syncControlsFromState()
+        refreshLogView()
         refreshDiagnostics()
 
         NotificationCenter.default.addObserver(
@@ -150,11 +158,24 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         modeControl.selectedSegmentIndex = 0
         wxControl.selectedSegmentIndex = 0
 
+        let availBytes = tml_ios_available_memory_bytes()
+        let constrainedRam = availBytes > 0 && availBytes < UInt64(2500) * 1024 * 1024
+        perfControl.selectedSegmentIndex = constrainedRam ? 1 : 0
+        scaleControl.selectedSegmentIndex = constrainedRam ? 1 : 0
+
+        runtimeLockHint.font = .systemFont(ofSize: 11)
+        runtimeLockHint.textColor = .secondaryLabel
+        runtimeLockHint.numberOfLines = 0
+        runtimeLockHint.isHidden = true
+
         stackView.addArrangedSubview(makeCard(title: "1. Device & Runtime Diagnostics", views: [
             jitBadge,
             infoLabel,
             modeControl,
-            wxControl
+            wxControl,
+            runtimeLockHint,
+            perfControl,
+            scaleControl
         ]))
 
         // 2. Self-Test Card
@@ -188,6 +209,9 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         configureButton(importContentButton, title: "Import Terraria Content .zip", color: .secondarySystemFill, titleColor: .label)
         importContentButton.addTarget(self, action: #selector(importContentTapped), for: .touchUpInside)
 
+        configureButton(importModsButton, title: "Import Mods (.tmod)", color: .secondarySystemFill, titleColor: .label)
+        importModsButton.addTarget(self, action: #selector(importModsTapped), for: .touchUpInside)
+
         configureButton(launchButton, title: "Launch tModLoader", color: .systemGreen)
         launchButton.addTarget(self, action: #selector(launchGameTapped), for: .touchUpInside)
 
@@ -200,6 +224,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
             filesStatusLabel,
             filesHint,
             importRow,
+            importModsButton,
             launchButton
         ]))
 
@@ -258,39 +283,51 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
 
     @objc private func refreshDiagnostics() {
         let jit = tml_ios_is_jit_enabled() != 0
+        let coreClrReady = tml_ios_is_coreclr_initialized() != 0
         if jit {
             jitBadge.text = "JIT: ACTIVE (CS_DEBUGGED)"
             jitBadge.backgroundColor = UIColor.systemGreen.withAlphaComponent(0.2)
             jitBadge.textColor = .systemGreen
-            modeControl.selectedSegmentIndex = 0
+            if !coreClrReady {
+                modeControl.selectedSegmentIndex = 0
+            }
         } else {
             jitBadge.text = "JIT: INACTIVE — attach StikDebug / StikJIT"
             jitBadge.backgroundColor = UIColor.systemOrange.withAlphaComponent(0.2)
             jitBadge.textColor = .systemOrange
         }
 
+        modeControl.isEnabled = !coreClrReady && !busy
+        wxControl.isEnabled = !coreClrReady && !busy
+        runtimeLockHint.isHidden = !coreClrReady
+        runtimeLockHint.text = "CoreCLR is already initialized for this session; restart app to change JIT/W^X mode."
+
         let availBytes = tml_ios_available_memory_bytes()
         let physBytes = tml_ios_physical_memory_bytes()
+        let pssKiB = tml_pocket_bridge_recent_process_pss_kib()
         let availGB = Double(availBytes) / (1024.0 * 1024.0 * 1024.0)
         let physGB = Double(physBytes) / (1024.0 * 1024.0 * 1024.0)
+        let usedMB = Double(pssKiB) / 1024.0
         let screen = UIScreen.main.nativeBounds.size
 
         infoLabel.text = String(
-            format: "Device: %@ (iOS %@)\nDisplay: %.0fx%.0f px\nRAM Budget: %.2f GB available / %.2f GB physical\nBundle: %@",
+            format: "Device: %@ (iOS %@)\nDisplay: %.0fx%.0f px\nRAM Budget: %.2f GB avail / %.2f GB phys (App: %.0f MB)\nBundle: %@",
             UIDevice.current.model,
             UIDevice.current.systemVersion,
             max(screen.width, screen.height),
             min(screen.width, screen.height),
             availGB,
             physGB,
+            usedMB,
             Bundle.main.bundleURL.lastPathComponent
         )
 
         let tmlDll = findTmlAssembly()
         let contentDir = findTerrariaContent()
+        let modCount = countInstalledMods()
         let tmlState = tmlDll.map { "READY (\($0.lastPathComponent))" } ?? "MISSING (games/tmodloader/tModLoader.dll)"
         let contentState = contentDir != nil ? "READY (Content/Images found)" : "MISSING (games/terraria/Content/Images)"
-        filesStatusLabel.text = "tModLoader: \(tmlState)\nTerraria Content: \(contentState)"
+        filesStatusLabel.text = "tModLoader: \(tmlState)\nTerraria Content: \(contentState)\nMods: \(modCount) .tmod file(s) in userdata/Mods"
 
         launchButton.isEnabled = !busy && tmlDll != nil && contentDir != nil
         launchButton.alpha = launchButton.isEnabled ? 1.0 : 0.45
@@ -336,12 +373,76 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         return nil
     }
 
+    @objc private func dismissSheet() {
+        _ = applyRuntimeToggles()
+        dismiss(animated: true) { [weak self] in
+            self?.onDismiss?()
+        }
+    }
+
+    private func syncControlsFromState() {
+        let prefs = sharedState.readPreferences()
+        let interp = (prefs["iosInterpMode"] as? Int) ?? 0
+        let wx = (prefs["iosWxMode"] as? Int) ?? 0
+        let scale = (prefs["renderResolutionPercent"] as? Int) ?? 100
+        let perfPreset = (prefs["iosPerfPreset"] as? String) ?? "recommended"
+        let patches = sharedState.enabledPatchIds()
+
+        modeControl.selectedSegmentIndex = (interp == 0) ? 0 : 1
+        wxControl.selectedSegmentIndex = (wx == 0) ? 0 : 1
+        if !patches.contains("mobile-perf") {
+            perfControl.selectedSegmentIndex = 2
+        } else if perfPreset == "low-end" {
+            perfControl.selectedSegmentIndex = 1
+        } else {
+            perfControl.selectedSegmentIndex = 0
+        }
+        if scale <= 65 {
+            scaleControl.selectedSegmentIndex = 2
+        } else if scale <= 80 {
+            scaleControl.selectedSegmentIndex = 1
+        } else {
+            scaleControl.selectedSegmentIndex = 0
+        }
+    }
+
+    private func countInstalledMods() -> Int {
+        return sharedState.countInstalledMods()
+    }
+
     private func applyRuntimeToggles() -> Int32 {
         let interpMode: Int32 = modeControl.selectedSegmentIndex == 0 ? 0 : 3
-        let wxValue = wxControl.selectedSegmentIndex == 0 ? "0" : "1"
-        setenv("DOTNET_EnableWriteXorExecute", wxValue, 1)
-        appendLog("[Launcher] Config: interpMode=\(interpMode), DOTNET_EnableWriteXorExecute=\(wxValue), jit=\(tml_ios_is_jit_enabled())")
-        return interpMode
+        let wxMode = wxControl.selectedSegmentIndex == 0 ? 0 : 1
+        let scalePercents = [100, 80, 65]
+        let scalePct = scalePercents[min(max(0, scaleControl.selectedSegmentIndex), scalePercents.count - 1)]
+
+        var patchIds = sharedState.enabledPatchIds()
+        let perfPreset: String
+        let memMode: String
+        switch perfControl.selectedSegmentIndex {
+        case 0:
+            patchIds.insert("mobile-perf")
+            perfPreset = "recommended"
+            memMode = "balanced"
+        case 1:
+            patchIds.insert("mobile-perf")
+            perfPreset = "low-end"
+            memMode = "aggressive"
+        default:
+            patchIds.remove("mobile-perf")
+            perfPreset = "recommended"
+            memMode = "balanced"
+        }
+
+        sharedState.updatePreferences([
+            "iosInterpMode": Int(interpMode),
+            "iosWxMode": wxMode,
+            "renderResolutionPercent": scalePct,
+            "iosPerfPreset": perfPreset,
+            "managedMemoryMode": memMode,
+            "enabledPatches": Array(patchIds).sorted()
+        ])
+        return sharedState.applyRuntimeEnvironment()
     }
 
     @objc private func runSelfTest() {
@@ -404,23 +505,33 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
     }
 
     @objc private func importTmlTapped() {
-        presentZipPicker(for: .tmodloader)
+        presentDocumentPicker(for: .tmodloader, types: [UTType.zip], multiSelect: false)
     }
 
     @objc private func importContentTapped() {
-        presentZipPicker(for: .terrariaContent)
+        presentDocumentPicker(for: .terrariaContent, types: [UTType.zip], multiSelect: false)
     }
 
-    private func presentZipPicker(for kind: ImportKind) {
+    @objc private func importModsTapped() {
+        presentDocumentPicker(for: .mods, types: [UTType.item], multiSelect: true)
+    }
+
+    private func presentDocumentPicker(for kind: ImportKind, types: [UTType], multiSelect: Bool) {
         activeImport = kind
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.zip], asCopy: true)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
         picker.delegate = self
-        picker.allowsMultipleSelection = false
+        picker.allowsMultipleSelection = multiSelect
         present(picker, animated: true)
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first, let kind = activeImport else { return }
+        guard !urls.isEmpty, let kind = activeImport else { return }
+        if kind == .mods {
+            importModFiles(urls)
+            return
+        }
+
+        let url = urls[0]
         let dest = (kind == .tmodloader) ? tmlDir : terrariaDir
         let label = (kind == .tmodloader) ? "tModLoader" : "Terraria Content"
 
@@ -459,12 +570,39 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         }
     }
 
-    func appendLog(_ line: String) {
-        logLines.append(line)
-        if logLines.count > 400 {
-            logLines.removeFirst(logLines.count - 400)
+    private func importModFiles(_ urls: [URL]) {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: modsDir, withIntermediateDirectories: true)
+        var imported = 0
+        var skipped = 0
+        for url in urls {
+            let ext = url.pathExtension.lowercased()
+            if ext != "tmod" && ext != "json" {
+                skipped += 1
+                continue
+            }
+            let dest = modsDir.appendingPathComponent(url.lastPathComponent)
+            do {
+                if fm.fileExists(atPath: dest.path) {
+                    try fm.removeItem(at: dest)
+                }
+                try fm.copyItem(at: url, to: dest)
+                imported += 1
+            } catch {
+                appendLog("[ERR] Failed to import \(url.lastPathComponent): \(error.localizedDescription)")
+            }
         }
-        logTextView.text = logLines.joined(separator: "\n")
+        appendLog("[Import] Imported \(imported) mod file(s) into userdata/Mods (skipped \(skipped)).")
+        refreshDiagnostics()
+    }
+
+    func appendLog(_ line: String) {
+        sharedState.appendLog(line)
+        refreshLogView()
+    }
+
+    func refreshLogView() {
+        logTextView.text = sharedState.currentLogLines().joined(separator: "\n")
         if !logTextView.text.isEmpty {
             let range = NSRange(location: max(0, logTextView.text.count - 1), length: 1)
             logTextView.scrollRangeToVisible(range)
@@ -535,13 +673,6 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
     }
 
     private func fullLogReport() -> String {
-        var out = (infoLabel.text ?? "") + "\n" + (jitBadge.text ?? "") + "\n\n--- LOG ---\n"
-        out += logLines.joined(separator: "\n")
-        let runtimeLog = docsDir.appendingPathComponent("userdata/dotnet-runtime.log")
-        if let fileText = try? String(contentsOf: runtimeLog, encoding: .utf8), !fileText.isEmpty {
-            let tail = fileText.suffix(12000)
-            out += "\n\n--- dotnet-runtime.log (tail) ---\n" + tail
-        }
-        return out
+        return sharedState.fullDiagnosticReport()
     }
 }

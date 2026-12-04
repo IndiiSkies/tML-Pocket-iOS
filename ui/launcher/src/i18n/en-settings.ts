@@ -1,8 +1,4 @@
 const settings: Record<string, string> = {
-  'tML Pocket Launcher 一群': 'tML Pocket Launcher Group 1',
-  腾讯频道: 'QQ Channel',
-  tMLPocketLauncher启动器: 'tML Pocket Launcher',
-  无法识别发布版本号: 'Could not read the release version number.',
   外观: 'Appearance',
   游戏加载动画: 'Game loading animation',
   '默认像素篝火，可选择自己的 GIF 或 WebP 动图。': 'Pixel campfire by default. Choose your own GIF or WebP animation.',
@@ -12,7 +8,6 @@ const settings: Record<string, string> = {
   '请选择 GIF 或 WebP 图片': 'Choose a GIF or WebP image',
   无法读取图片: 'Could not read the image',
   游戏与运行: 'Game & Runtime',
-  游戏渲染: 'Game Rendering',
   解锁高刷新率: 'Unlock high refresh rate',
   '下次启动游戏时请求屏幕支持的最高刷新率。配合 120 FPS 补丁使用，实际帧率取决于系统设置和游戏负载。':
     'Request the highest supported display refresh rate on the next launch. Use with the 120 FPS patch. Actual frame rate depends on system settings and game workload.',
@@ -61,6 +56,15 @@ const settings: Record<string, string> = {
   默认: 'Default',
   泰拉风: 'Terraria Style',
   玻璃风: 'Glass Style',
+  液态玻璃: 'Liquid Glass',
+  调整液态玻璃: 'Adjust Liquid Glass',
+  背景模糊: 'Background blur',
+  高光强度: 'Highlight intensity',
+  玻璃色调: 'Glass tint',
+  '调整红、绿、蓝通道，确认后应用到液态玻璃主题。': 'Adjust the RGB channels and confirm to apply the liquid glass tint.',
+  恢复主题配色: 'Use theme color',
+  折射强度: 'Refraction strength',
+  边缘色散: 'Edge dispersion',
   启动器方向: 'Launcher Orientation',
   '默认横屏，切换后保留当前页面。':
     'Defaults to landscape. Changing the orientation keeps the current page open.',
@@ -92,6 +96,8 @@ const settings: Record<string, string> = {
   '请选择图片文件。': 'Select an image file.',
   '请选择 10 MB 以内的图片。': 'Select an image up to 10 MB.',
   '无法读取图片，请重新选择。': 'Could not read the image. Select another image.',
+  '视频操作失败，请重新选择本地视频。': 'Video operation failed. Please select a local video again.',
+  移除视频: 'Remove Video',
   '背景已用于本次原型预览。': 'Background applied to this prototype preview.',
   '{channel} 通道': '{channel} channel',
   取消: 'Cancel',
@@ -99,7 +105,20 @@ const settings: Record<string, string> = {
   '已更新原型中的设置状态。': 'Prototype setting updated.',
   启动前校验: 'Pre-launch Validation',
   '检查游戏资源、运行时与启动器补丁。': 'Check game assets, the runtime, and launcher patches.',
+  游戏渲染: 'Game Rendering',
   渲染模式: 'Rendering Mode',
+  '节省纹理内存（实验）': 'Save texture memory (Experimental)',
+  '支持 ASTC 的设备可压缩游戏和模组纹理。首次启动可能较慢，贴图细节可能略有变化。重启游戏后生效。':
+    'Compresses game and mod textures on devices that support ASTC. First launch may be slower and some texture detail may change. Applies after restarting the game.',
+  '低配性能设置': 'Performance settings for low-end devices',
+  '.NET 内存回收': '.NET memory reclamation',
+  '提高内存回收频率，减少游戏和模组的内存占用。回收更频繁时可能出现短暂停顿。': 'Reclaims game and mod memory more often. More frequent collections may cause brief pauses.',
+  '均衡': 'Balanced',
+  '更省内存': 'Save more memory',
+  '按实例保存，重启游戏后生效。': 'Saved per instance and applied after restarting the game.',
+  '纹理备份存到磁盘（实验）': 'Store texture backups on disk (Experimental)',
+  '将原版及模组纹理的无损备份写入临时缓存，减少常驻内存。读取原像素时会产生额外磁盘访问。':
+    'Stores lossless game and mod texture backups in a temporary cache to reduce resident memory. Reading the original pixels requires disk access.',
   内部渲染分辨率: 'Internal Rendering Resolution',
   '降低分辨率可减轻绘制负担，画面会变软，视野也可能缩小。下次启动生效。':
     'Lower resolution reduces rendering load, softens the image and may narrow the view. Applies on next launch.',
@@ -236,6 +255,9 @@ const settings: Record<string, string> = {
   '随启动器加载的游戏补丁，提供双摇杆、触屏背包、菜单与地图。':
     'The launcher loads this game patch to provide dual joysticks and touch controls for the inventory, menus, and map.',
   内置触控系统: 'Built-in Touch Controls',
+  单指点按映射为鼠标左键: 'Map single taps to left clicks',
+  '直接触控时，单指轻点会在触点位置单击左键。下次启动游戏时生效。':
+    'In direct touch mode, tap with one finger to left-click at that spot. Applies on next game launch.',
   '游戏内使用 Android 系统键盘。': 'Use the Android system keyboard in-game.',
   游戏布局: 'Game Layout',
   编辑游戏布局: 'Edit Game Layout',

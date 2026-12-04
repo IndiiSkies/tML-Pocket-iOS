@@ -92,14 +92,12 @@ public class MobileJoystickPlayer
 		}
 
 		if (canUseWorldItem && MobileJoystickInput.ItemUseControlHeld) {
-			// A movement touch can leave vanilla's UI delay latched. An explicit
-			// tool-use contact must clear it regardless of which stick was first.
-			player.delayUseItem = false;
-			if (mobileBag && player.ItemTimeIsZero && player.itemAnimation == 0
-				|| MobileJoystickInput.AttackJustPressed || MobileJoystickInput.WasActionPressed(MobileControlAction.UseItem)
-				|| MobileJoystickInput.WasActionPressed(MobileControlAction.SwapUseInteract)
-				|| MobileJoystickInput.WasActionPressed(MobileControlAction.AimModeToggle)
-				|| player.ItemTimeIsZero && player.itemAnimation == 0) player.releaseUseItem = true;
+			// A new touch can clear the previous UI press latch. ItemCheck owns reuse while held.
+			if (MobileJoystickInput.AttackJustPressed || MobileJoystickInput.WasActionPressed(MobileControlAction.UseItem)
+				|| MobileJoystickInput.WasActionPressed(MobileControlAction.SwapUseInteract)) {
+				player.delayUseItem = false;
+				player.releaseUseItem = true;
+			}
 			ApplyTouchAim();
 			player.controlUseItem = true;
 			player.mouseInterface = false;
@@ -158,6 +156,7 @@ public class MobileJoystickPlayer
 
 	internal static Vector2 GetTouchAimPointer()
 	{
+		if (MobileJoystickInput.AimOnlyWorld) return MobileJoystickInput.AimOnlyCursor;
 		Player player = Main.LocalPlayer;
 		MobileJoystickConfig config = MobileJoystickConfig.Instance;
 		float aimDistance = config?.AimDistance ?? 440f;

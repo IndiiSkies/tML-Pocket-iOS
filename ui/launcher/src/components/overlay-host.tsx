@@ -1,13 +1,15 @@
 import { useTranslation } from '../i18n';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
+import { Dialog } from 'radix-ui';
+import '../styles/overlay-motion.css';
 import { IconButton } from './ui';
 import { useLauncher } from '../state/launcher';
 import { NativeDownloadsPage } from '../features/native/steam/downloads';
 
+
 export function OverlayHost() {
   const { t } = useTranslation();
-  const { dialog, closeDialog, returnFocus, motionEnabled, nativeMode } = useLauncher();
+  const { dialog, closeDialog, returnFocus, nativeMode } = useLauncher();
   const [portrait, setPortrait] = useState(() => matchMedia('(max-width:480px)').matches);
   const isOpen = useRef(Boolean(dialog?.open));
   isOpen.current = Boolean(dialog?.open);
@@ -50,25 +52,15 @@ export function OverlayHost() {
         <Dialog.Overlay
           data-slot="dialog-overlay"
           className="animate-overlay"
-          transition={{ duration: motionEnabled ? 0.2 : 0 }}
-          exitTransition={{ duration: motionEnabled ? 0.16 : 0 }}
         />
         <Dialog.Content
-          className={`dialog animate-dialog ${dialog.drawer ? 'drawer animate-sheet' : 'animate-modal'} ${dialog.surface === 'files' ? 'file-dialog' : dialog.surface === 'download' ? 'download-dialog' : ''}`}
+          className={`dialog animate-dialog ${dialog.drawer ? 'drawer animate-sheet' : 'animate-modal'} ${dialog.surface === 'files' ? 'file-dialog' : dialog.surface === 'download' ? 'download-dialog' : dialog.surface === 'gog' ? 'gog-dialog' : ''}`}
           data-slot="dialog-content"
           aria-labelledby="dialog-title"
           data-side={dialog.drawer ? (portrait ? 'bottom' : 'right') : undefined}
           data-closing={open ? undefined : ''}
           aria-hidden={open ? undefined : true}
           inert={!open}
-          transition={{
-            duration: motionEnabled ? (dialog.drawer ? 0.26 : 0.2) : 0,
-            ease: [0.23, 1, 0.32, 1],
-          }}
-          exitTransition={{
-            duration: motionEnabled ? 0.16 : 0,
-            ease: [0.23, 1, 0.32, 1],
-          }}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             document.querySelector<HTMLElement>('.animate-dialog')?.focus({ preventScroll: true });
@@ -78,7 +70,6 @@ export function OverlayHost() {
             if (!isOpen.current && returnFocus.current?.isConnected)
               returnFocus.current.focus({ preventScroll: true });
           }}
-          onEscapeKeyDown={() => closeDialog()}
         >
           <div className="dialog-header">
             <Dialog.Title id="dialog-title">{dialog.title}</Dialog.Title>

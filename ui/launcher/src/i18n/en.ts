@@ -1,4 +1,5 @@
 import shell from './en-shell';
+import updates from './en-updates';
 import controlPacks from './en-control-packs';
 import demo from './en-demo';
 import editors from './en-editors';
@@ -8,6 +9,7 @@ import stores from './en-stores';
 import nativeMessages from './en-native';
 
 const english: Record<string, string> = {
+  ...updates,
   ...nativeMessages,
   ...controlPacks,
   ...demo,
@@ -19,6 +21,11 @@ const english: Record<string, string> = {
   界面语言: 'Language',
   '选择启动器的显示语言。': 'Choose the launcher’s display language.',
   跟随系统: 'Follow system',
+  刷新公告: 'Refresh',
+  '同步失败，正在显示上次保存的公告。': 'Offline · showing saved updates.',
+  '无法获取公告，请检查网络后重试。': 'Could not load updates. Check your connection and retry.',
+  '正在获取公告…': 'Loading updates…',
+  '暂无更新公告。': 'No updates yet.',
   首页: 'Home',
   游戏: 'Games',
   模组: 'Mods',

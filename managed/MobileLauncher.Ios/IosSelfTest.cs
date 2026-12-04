@@ -32,7 +32,8 @@ public static class IosSelfTest
             int w = (int)(packed >> 32);
             int h = (int)(packed & uint.MaxValue);
             int thermal = BridgeGetThermalPressure();
-            Console.WriteLine($"[PASS] Native bridge: display={w}x{h}, thermal={thermal}");
+            int pssKiB = BridgeRecentProcessPssKiB();
+            Console.WriteLine($"[PASS] Native bridge: display={w}x{h}, thermal={thermal}, footprint={pssKiB / 1024} MiB");
         }
         catch (Exception ex)
         {
@@ -77,6 +78,7 @@ public static class IosSelfTest
         }
 
         // 4. SDL3 + SDL2-compat probe
+        bool sdlInitialized = false;
         try
         {
             SdlSetMainReady();
@@ -87,6 +89,7 @@ public static class IosSelfTest
                 throw new InvalidOperationException($"SDL_Init failed ({rc}): {err}");
             }
 
+            sdlInitialized = true;
             string video = Marshal.PtrToStringUTF8(SdlGetCurrentVideoDriver()) ?? "<null>";
             string audio = Marshal.PtrToStringUTF8(SdlGetCurrentAudioDriver()) ?? "<null>";
             Console.WriteLine($"[PASS] SDL2-compat/SDL3 init: video={video}, audio={audio}");
@@ -144,6 +147,14 @@ public static class IosSelfTest
             failures++;
             Console.Error.WriteLine($"[FAIL] FNA3D Metal probe: {ex}");
         }
+        finally
+        {
+            if (sdlInitialized)
+            {
+                // Leave SDL cleanly shut down so a subsequent tModLoader launch initializes fresh.
+                SdlQuit();
+            }
+        }
 
         // 6. FAudio library load probe
         try
@@ -187,11 +198,17 @@ public static class IosSelfTest
     [DllImport("main", EntryPoint = "tml_pocket_bridge_get_thermal_pressure")]
     private static extern int BridgeGetThermalPressure();
 
+    [DllImport("main", EntryPoint = "tml_pocket_bridge_recent_process_pss_kib")]
+    private static extern int BridgeRecentProcessPssKiB();
+
     [DllImport("SDL2", EntryPoint = "SDL_SetMainReady", CallingConvention = CallingConvention.Cdecl)]
     private static extern void SdlSetMainReady();
 
     [DllImport("SDL2", EntryPoint = "SDL_Init", CallingConvention = CallingConvention.Cdecl)]
     private static extern int SdlInit(uint flags);
+
+    [DllImport("SDL2", EntryPoint = "SDL_Quit", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SdlQuit();
 
     [DllImport("SDL2", EntryPoint = "SDL_GetError", CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr SdlGetError();

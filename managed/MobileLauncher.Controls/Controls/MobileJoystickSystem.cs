@@ -14,6 +14,7 @@ namespace MobileJoystick;
 public partial class MobileJoystickSystem : MobileSystem
 {
 	private IDisposable androidBackKeyboardHook;
+	private IDisposable telescopeMovementHook;
 
 	public override void Load()
 	{
@@ -39,6 +40,8 @@ public partial class MobileJoystickSystem : MobileSystem
 		if (!Main.dedServ) {
 			On_Main.DoUpdate_HandleInput -= MobileKeyboardBindings.HandleInput;
 			androidBackKeyboardHook?.Dispose();
+			telescopeMovementHook?.Dispose();
+			telescopeMovementHook = null;
 			On_Main.DrawCursor -= DrawNativeCursor;
 			On_Main.DrawThickCursor -= DrawNativeCursorBorder;
 			On_Main.Draw -= DrawTitleCursor;
@@ -56,7 +59,34 @@ public partial class MobileJoystickSystem : MobileSystem
 
 	public override void PostSetupContent()
 	{
-		if (!Main.dedServ) DefaultControlTextures.Load();
+		if (Main.dedServ) return;
+		DefaultControlTextures.Load();
+		if (!Terraria.ModLoader.ModLoader.TryGetMod("NoxusBoss", out var mod)) return;
+		var scene = mod.Code.GetType("NoxusBoss.Core.World.GameScenes.Stargazing.StargazingScene");
+		var movement = scene?.GetMethod("HandleInputMovement", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static,
+			null, Type.EmptyTypes, null);
+		if (movement?.ReturnType != typeof(void)) return;
+		try { telescopeMovementHook = new MonoMod.RuntimeDetour.Hook(movement, (Action<Action>)ReadTelescopeMovement); }
+		catch (Exception error) { MobileControlsSession.Logger.Warn("Could not bind Solyn telescope movement", error); }
+	}
+
+	private static void ReadTelescopeMovement(Action original)
+	{
+		var move = MobileJoystickInput.JoystickVector;
+		if (!MobileJoystickInput.EnabledThisFrame || !Main.hasFocus || move == Vector2.Zero) {
+			original();
+			return;
+		}
+		var input = PlayerInput.Triggers.Current;
+		var saved = (input.Left, input.Right, input.Up, input.Down);
+		try {
+			input.Left |= move.X < -0.2f;
+			input.Right |= move.X > 0.2f;
+			input.Up |= move.Y < -0.2f;
+			input.Down |= move.Y > 0.2f;
+			original();
+		}
+		finally { (input.Left, input.Right, input.Up, input.Down) = saved; }
 	}
 
 	public override void OnWorldUnload() { MobileJoystickInput.Reset(); MobileTouchInput.Reset(); MobileInteractionHighlight.Clear(); }
@@ -80,9 +110,8 @@ public partial class MobileJoystickSystem : MobileSystem
 			&& !MobileJoystickPlayer.CursorUseApplied && !Main.mapFullscreen
 			&& !Main.ingameOptionsWindow && !Main.inFancyUI && player.talkNPC < 0
 			&& (mobileBag || !Main.playerInventory && Main.mouseItem.IsAir && !MobileInventorySystem.BlocksWorldUse)) {
-			player.delayUseItem = false;
-			player.controlUseItem = true;
-			if (MobileJoystickInput.AttackJustPressed) player.releaseUseItem = true;
+			// Player.Update has already enforced delayUseItem. Respect the native UI latch.
+			if (!player.delayUseItem) player.controlUseItem = true;
 			player.mouseInterface = false;
 			Main.blockMouse = false;
 		}
@@ -90,7 +119,7 @@ public partial class MobileJoystickSystem : MobileSystem
 		orig(player);
 	}
 
-	private static bool HideNativeCursor => MobileJoystickConfig.Instance?.ShowMouseCursor != true;
+	private static bool HideNativeCursor => MobileJoystickConfig.Instance?.ShowMouseCursor != true || MobileJoystickInput.AimOnlyWorld;
 	private static bool drawTitleCursor;
 	private static bool CanDrawNativeCursor => !HideNativeCursor && (!Main.gameMenu || drawTitleCursor);
 	private static void DrawNativeCursor(On_Main.orig_DrawCursor orig, Vector2 bonus, bool smart)
@@ -285,7 +314,9 @@ public partial class MobileJoystickSystem : MobileSystem
 			DrawTexture(spriteBatch, GetButtonTexture(button), button.Center, button.Radius * 2f, active ? Color.White : color);
 		}
 
-		if (MobileJoystickInput.ShowTouchCrosshair) {
+		if (MobileJoystickInput.AimOnlyMode && !inventoryOverlay && !editingHud && !Main.mapFullscreen) {
+			MobilePrecisionMagnifier.DrawWorldCross(spriteBatch, MobileJoystickInput.AimOnlyCursor, layout.Scale * 1.08f);
+		} else if (MobileJoystickInput.ShowTouchCrosshair) {
 			Vector2 crosshairPosition = MobileJoystickInput.TouchCrosshairPosition;
 			MobilePrecisionMagnifier.DrawAimMarker(spriteBatch, crosshairPosition, layout.Scale * 1.08f);
 		}
@@ -387,7 +418,7 @@ public partial class MobileJoystickSystem : MobileSystem
 			return;
 		}
 
-		float textScale = 1.5f * MathHelper.Clamp(layout.Scale * 0.5f, .78f, 1.02f) * MobileUiMetrics.FontScale;
+		float textScale = (text == MobileJoystickInput.AimModeLabel ? 3f : 1.5f) * MathHelper.Clamp(layout.Scale * 0.5f, .78f, 1.02f) * MobileUiMetrics.FontScale;
 		float measuredWidth = FontAssets.MouseText.Value.MeasureString(text).X;
 		if (measuredWidth > 0f) textScale = Math.Min(textScale, PlayerInput.RealScreenWidth * .92f / measuredWidth);
 		Vector2 position = new(PlayerInput.RealScreenWidth * 0.5f, PlayerInput.RealScreenHeight * 0.705f);

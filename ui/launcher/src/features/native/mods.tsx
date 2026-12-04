@@ -1,6 +1,9 @@
+import { rankTitles } from '../../domain/title-search';
+import { Select } from '../../components/form-controls';
 import { ItemGrid } from '../../components/item-grid';
 import { useEffect, useRef, useState } from 'react';
 import { NativePacks } from './packs';
+import { DownloadedTextures } from './downloaded-textures';
 import {
   Badge,
   Button,
@@ -17,17 +20,19 @@ import type { NativeMod } from '../../native/models';
 import { DependencyList, ModDependencies } from './mod-dependencies';
 import { WorkshopDownloadButton } from './workshop-download-button';
 import { ModSortSelect, compareInstalledMods } from '../mod-sort';
+import { useModUpdates } from './mod-updates';
+
+const stripTerrariaTags = (text: string) => text.replace(/\[c\/[0-9a-fA-F]{6}:([^\]]*)\]/g, '$1');
 
 export function NativeModsPage() {
   const { nativeState } = useLauncher();
   return <InstalledMods key={JSON.stringify([nativeState?.activeInstance, nativeState?.tml])} />;
 }
 
-type UpdateMatch = { id: string; version: string; update: boolean };
-
 function InstalledMods() {
   const { t, locale } = useTranslation();
-  const { state, update, nativeState, openDialog, closeDialog, openWorkspace, notify } = useLauncher();
+  const { state, update, nativeState, openDialog, closeDialog, openWorkspace } = useLauncher();
+  const { matches, checking, canCheck, check: checkUpdates } = useModUpdates();
   useEffect(() => {
     if (state.modTab !== 'browse') return;
     update((current) => ({ ...current, modTab: 'installed' }));
@@ -40,50 +45,11 @@ function InstalledMods() {
   const iconKey = (mod: NativeMod) =>
     JSON.stringify([nativeState?.activeInstance, mod.id, mod.version, mod.size, mod.changed]);
   const mods = nativeState?.mods || [];
-  const [matches, setMatches] = useState<Record<string, UpdateMatch | null>>({});
-  const [checking, setChecking] = useState(false);
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-  async function checkUpdates() {
-    const candidates = mods.filter((mod) => !mod.error && !mod.builtin);
-    setChecking(true);
-    setMatches({});
-    let updates = 0, unknown = 0;
-    try {
-      for (let i = 0; i < candidates.length && mounted.current; i += 8) {
-        const batch = candidates.slice(i, i + 8);
-        const result = await nativeRequest<Record<string, UpdateMatch | null>>('workshop.checkMods', {
-          mods: batch.map(({ id, version, loaderVersion }) => ({ id, version, loader: nativeState?.tml || loaderVersion })),
-        });
-        if (!mounted.current) return;
-        const entries = batch.map((mod) => {
-          const match = result[mod.id];
-          if (!match) unknown++;
-          else if (match.update) updates++;
-          return [iconKey(mod), match ?? null];
-        });
-        setMatches((previous) => ({ ...previous, ...Object.fromEntries(entries) }));
-      }
-      if (mounted.current) notify(t('检查完成：{updates} 个可更新，{unknown} 个无法确认。', { updates, unknown }));
-    } catch (error) {
-      if (mounted.current) notify(error instanceof Error ? t(error.message) : t('检查更新失败'));
-    } finally {
-      if (mounted.current) setChecking(false);
-    }
-  }
-  const normalizedQuery = query.trim().toLocaleLowerCase(locale);
-  const filteredMods = mods
-    .filter(
-      (mod) =>
-        `${mod.title} ${mod.author || ''} ${mod.id}`
-          .toLocaleLowerCase(locale)
-          .includes(normalizedQuery) &&
-        (filter === 'all' || (filter === 'enabled' ? mod.enabled : !mod.enabled)),
-    )
-    .sort(compareInstalledMods(state.localSort, locale));
+  const filteredMods = rankTitles(
+    mods.filter(mod => filter === 'all' || mod.enabled === (filter === 'enabled'))
+      .sort(compareInstalledMods(state.localSort, locale)),
+    query, mod => stripTerrariaTags(mod.title), mod => `${mod.author || ''} ${mod.id}`,
+  );
   useEffect(() => {
     const pending = filteredMods
       .filter((mod) => !mod.error && !requestedIcons.current.has(iconKey(mod)))
@@ -147,38 +113,45 @@ function InstalledMods() {
         </>
       ),
     });
+  const [kind, setKind] = useState<'mods' | 'assets'>('mods');
+  const [assetQuery, setAssetQuery] = useState('');
+  const managingMods = kind === 'mods';
   const installed = (
     <>
-      <div className="native-mod-tools">
+      <div className="native-mod-tools management-tools">
+        <div className="management-search">
+          <div className="filter-group" role="group" aria-label={t('管理')}>
+            {(['mods', 'assets'] as const).map((value) => (
+              <Button key={value} className={`filter ${kind === value ? 'active' : ''}`} aria-pressed={kind === value} onClick={() => setKind(value)}>
+                {t(value === 'mods' ? '模组' : '资源')}
+              </Button>
+            ))}
+          </div>
         <label className="search-field">
           <Icon name="search" />
           <input
             type="search"
-            aria-label={t('搜索已安装模组')}
+            aria-label={t(managingMods ? '搜索已安装模组' : '搜索本地资源')}
             placeholder={t('搜索名称或作者')}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            value={managingMods ? query : assetQuery}
+            onChange={(event) => (managingMods ? setQuery : setAssetQuery)(event.target.value)}
           />
         </label>
-        <div className="filter-group" role="group" aria-label={t('筛选模组')}>
-          {[
-            ['all', '全部'],
-            ['enabled', '已启用'],
-            ['disabled', '已停用'],
-          ].map(([key, label]) => (
-            <Button
-              className={`filter ${filter === key ? 'active' : ''}`}
-              aria-pressed={filter === key}
-              key={key}
-              onClick={() => setFilter(key)}
-            >
-              {t(label)}
-            </Button>
-          ))}
         </div>
+        {managingMods && <>
+        <Select
+          label={t('筛选模组')}
+          action="manage-mod-status"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            ['all', t('全部')],
+            ['enabled', t('已启用')],
+            ['disabled', t('已停用')],
+          ]}
+        />
         <ModSortSelect />
-        <Button disabled={checking || nativeState?.busy || !mods.some((mod) => !mod.error && !mod.builtin)}
-          onClick={() => void checkUpdates()}>
+        <Button disabled={checking || !canCheck} onClick={checkUpdates}>
           {checking && <span className="steam-spinner workshop-progress" />}
           {t(checking ? '正在检查' : '检查更新')}
         </Button>
@@ -213,13 +186,20 @@ function InstalledMods() {
             })
           }
         />
+        </>}
       </div>
-      {!mods.length ? (
+      {!managingMods ? <DownloadedTextures query={assetQuery} clearSearch={() => setAssetQuery('')} /> : !mods.length ? (
         <EmptyState
           symbol="mod"
           title={t('还没有模组')}
-          description={t('使用右上角「添加模组」下载或导入游戏模组。')}
-        />
+          description={nativeState?.storageGranted === false
+            ? t('如已将模组放入共享游戏目录，请授予文件访问权限以读取它们。')
+            : t('使用右上角「导入」添加本地模组。')}
+        >
+          {nativeState?.storageGranted === false && (
+            <Button onClick={() => run('files.permission')}>{t('授予文件访问权限')}</Button>
+          )}
+        </EmptyState>
       ) : !filteredMods.length ? (
         <EmptyState
           symbol="search"
@@ -240,7 +220,7 @@ function InstalledMods() {
           <ItemGrid
             items={filteredMods}
             key={JSON.stringify([query, filter, state.localSort])}
-            minWidth={330}
+            columns={2}
           >
             {(mod) => (
               <div className="resource-row native-mod-row" key={mod.id}>
@@ -253,20 +233,20 @@ function InstalledMods() {
                 </span>
                 <div className="resource-copy">
                   <h3>
-                    {mod.title} <Badge>{mod.version || t('无法读取')}</Badge>{' '}
+                    {stripTerrariaTags(mod.title)} <Badge>{mod.version || t('无法读取')}</Badge>{' '}
                     {mod.builtin && <Badge tone="green">{t('内置触控')}</Badge>}
                   </h3>
                   <p>
                     {mod.author || mod.id} · {(mod.size / 1048576).toFixed(1)} MB
                   </p>
                   {mod.error && <p>{t(mod.error)}</p>}
-                  {matches[iconKey(mod)] === null && <p>{t('未找到可确认的工坊版本')}</p>}
-                  {matches[iconKey(mod)]?.update === false && <p>{t('已是最新兼容版本')}</p>}
+                  {matches[mod.id] === null && <p>{t('未找到可确认的工坊版本')}</p>}
+                  {matches[mod.id]?.update === false && <p>{t('已是最新兼容版本')}</p>}
                 </div>
                 <div className="native-mod-actions">
-                  {matches[iconKey(mod)]?.update && (
-                    <WorkshopDownloadButton appId={1281930} id={matches[iconKey(mod)]!.id}
-                      title={mod.title} expectedMod={mod.id} version={matches[iconKey(mod)]!.version} disabled={checking} />
+                  {matches[mod.id]?.update && (
+                    <WorkshopDownloadButton appId={1281930} id={matches[mod.id]!.id}
+                      title={mod.title} expectedMod={mod.id} version={matches[mod.id]!.version} />
                   )}
                   {!mod.error && (
                     <Button
@@ -306,20 +286,20 @@ function InstalledMods() {
       )}
     </>
   );
-  const packs = <NativePacks />;
   return (
     <div className="native-mods-workspace">
       <WorkspaceTabs
-        value={state.modTab === 'browse' ? 'installed' : state.modTab}
+        value={state.modTab === 'packs' ? 'packs' : 'installed'}
         onChange={(modTab) => update((current) => ({ ...current, modTab }))}
+        className="reference-mod-tabs"
         label={t('模组分类')}
         items={[
-          { value: 'installed', label: t('已安装'), count: mods.length, content: installed },
+          { value: 'installed', label: t('管理'), content: installed },
           {
             value: 'packs',
             label: t('模组包'),
             count: nativeState?.packs.length || 0,
-            content: packs,
+            content: <NativePacks />,
           },
         ]}
       />

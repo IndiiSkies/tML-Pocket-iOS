@@ -114,7 +114,7 @@ internal sealed class IosMemoryAllocator : IMemoryAllocator
             bool ranged,
             IntPtr lowBound,
             IntPtr highBound,
-            out IAllocatedMemory? slice)
+            [MaybeNullWhen(false)] out IAllocatedMemory slice)
         {
             int aligned = AlignUp(_offset, alignment);
             if (aligned + size > capacity)

@@ -1,12 +1,16 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
+#import <mach/mach.h>
 #import <os/log.h>
 #import <os/proc.h>
+
+#include <SDL3/SDL.h>
 
 #include "ios_host.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <mutex>
@@ -40,6 +44,7 @@ TmlIosLogCallback g_log_cb = nullptr;
 TmlIosStatusCallback g_status_cb = nullptr;
 TmlIosHideStatusCallback g_hide_status_cb = nullptr;
 TmlIosToastCallback g_toast_cb = nullptr;
+TmlIosOrientationCallback g_orientation_cb = nullptr;
 
 std::mutex g_event_mutex;
 std::deque<QueuedEvent> g_events;
@@ -60,6 +65,66 @@ void pump_ui_briefly_if_main() {
     }
 }
 
+int64_t monotonic_nanos() {
+    using namespace std::chrono;
+    return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+void enqueue_text_event(int request_code, const char* text) {
+    QueuedEvent item{};
+    item.raw.kind = 1; // AndroidInputEventKind.Text
+    item.raw.timestamp_nanos = monotonic_nanos();
+    item.raw.request_code = request_code;
+    if (text) {
+        item.owned_text = text;
+    }
+    std::lock_guard lock(g_event_mutex);
+    g_events.push_back(std::move(item));
+}
+
+UIViewController* find_top_view_controller() {
+    UIWindow* keyWindow = nil;
+    for (UIScene* scene in [UIApplication sharedApplication].connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) {
+            continue;
+        }
+        UIWindowScene* ws = (UIWindowScene*)scene;
+        for (UIWindow* win in ws.windows) {
+            if (win.isKeyWindow) {
+                keyWindow = win;
+                break;
+            }
+            if (!keyWindow && !win.hidden) {
+                keyWindow = win;
+            }
+        }
+        if (keyWindow) {
+            break;
+        }
+    }
+    UIViewController* vc = keyWindow.rootViewController;
+    while (vc.presentedViewController != nil) {
+        vc = vc.presentedViewController;
+    }
+    return vc;
+}
+
+SDL_Window* find_active_sdl_window() {
+    SDL_Window* win = SDL_GetKeyboardFocus();
+    if (win) {
+        return win;
+    }
+    int count = 0;
+    SDL_Window** windows = SDL_GetWindows(&count);
+    if (windows) {
+        if (count > 0) {
+            win = windows[0];
+        }
+        SDL_free(windows);
+    }
+    return win;
+}
+
 } // namespace
 
 extern "C" {
@@ -74,6 +139,12 @@ __attribute__((visibility("default"))) void tml_ios_set_callbacks(
     g_status_cb = status_cb;
     g_hide_status_cb = hide_status_cb;
     g_toast_cb = toast_cb;
+}
+
+__attribute__((visibility("default"))) void tml_ios_set_orientation_callback(
+    TmlIosOrientationCallback orientation_cb) {
+    std::lock_guard lock(g_cb_mutex);
+    g_orientation_cb = orientation_cb;
 }
 
 __attribute__((visibility("default"))) uint64_t tml_ios_available_memory_bytes(void) {
@@ -149,8 +220,29 @@ __attribute__((visibility("default"))) int tml_pocket_bridge_set_clipboard_text(
     return 0;
 }
 
-__attribute__((visibility("default"))) int tml_pocket_bridge_set_orientation(int /*landscape*/) {
-    // Orientation is locked to landscape via Info.plist / view controller preferences.
+__attribute__((visibility("default"))) int tml_pocket_bridge_set_orientation(int landscape) {
+    TmlIosOrientationCallback cb = nullptr;
+    {
+        std::lock_guard lock(g_cb_mutex);
+        cb = g_orientation_cb;
+    }
+    if (cb) {
+        cb(landscape);
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (@available(iOS 16.0, *)) {
+            UIInterfaceOrientationMask mask = landscape
+                ? UIInterfaceOrientationMaskLandscape
+                : UIInterfaceOrientationMaskAllButUpsideDown;
+            UIWindowSceneGeometryPreferencesIOS* prefs =
+                [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask];
+            for (UIScene* scene in [UIApplication sharedApplication].connectedScenes) {
+                if ([scene isKindOfClass:[UIWindowScene class]]) {
+                    [(UIWindowScene*)scene requestGeometryUpdateWithPreferences:prefs errorHandler:nil];
+                }
+            }
+        }
+    });
     return 0;
 }
 
@@ -179,7 +271,23 @@ __attribute__((visibility("default"))) int tml_pocket_bridge_set_fullscreen(int 
     return 0;
 }
 
-__attribute__((visibility("default"))) int tml_pocket_bridge_set_ime_visible(int /*visible*/) {
+__attribute__((visibility("default"))) int tml_pocket_bridge_set_ime_visible(int visible) {
+    auto apply = ^{
+        SDL_Window* win = find_active_sdl_window();
+        if (!win) {
+            return;
+        }
+        if (visible) {
+            SDL_StartTextInput(win);
+        } else {
+            SDL_StopTextInput(win);
+        }
+    };
+    if ([NSThread isMainThread]) {
+        apply();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), apply);
+    }
     return 0;
 }
 
@@ -252,7 +360,27 @@ __attribute__((visibility("default"))) int tml_pocket_bridge_get_thermal_pressur
 }
 
 __attribute__((visibility("default"))) float tml_pocket_bridge_get_thermal_headroom() {
-    return 1.0f;
+    switch ([NSProcessInfo processInfo].thermalState) {
+        case NSProcessInfoThermalStateNominal:
+            return 1.0f;
+        case NSProcessInfoThermalStateFair:
+            return 0.85f;
+        case NSProcessInfoThermalStateSerious:
+            return 0.60f;
+        case NSProcessInfoThermalStateCritical:
+        default:
+            return 0.35f;
+    }
+}
+
+__attribute__((visibility("default"))) int tml_pocket_bridge_recent_process_pss_kib() {
+    task_vm_info_data_t info{};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    kern_return_t kr = task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count);
+    if (kr != KERN_SUCCESS) {
+        return 0;
+    }
+    return static_cast<int>(info.phys_footprint / 1024ULL);
 }
 
 __attribute__((visibility("default"))) int tml_pocket_bridge_is_frame_pacing_active() {
@@ -272,9 +400,37 @@ __attribute__((visibility("default"))) int tml_pocket_bridge_request_permission(
 }
 
 __attribute__((visibility("default"))) int tml_pocket_bridge_begin_text_prompt(
-    const char* /*title*/,
-    int /*password*/,
-    int /*request_code*/) {
+    const char* title,
+    int password,
+    int request_code) {
+    NSString* nsTitle = (title && *title) ? [NSString stringWithUTF8String:title] : @"Input";
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController* presenter = find_top_view_controller();
+        if (!presenter) {
+            enqueue_text_event(request_code, nullptr);
+            return;
+        }
+        UIAlertController* alert = [UIAlertController alertControllerWithTitle:nsTitle
+                                                                       message:nil
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addTextFieldWithConfigurationHandler:^(UITextField* tf) {
+            tf.secureTextEntry = (password != 0);
+            tf.autocorrectionType = UITextAutocorrectionTypeNo;
+            tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        }];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Cancel"
+                                                  style:UIAlertActionStyleCancel
+                                                handler:^(__unused UIAlertAction* action) {
+                                                    enqueue_text_event(request_code, nullptr);
+                                                }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(__unused UIAlertAction* action) {
+                                                    NSString* val = alert.textFields.firstObject.text ?: @"";
+                                                    enqueue_text_event(request_code, [val UTF8String]);
+                                                }]];
+        [presenter presentViewController:alert animated:YES completion:nil];
+    });
     return 0;
 }
 

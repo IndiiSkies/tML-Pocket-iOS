@@ -1,11 +1,11 @@
-# tML Pocket iOS (Vertical-Slice PoC)
+# tML Pocket iOS (Milestone 2)
 
-This is the milestone-1 vertical slice for running **tModLoader** on iOS (`arm64`, iOS 15+) using:
+This is the iOS (`arm64`, iOS 15+) port of **tML Pocket Launcher** for running **tModLoader** on iPhone and iPad using:
 
 - **.NET 11.0.0 CoreCLR (`ios-arm64`)** (`libcoreclr.dylib` + `libclrjit.dylib` RyuJIT, with CoreCLR interpreter fallback)
 - **MonoMod 1.4 (`IosSystem`)** backed by signed W^X-safe native helpers in `libmain.dylib` (no `/tmp` dylib drops)
 - **SDL3 + `sdl2-compat` + FNA3D (native Metal via SDL_GPU + MojoShader MSL) + FAudio (CoreAudio)**
-- **UIKit PoC Shell** with live JIT/RAM diagnostics, embedded Self-Test, in-app ZIP importer, Apple Files sharing, and 1-tap log export
+- **Full React `ui/launcher` in `WKWebView`** bridged to `window.LauncherNative` (official GitHub tModLoader release downloader, mod & modpack manager, built-in patch toggles, local file browser, settings) + floating **`iOS JIT ●/○`** pill opening the native Diagnostics, Self-Test, Document Picker ZIP/`.tmod` importer, and 1-tap log export sheet
 
 ---
 
@@ -61,7 +61,7 @@ This is the milestone-1 vertical slice for running **tModLoader** on iOS (`arm64
 
 ---
 
-## Known PoC Limits (Milestone 1)
-- Uses a minimal native UIKit PoC shell rather than the full `ui/launcher` React WebView bridge (planned for Milestone 2 once Stage 1 & 2 pass on real hardware).
-- Touch controls & fullscreen patches (`MobileLauncher.Patches.dll` / `MobileLauncher.Controls.dll`) are bundled automatically when CI fetches official tML compile-only references; IME text prompt UI and in-app mod/store management come in Milestone 2.
-- On devices without `com.apple.developer.kernel.increased-memory-limit` (e.g. free Apple ID sideloading), iOS Jetsam may cap RAM around ~1.4–2.5 GB, which can limit heavy modpacks (like Calamity) until increased memory is available or memory tuning is added.
+## Known Limits
+- Steam/GOG store downloaders and Steam Workshop integration are not yet wired on iOS (supply official tModLoader via the built-in GitHub release downloader or ZIP import, Terraria `Content` via ZIP import / Apple Files, and mods via `.tmod` import / Apple Files).
+- Touch controls & performance/fullscreen patches (`MobileLauncher.Patches.dll` / `MobileLauncher.Gameplay.dll`) are bundled automatically when CI fetches official tML compile-only references; UIKit touch controls render procedurally without requiring Android Terraria APK sprite extraction.
+- On devices without `com.apple.developer.kernel.increased-memory-limit` (e.g. free Apple ID sideloading), iOS Jetsam may cap RAM around ~1.4–2.5 GB; use **`Perf: Low-RAM`** and **`Scale: 80%` / `65%`** in the **`iOS JIT`** sheet (or Settings -> Managed Memory / Render Resolution) when testing modded setups.

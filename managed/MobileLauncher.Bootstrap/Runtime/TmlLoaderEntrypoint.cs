@@ -46,7 +46,7 @@ public sealed class TmlLoaderEntrypoint
             ApplyAndroidCompatibilityPatch(assembly);
             using var platformServices = AndroidPlatformServiceProxy.TryConfigure(assembly, androidBridge);
             using var mobilePatches = IsMobileRuntime() ? LoadBundledPatches(assembly, androidBridge) : null;
-            using var mobileControls = IsMobileRuntime() ? LoadBundledControls() : null;
+            using var gameplay = IsMobileRuntime() ? LoadBundledGameplay() : null;
             using var importedCompatibility = IsMobileRuntime()
                 ? new ImportedGameCompatibility(assembly, androidBridge, platformServices is null)
                 : null;
@@ -83,16 +83,16 @@ public sealed class TmlLoaderEntrypoint
         return (IDisposable)entry.Invoke(null, new object[] { game, bridge })!;
     }
 
-    private static IDisposable? LoadBundledControls()
+    private static IDisposable? LoadBundledGameplay()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "MobileLauncher.Controls.dll");
+        var path = Path.Combine(AppContext.BaseDirectory, "MobileLauncher.Gameplay.dll");
         if (IsIosRuntime() && !File.Exists(path))
         {
-            Console.WriteLine("[MobileLauncher.Bootstrap] Optional MobileLauncher.Controls.dll not bundled; continuing without touch overlay.");
+            Console.WriteLine("[MobileLauncher.Bootstrap] Optional MobileLauncher.Gameplay.dll not bundled; continuing without touch overlay.");
             return null;
         }
-        var controls = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
-        var initialize = controls.GetType("MobileJoystick.MobileControlsSession", true)!
+        var gameplay = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
+        var initialize = gameplay.GetType("MobileJoystick.MobileControlsSession", true)!
             .GetMethod("Initialize", BindingFlags.Public | BindingFlags.Static)!;
         return (IDisposable)initialize.Invoke(null, null)!;
     }

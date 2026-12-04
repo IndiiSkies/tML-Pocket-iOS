@@ -18,7 +18,7 @@ IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
 echo "=== [1/6] Fetching .NET iOS ARM64 CoreCLR runtime ==="
 bash ios/scripts/fetch-ios-runtime.sh "${RUNTIME_STAGE}"
 
-echo "=== [2/6] Building managed assemblies (Host, Bootstrap, iOS, optional Patches/Controls) ==="
+echo "=== [2/6] Building managed assemblies (Host, Bootstrap, iOS, optional Patches/Gameplay) ==="
 rm -rf "${MANAGED_STAGE}"
 mkdir -p "${MANAGED_STAGE}/launcher/MonoMod.iOS"
 
@@ -41,19 +41,19 @@ for dll in "${MANAGED_STAGE}/ios-pub"/*.dll; do
 done
 
 if [[ -f "${REPO_ROOT}/build/game-references/tModLoader.dll" ]]; then
-    echo "Found compile-only game references; building MobileLauncher.Patches & MobileLauncher.Controls..."
+    echo "Found compile-only game references; building MobileLauncher.Patches & MobileLauncher.Gameplay..."
     if dotnet build external/tML-Pocket-Patches/MobileLauncher.Patches.csproj -c Release -p:DirectoryBuildPropsPath="${REPO_ROOT}/managed/Directory.Build.props" -o "${MANAGED_STAGE}/patches-pub"; then
         cp -f "${MANAGED_STAGE}/patches-pub/MobileLauncher.Patches.dll" "${MANAGED_STAGE}/launcher/"
     else
         echo "WARNING: MobileLauncher.Patches build failed; continuing without optional patches."
     fi
-    if dotnet build managed/MobileLauncher.Controls/MobileLauncher.Controls.csproj -c Release -o "${MANAGED_STAGE}/controls-pub"; then
-        cp -f "${MANAGED_STAGE}/controls-pub/MobileLauncher.Controls.dll" "${MANAGED_STAGE}/launcher/"
+    if dotnet build managed/MobileLauncher.Gameplay/MobileLauncher.Gameplay.csproj -c Release -o "${MANAGED_STAGE}/gameplay-pub"; then
+        cp -f "${MANAGED_STAGE}/gameplay-pub/MobileLauncher.Gameplay.dll" "${MANAGED_STAGE}/launcher/"
     else
-        echo "WARNING: MobileLauncher.Controls build failed; continuing without optional touch overlay."
+        echo "WARNING: MobileLauncher.Gameplay build failed; continuing without optional touch overlay."
     fi
 else
-    echo "No build/game-references/tModLoader.dll found; building minimal vertical-slice PoC (Patches/Controls optional)."
+    echo "No build/game-references/tModLoader.dll found; building minimal vertical-slice PoC (Patches/Gameplay optional)."
 fi
 
 echo "=== [3/6] Cross-compiling iOS native stack (SDL3 Metal, sdl2-compat, FNA3D Metal, FAudio, libmain) ==="
@@ -78,6 +78,23 @@ cp -f "${RUNTIME_STAGE}/bcl/"*.dll "${APP_DIR}/runtime/bcl/"
 
 # Copy managed launcher + MonoMod.iOS
 cp -R "${MANAGED_STAGE}/launcher/"* "${APP_DIR}/launcher/"
+
+# Bundle React launcher UI assets if built (Milestone 2 WKWebView shell).
+UI_SRC=""
+if [[ -f "${REPO_ROOT}/ui/launcher/dist/index.html" ]]; then
+    UI_SRC="${REPO_ROOT}/ui/launcher/dist"
+elif [[ -f "${REPO_ROOT}/android/app/src/main/assets/ui/index.html" ]]; then
+    UI_SRC="${REPO_ROOT}/android/app/src/main/assets/ui"
+fi
+
+if [[ -n "${UI_SRC}" ]]; then
+    mkdir -p "${APP_DIR}/ui"
+    cp -R "${UI_SRC}/"* "${APP_DIR}/ui/"
+    find "${APP_DIR}/ui" -name '*.map' -delete
+    echo "  Bundled React launcher UI <- ${UI_SRC}"
+else
+    echo "  Note: React launcher UI dist not found; app will use native UIKit fallback shell."
+fi
 
 # Locate and copy our built native dylibs (dereferencing symlinks into real Mach-O binaries).
 copy_native_dylib() {
@@ -143,7 +160,7 @@ for dylib in "${APP_DIR}/Frameworks/"*.dylib; do
     normalize_dylib "${dylib}"
 done
 
-echo "=== [5/6] Compiling Swift iOS PoC application ==="
+echo "=== [5/6] Compiling Swift iOS application ==="
 xcrun --sdk iphoneos swiftc \
     -target arm64-apple-ios15.0 \
     -sdk "${IOS_SDK}" \
@@ -153,10 +170,13 @@ xcrun --sdk iphoneos swiftc \
     -lmain \
     -Xlinker -rpath -Xlinker @executable_path/Frameworks \
     -framework UIKit \
+    -framework WebKit \
     -framework Foundation \
     -framework UniformTypeIdentifiers \
     -lcompression \
     "${REPO_ROOT}/ios/app/AppDelegate.swift" \
+    "${REPO_ROOT}/ios/app/IosLauncherState.swift" \
+    "${REPO_ROOT}/ios/app/WebLauncherViewController.swift" \
     "${REPO_ROOT}/ios/app/LauncherViewController.swift" \
     "${REPO_ROOT}/ios/app/ZipExtractor.swift" \
     -o "${APP_DIR}/tMLPocket"
