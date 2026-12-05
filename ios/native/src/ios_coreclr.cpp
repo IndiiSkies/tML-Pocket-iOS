@@ -3,6 +3,8 @@
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
 
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
@@ -34,12 +36,62 @@ using CoreClrExecuteAssemblyFn = int (*)(
     const char* managedAssemblyPath,
     unsigned int* exitCode);
 
+using CoreClrErrorWriterFn = void (*)(const char* message);
+using CoreClrSetErrorWriterFn = int (*)(CoreClrErrorWriterFn errorWriter);
+
+struct TmlHostRuntimeContract {
+    size_t size;
+    void* context;
+    size_t (*get_runtime_property)(
+        const char* key,
+        char* value_buffer,
+        size_t value_buffer_size,
+        void* contract_context);
+    bool (*bundle_probe)(const char* path, int64_t* offset, int64_t* size, int64_t* compressed_size);
+    const void* (*pinvoke_override)(const char* library_name, const char* entry_point_name);
+    bool (*external_assembly_probe)(const char* path, void** data_start, int64_t* size);
+    bool (*get_native_code_data)(const void* context, void* data);
+    bool (*get_assembly_names)(const char* const** names, size_t* count, void* contract_context);
+    bool (*resolve_assembly_to_path)(
+        const char* simple_name,
+        const char** directory,
+        const char** file_name,
+        void* contract_context);
+};
+
 std::mutex g_mutex;
 std::string g_last_error;
+std::string g_bcl_dir;
+TmlHostRuntimeContract g_host_contract{};
 void* g_coreclr_lib = nullptr;
 void* g_host_handle = nullptr;
 unsigned int g_domain_id = 0;
 CoreClrExecuteAssemblyFn g_execute_assembly = nullptr;
+
+void coreclr_error_writer(const char* message) {
+    if (message && *message) {
+        tml_pocket_managed_log(6, (std::string("[CoreCLR] ") + message).c_str());
+    }
+}
+
+size_t host_get_runtime_property(
+    const char* key,
+    char* value_buffer,
+    size_t value_buffer_size,
+    void* contract_context) {
+    if (!key || !contract_context) {
+        return static_cast<size_t>(-1);
+    }
+    if (std::strcmp(key, "SYSTEM_CORELIB_DIRECTORY") != 0) {
+        return static_cast<size_t>(-1);
+    }
+    const auto* dir = static_cast<const std::string*>(contract_context);
+    size_t needed = dir->size() + 1;
+    if (value_buffer != nullptr && value_buffer_size >= needed) {
+        std::memcpy(value_buffer, dir->c_str(), needed);
+    }
+    return needed;
+}
 
 void set_error(std::string msg) {
     std::lock_guard lock(g_mutex);
@@ -149,9 +201,13 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
 
     auto init_fn = reinterpret_cast<CoreClrInitializeFn>(dlsym(g_coreclr_lib, "coreclr_initialize"));
     auto exec_fn = reinterpret_cast<CoreClrExecuteAssemblyFn>(dlsym(g_coreclr_lib, "coreclr_execute_assembly"));
+    auto set_err_writer = reinterpret_cast<CoreClrSetErrorWriterFn>(dlsym(g_coreclr_lib, "coreclr_set_error_writer"));
     if (!init_fn || !exec_fn) {
         set_error("libcoreclr.dylib is missing coreclr_initialize or coreclr_execute_assembly");
         return false;
+    }
+    if (set_err_writer) {
+        set_err_writer(coreclr_error_writer);
     }
 
     // Build TPA list: MonoMod.iOS first, then launcher, then BCL.
@@ -166,10 +222,21 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
         return false;
     }
 
+    // Tell CoreCLR where System.Private.CoreLib.dll lives (runtime/bcl/ rather than Frameworks/).
+    g_bcl_dir = bcl_dir;
+    g_host_contract = {};
+    g_host_contract.size = sizeof(TmlHostRuntimeContract);
+    g_host_contract.context = &g_bcl_dir;
+    g_host_contract.get_runtime_property = host_get_runtime_property;
+    char contract_ptr[32];
+    std::snprintf(contract_ptr, sizeof(contract_ptr), "0x%llx",
+                  static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(&g_host_contract)));
+
     std::string app_paths = launcher_dir + ":" + monomod_dir + ":" + bcl_dir;
     std::string native_dirs = frameworks_dir + ":" + app_bundle_dir;
 
     const char* prop_keys[] = {
+        "HOST_RUNTIME_CONTRACT",
         "TRUSTED_PLATFORM_ASSEMBLIES",
         "APP_PATHS",
         "APP_NI_PATHS",
@@ -178,6 +245,7 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
         "System.Globalization.Invariant"
     };
     const char* prop_vals[] = {
+        contract_ptr,
         tpa.c_str(),
         app_paths.c_str(),
         app_paths.c_str(),

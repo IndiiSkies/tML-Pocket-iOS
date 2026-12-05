@@ -687,7 +687,23 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
             self.state.appendLog("[WebLauncher] Game exited with code \(rc). \(err)")
             self.launching = false
             self.refreshToolsPill()
+            if rc != 0 {
+                self.state.lastError = err.isEmpty ? "tModLoader exited with code \(rc)" : err
+            }
             self.pushSnapshot()
+            self.webView?.evaluateJavaScript(
+                "window.dispatchEvent(new Event('launcher:game-returned'));",
+                completionHandler: nil
+            )
+            if rc != 0 {
+                let msg = err.isEmpty ? "tModLoader exited with code \(rc). Check View Logs or iOS JIT -> Share for details." : err
+                let alert = UIAlertController(title: "Launch Failed", message: msg, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "Open Logs", style: .default) { [weak self] _ in
+                    self?.openNativeTools()
+                })
+                alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+                self.present(alert, animated: true)
+            }
         }
     }
 
