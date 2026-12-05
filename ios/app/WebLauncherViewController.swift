@@ -1,4 +1,5 @@
 import UIKit
+import UniformTypeIdentifiers
 import WebKit
 
 private weak var gActiveWebLauncher: WebLauncherViewController?
@@ -132,7 +133,7 @@ private final class BundleUiSchemeHandler: NSObject, WKURLSchemeHandler {
 
 /// Milestone 2 iOS Launcher hosting the full React `ui/launcher` bundle inside `WKWebView`,
 /// bridged 1:1 to `window.LauncherNative` with a floating JIT/Diagnostics sheet pill.
-final class WebLauncherViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
+final class WebLauncherViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, UIDocumentPickerDelegate {
     private static let scheme = "tmlpocket"
 
     private let state = IosLauncherState.shared
@@ -144,6 +145,9 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
     private var startupDetailLabel: UILabel?
     private var webReady = false
     private var launching = false
+    private var pendingPickRequestId: String?
+    private var pendingPickKind: String?
+    private var lastProgressSnapshotTime: CFAbsoluteTime = 0
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -187,6 +191,7 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
         let bridgeScript = """
         (function() {
           window.LauncherNative = {
+            platform: 'ios',
             onmessage: null,
             postMessage: function(msg) {
               window.webkit.messageHandlers.launcherNative.postMessage(String(msg));
@@ -224,8 +229,10 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
 
     private func setupToolsPill() {
         toolsPill.translatesAutoresizingMaskIntoConstraints = false
+        var config = UIButton.Configuration.plain()
+        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+        toolsPill.configuration = config
         toolsPill.titleLabel?.font = .monospacedSystemFont(ofSize: 11, weight: .semibold)
-        toolsPill.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
         toolsPill.layer.cornerRadius = 14
         toolsPill.layer.borderWidth = 1
         toolsPill.addTarget(self, action: #selector(openNativeTools), for: .touchUpInside)
@@ -337,6 +344,13 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
     private func pushSnapshot() {
         guard webReady else { return }
         deliverToWeb(["event": "snapshot", "data": state.buildSnapshot()])
+    }
+
+    private func pushThrottledProgressSnapshot() {
+        let now = CFAbsoluteTimeGetCurrent()
+        guard now - lastProgressSnapshotTime >= 0.25 else { return }
+        lastProgressSnapshotTime = now
+        pushSnapshot()
     }
 
     // MARK: - RPC Dispatcher
@@ -502,6 +516,19 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
                 replyErr(id, message: error.localizedDescription)
             }
 
+        case "import.pick":
+            guard !state.busy, pendingPickRequestId == nil else {
+                replyErr(id, message: "Another import is already in progress")
+                return
+            }
+            let kind = (params["kind"] as? String) ?? ""
+            pendingPickRequestId = id
+            pendingPickKind = kind
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.item])
+            picker.delegate = self
+            picker.allowsMultipleSelection = (kind == "mod")
+            present(picker, animated: true)
+
         case "import":
             let kind = (params["kind"] as? String) ?? ""
             let files = (params["files"] as? [[String: Any]]) ?? []
@@ -511,41 +538,10 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
                 return state.resolveFileURL(rootId: root, relativePath: path)
             }
             guard !resolvedURLs.isEmpty else {
-                replyErr(id, message: "No valid files selected. Drop ZIP/.tmod files into Files -> On My iPhone -> tML Pocket, or use iOS JIT pill -> Import.")
+                replyErr(id, message: "No valid files selected.")
                 return
             }
-            state.busy = true
-            state.operation = "import"
-            state.statusMessage = "Importing \(kind)..."
-            state.progressPercent = 0
-            pushSnapshot()
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                guard let self = self else { return }
-                do {
-                    try self.state.importLocalFiles(kind: kind, urls: resolvedURLs) { msg, pct in
-                        self.state.statusMessage = msg
-                        self.state.progressPercent = pct
-                        self.pushSnapshot()
-                    }
-                    DispatchQueue.main.async {
-                        self.state.busy = false
-                        self.state.operation = "state"
-                        self.state.progressPercent = -1
-                        self.state.statusMessage = "Ready"
-                        self.pushSnapshot()
-                        self.replyOk(id, data: true)
-                    }
-                } catch {
-                    DispatchQueue.main.async {
-                        self.state.busy = false
-                        self.state.operation = "state"
-                        self.state.progressPercent = -1
-                        self.state.lastError = error.localizedDescription
-                        self.pushSnapshot()
-                        self.replyErr(id, message: error.localizedDescription)
-                    }
-                }
-            }
+            runImport(kind: kind, urls: resolvedURLs, requestId: id)
 
         case "launch":
             handleLaunchRequest(id: id)
@@ -571,6 +567,70 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
         default:
             replyErr(id, message: "Not yet available on iOS: \(method)")
         }
+    }
+
+    private func runImport(kind: String, urls: [URL], requestId: String) {
+        state.busy = true
+        state.operation = "import"
+        state.statusMessage = "Importing \(kind)..."
+        state.progressPercent = 0
+        state.lastError = nil
+        lastProgressSnapshotTime = 0
+        pushSnapshot()
+        updateStartupOverlay(title: "Importing", detail: "Reading \(urls.first?.lastPathComponent ?? kind)...", progress: 0)
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            do {
+                try self.state.importLocalFiles(kind: kind, urls: urls) { msg, pct in
+                    DispatchQueue.main.async {
+                        self.state.statusMessage = msg
+                        self.state.progressPercent = pct
+                        self.updateStartupOverlay(title: "Importing", detail: msg, progress: pct)
+                        self.pushThrottledProgressSnapshot()
+                    }
+                }
+                DispatchQueue.main.async {
+                    self.hideStartupOverlay()
+                    self.state.busy = false
+                    self.state.operation = "state"
+                    self.state.progressPercent = -1
+                    self.state.statusMessage = "Ready"
+                    self.pushSnapshot()
+                    self.replyOk(requestId, data: true)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.hideStartupOverlay()
+                    self.state.busy = false
+                    self.state.operation = "state"
+                    self.state.progressPercent = -1
+                    self.state.lastError = error.localizedDescription
+                    self.pushSnapshot()
+                    self.replyErr(requestId, message: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    // MARK: - UIDocumentPickerDelegate
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        guard let reqId = pendingPickRequestId else { return }
+        pendingPickRequestId = nil
+        pendingPickKind = nil
+        replyOk(reqId, data: false)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let reqId = pendingPickRequestId, let kind = pendingPickKind else { return }
+        pendingPickRequestId = nil
+        pendingPickKind = nil
+        guard !urls.isEmpty else {
+            replyOk(reqId, data: false)
+            return
+        }
+        runImport(kind: kind, urls: urls, requestId: reqId)
     }
 
     private func handleLaunchRequest(id: String) {

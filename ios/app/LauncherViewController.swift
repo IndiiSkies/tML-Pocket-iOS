@@ -206,7 +206,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         configureButton(importTmlButton, title: "Import tModLoader .zip", color: .secondarySystemFill, titleColor: .label)
         importTmlButton.addTarget(self, action: #selector(importTmlTapped), for: .touchUpInside)
 
-        configureButton(importContentButton, title: "Import Terraria Content .zip", color: .secondarySystemFill, titleColor: .label)
+        configureButton(importContentButton, title: "Import Terraria (.sh / .zip)", color: .secondarySystemFill, titleColor: .label)
         importContentButton.addTarget(self, action: #selector(importContentTapped), for: .touchUpInside)
 
         configureButton(importModsButton, title: "Import Mods (.tmod)", color: .secondarySystemFill, titleColor: .label)
@@ -334,43 +334,11 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
     }
 
     private func findTmlAssembly() -> URL? {
-        let fm = FileManager.default
-        let direct = tmlDir.appendingPathComponent("tModLoader.dll")
-        if fm.fileExists(atPath: direct.path) { return direct }
-        if let items = try? fm.contentsOfDirectory(at: tmlDir, includingPropertiesForKeys: nil) {
-            for item in items {
-                let nested = item.appendingPathComponent("tModLoader.dll")
-                if fm.fileExists(atPath: nested.path) { return nested }
-            }
-        }
-        return nil
+        return sharedState.findTmlAssembly()
     }
 
     private func findTerrariaContent() -> URL? {
-        let fm = FileManager.default
-        let candidates = [
-            terrariaDir.appendingPathComponent("Content", isDirectory: true),
-            terrariaDir
-        ]
-        for candidate in candidates {
-            let images = candidate.appendingPathComponent("Images", isDirectory: true)
-            var isDir: ObjCBool = false
-            if fm.fileExists(atPath: images.path, isDirectory: &isDir), isDir.boolValue {
-                return candidate
-            }
-        }
-        if let items = try? fm.contentsOfDirectory(at: terrariaDir, includingPropertiesForKeys: nil) {
-            for item in items {
-                for sub in [item, item.appendingPathComponent("Content", isDirectory: true)] {
-                    let images = sub.appendingPathComponent("Images", isDirectory: true)
-                    var isDir: ObjCBool = false
-                    if fm.fileExists(atPath: images.path, isDirectory: &isDir), isDir.boolValue {
-                        return sub
-                    }
-                }
-            }
-        }
-        return nil
+        return sharedState.findTerrariaContent()
     }
 
     @objc private func dismissSheet() {
@@ -505,11 +473,11 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
     }
 
     @objc private func importTmlTapped() {
-        presentDocumentPicker(for: .tmodloader, types: [UTType.zip], multiSelect: false)
+        presentDocumentPicker(for: .tmodloader, types: [UTType.item], multiSelect: false)
     }
 
     @objc private func importContentTapped() {
-        presentDocumentPicker(for: .terrariaContent, types: [UTType.zip], multiSelect: false)
+        presentDocumentPicker(for: .terrariaContent, types: [UTType.item], multiSelect: false)
     }
 
     @objc private func importModsTapped() {
@@ -518,7 +486,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
 
     private func presentDocumentPicker(for kind: ImportKind, types: [UTType], multiSelect: Bool) {
         activeImport = kind
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types)
         picker.delegate = self
         picker.allowsMultipleSelection = multiSelect
         present(picker, animated: true)
@@ -532,25 +500,20 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         }
 
         let url = urls[0]
-        let dest = (kind == .tmodloader) ? tmlDir : terrariaDir
+        let importKind = (kind == .tmodloader) ? "tml" : "terraria-gog"
         let label = (kind == .tmodloader) ? "tModLoader" : "Terraria Content"
 
         busy = true
         refreshDiagnostics()
-        appendLog("[Import] Extracting \(url.lastPathComponent) -> \(dest.path)...")
-        updateStartupOverlay(title: "Importing \(label)", detail: "Extracting archive...", progress: 0)
+        appendLog("[Import] Extracting \(url.lastPathComponent)...")
+        updateStartupOverlay(title: "Importing \(label)", detail: "Reading archive...", progress: 0)
 
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
             do {
-                let fm = FileManager.default
-                if fm.fileExists(atPath: dest.path) {
-                    try fm.removeItem(at: dest)
-                }
-                try fm.createDirectory(at: dest, withIntermediateDirectories: true)
-                try ZipExtractor.extract(zipURL: url, to: dest) { done, total in
-                    let pct = total > 0 ? (done * 100) / total : 0
+                try self.sharedState.importLocalFiles(kind: importKind, urls: [url]) { msg, pct in
                     DispatchQueue.main.async {
-                        self.updateStartupOverlay(title: "Importing \(label)", detail: "\(done) / \(total) files", progress: pct)
+                        self.updateStartupOverlay(title: "Importing \(label)", detail: msg, progress: pct)
                     }
                 }
                 DispatchQueue.main.async {
@@ -571,28 +534,12 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
     }
 
     private func importModFiles(_ urls: [URL]) {
-        let fm = FileManager.default
-        try? fm.createDirectory(at: modsDir, withIntermediateDirectories: true)
-        var imported = 0
-        var skipped = 0
-        for url in urls {
-            let ext = url.pathExtension.lowercased()
-            if ext != "tmod" && ext != "json" {
-                skipped += 1
-                continue
-            }
-            let dest = modsDir.appendingPathComponent(url.lastPathComponent)
-            do {
-                if fm.fileExists(atPath: dest.path) {
-                    try fm.removeItem(at: dest)
-                }
-                try fm.copyItem(at: url, to: dest)
-                imported += 1
-            } catch {
-                appendLog("[ERR] Failed to import \(url.lastPathComponent): \(error.localizedDescription)")
-            }
+        do {
+            try sharedState.importLocalFiles(kind: "mod", urls: urls) { _, _ in }
+            appendLog("[Import] Imported \(urls.count) mod file(s) into userdata/Mods.")
+        } catch {
+            appendLog("[ERR] Failed to import mod(s): \(error.localizedDescription)")
         }
-        appendLog("[Import] Imported \(imported) mod file(s) into userdata/Mods (skipped \(skipped)).")
         refreshDiagnostics()
     }
 

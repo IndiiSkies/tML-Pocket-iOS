@@ -22,6 +22,8 @@ jobs:
   build-ios-ipa:
     runs-on: macos-15
     timeout-minutes: 45
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -83,10 +85,62 @@ jobs:
           fi
 
       - name: Build unsigned iOS IPA
+        env:
+          IOS_BUILD_NUMBER: ${{ github.run_number }}
         shell: bash
         run: |
           chmod +x ios/scripts/fetch-ios-runtime.sh ios/scripts/build-ipa.sh
           bash ios/scripts/build-ipa.sh
+
+      - name: Generate AltStore / SideStore source.json
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, pathlib
+          ipa = pathlib.Path("build/ios/tMLPocket-ios-unsigned.ipa")
+          size = ipa.stat().st_size
+          repo = os.environ["GITHUB_REPOSITORY"]
+          run_num = os.environ["GITHUB_RUN_NUMBER"]
+          sha = os.environ["GITHUB_SHA"][:7]
+          now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          source = {
+              "name": "tML Pocket iOS",
+              "identifier": "app.com.tmlpocket.ios.source",
+              "subtitle": "tModLoader for iOS (SideStore / AltStore feed)",
+              "website": f"https://github.com/{repo}",
+              "apps": [
+                  {
+                      "name": "tML Pocket",
+                      "bundleIdentifier": "app.com.tmlpocket.ios",
+                      "developerName": "tML Pocket Contributors",
+                      "subtitle": "Play tModLoader on iOS with CoreCLR & Metal.",
+                      "localizedDescription": "Mobile launcher and runtime for tModLoader on iOS (arm64, iOS 15+).",
+                      "iconURL": f"https://raw.githubusercontent.com/{repo}/main/docs/branding/tml-pocket-launcher/current/pocket-launcher-512.png",
+                      "tintColor": "#1E6F50",
+                      "category": "games",
+                      "versions": [
+                          {
+                              "version": "0.1.0",
+                              "buildVersion": str(run_num),
+                              "date": now,
+                              "localizedDescription": f"Build #{run_num} ({sha})",
+                              "downloadURL": f"https://github.com/{repo}/releases/download/ios-latest/tMLPocket-ios-unsigned.ipa",
+                              "size": size,
+                              "minOSVersion": "15.0",
+                          }
+                      ],
+                      "appPermissions": {
+                          "entitlements": [
+                              "get-task-allow",
+                              "com.apple.developer.kernel.extended-virtual-addressing",
+                              "com.apple.developer.kernel.increased-memory-limit",
+                          ]
+                      },
+                  }
+              ],
+          }
+          pathlib.Path("build/ios/source.json").write_text(json.dumps(source, indent=2) + "\n")
+          PY
 
       - name: Upload iOS PoC IPA artifact
         uses: actions/upload-artifact@v4
@@ -95,3 +149,21 @@ jobs:
           path: build/ios/tMLPocket-ios-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish ios-latest GitHub Pre-Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPO="${{ github.repository }}"
+          NOTES="Automated iOS build #${{ github.run_number }} (${GITHUB_SHA::7}). Add source.json in SideStore/AltStore or download tMLPocket-ios-unsigned.ipa directly."
+          if gh release view ios-latest --repo "${REPO}" >/dev/null 2>&1; then
+            gh release edit ios-latest --repo "${REPO}" --title "tML Pocket iOS (Latest)" --notes "${NOTES}"
+            gh release upload ios-latest --repo "${REPO}" build/ios/tMLPocket-ios-unsigned.ipa build/ios/source.json --clobber
+          else
+            gh release create ios-latest --repo "${REPO}" build/ios/tMLPocket-ios-unsigned.ipa build/ios/source.json \
+              --prerelease \
+              --title "tML Pocket iOS (Latest)" \
+              --notes "${NOTES}"
+          fi

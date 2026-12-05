@@ -182,6 +182,9 @@ xcrun --sdk iphoneos swiftc \
     -o "${APP_DIR}/tMLPocket"
 
 cp -f "${REPO_ROOT}/ios/app/Info.plist" "${APP_DIR}/Info.plist"
+if [[ -n "${IOS_BUILD_NUMBER:-}" ]]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${IOS_BUILD_NUMBER}" "${APP_DIR}/Info.plist"
+fi
 printf 'APPL????' > "${APP_DIR}/PkgInfo"
 
 # Verify zero non-system host paths in the main executable or Frameworks.

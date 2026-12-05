@@ -1,141 +1,643 @@
 import Compression
+import Darwin
 import Foundation
 
-/// Minimal ZIP archive extractor using Apple's built-in Compression framework (raw DEFLATE + STORE).
-/// Supports standard tModLoader and Terraria Content ZIP archives without external dependencies.
+/// High-speed streaming ZIP & GOG `.sh` (SFX/makeself) extractor using POSIX pread/write
+/// and Apple's streaming Compression framework (~512 KB RAM total across parallel workers).
 enum ZipExtractor {
+    enum ExtractMode {
+        case raw
+        case terrariaContent
+        case tmodloader
+    }
+
     enum ZipError: LocalizedError {
         case invalidArchive(String)
         case unsupportedCompression(UInt16, String)
         case decompressionFailed(String)
+        case ioError(String)
+        case cancelled
 
         var errorDescription: String? {
             switch self {
-            case .invalidArchive(let detail): return "Invalid ZIP archive: \(detail)"
+            case .invalidArchive(let detail): return "Invalid archive: \(detail)"
             case .unsupportedCompression(let method, let entry): return "Unsupported ZIP compression (\(method)) for \(entry)"
-            case .decompressionFailed(let entry): return "Failed to decompress ZIP entry: \(entry)"
+            case .decompressionFailed(let entry): return "Failed to decompress entry: \(entry)"
+            case .ioError(let detail): return "File I/O error: \(detail)"
+            case .cancelled: return "Import cancelled"
             }
         }
     }
 
-    static func extract(zipURL: URL, to destinationDir: URL, progress: ((Int, Int) -> Void)? = nil) throws {
-        let data = try Data(contentsOf: zipURL, options: .mappedIfSafe)
+    private struct PlannedEntry {
+        let relativePath: String
+        let method: UInt16
+        let compSize: UInt64
+        let uncompSize: UInt64
+        let localHeaderOffset: Int64
+        let isDirectory: Bool
+    }
+
+    private struct RawCdEntry {
+        let cleanName: String
+        let method: UInt16
+        let compSize: UInt64
+        let uncompSize: UInt64
+        let localHeaderOffset: Int64
+        let isDirectory: Bool
+    }
+
+    static func extract(
+        zipURL: URL,
+        to destinationDir: URL,
+        mode: ExtractMode = .raw,
+        cancelled: (() -> Bool)? = nil,
+        progress: ((Int, Int) -> Void)? = nil
+    ) throws {
+        let fd = Darwin.open(zipURL.path, O_RDONLY)
+        if fd < 0 {
+            throw ZipError.ioError("Cannot open archive (\(errno)): \(zipURL.lastPathComponent)")
+        }
+        defer { Darwin.close(fd) }
+
+        var st = stat()
+        if fstat(fd, &st) != 0 {
+            throw ZipError.ioError("Cannot stat archive (\(errno))")
+        }
+        let fileSize = Int64(st.st_size)
+        guard fileSize >= 22 else {
+            throw ZipError.invalidArchive("File is too small to be a ZIP or GOG .sh archive")
+        }
+
+        // 1. Read tail up to 65,557 bytes to locate EOCD (without mapping/allocating the whole file).
+        let tailLen = Int(min(fileSize, 65557))
+        let tailOffset = fileSize - Int64(tailLen)
+        let tailData = try readData(fd: fd, offset: tailOffset, length: tailLen)
+
+        guard let eocdLocalOffset = findEndOfCentralDirectory(in: tailData) else {
+            throw ZipError.invalidArchive("ZIP central directory not found (not a valid ZIP or GOG Linux .sh installer)")
+        }
+        let eocdFileOffset = tailOffset + Int64(eocdLocalOffset)
+
+        var totalEntries = UInt64(readUInt16(tailData, eocdLocalOffset + 10))
+        var cdSize = UInt64(readUInt32(tailData, eocdLocalOffset + 12))
+        var cdOffset = UInt64(readUInt32(tailData, eocdLocalOffset + 16))
+        var actualCdOffset: Int64
+
+        // Support ZIP64 if sentinel values are present and a ZIP64 EOCD Locator precedes EOCD.
+        var zip64Used = false
+        if (totalEntries == 0xFFFF || cdSize == 0xFFFFFFFF || cdOffset == 0xFFFFFFFF),
+           eocdFileOffset >= 20 {
+            let locData = try readData(fd: fd, offset: eocdFileOffset - 20, length: 20)
+            if readUInt32(locData, 0) == 0x07064b50 {
+                let zip64EocdRel = Int64(readUInt64(locData, 8))
+                // Try direct offset first, then probe relative to locator if SFX shifted.
+                var zip64EocdFileOffset = zip64EocdRel
+                if zip64EocdFileOffset < 0 || zip64EocdFileOffset + 56 > fileSize ||
+                    (try? readUInt32(readData(fd: fd, offset: zip64EocdFileOffset, length: 4), 0)) != 0x06064b50 {
+                    // Fallback: ZIP64 EOCD is usually 56 bytes right before the locator.
+                    let candidate = eocdFileOffset - 20 - 56
+                    if candidate >= 0,
+                       (try? readUInt32(readData(fd: fd, offset: candidate, length: 4), 0)) == 0x06064b50 {
+                        zip64EocdFileOffset = candidate
+                    }
+                }
+                if zip64EocdFileOffset >= 0 && zip64EocdFileOffset + 56 <= fileSize {
+                    let z64 = try readData(fd: fd, offset: zip64EocdFileOffset, length: 56)
+                    if readUInt32(z64, 0) == 0x06064b50 {
+                        totalEntries = readUInt64(z64, 32)
+                        cdSize = readUInt64(z64, 40)
+                        cdOffset = readUInt64(z64, 48)
+                        actualCdOffset = zip64EocdFileOffset - Int64(cdSize)
+                        zip64Used = true
+                    } else {
+                        actualCdOffset = eocdFileOffset - Int64(cdSize)
+                    }
+                } else {
+                    actualCdOffset = eocdFileOffset - Int64(cdSize)
+                }
+            } else {
+                actualCdOffset = eocdFileOffset - Int64(cdSize)
+            }
+        } else {
+            actualCdOffset = eocdFileOffset - Int64(cdSize)
+        }
+
+        // Compute SFX base offset (handles GOG makeself/MojoSetup .sh installers cleanly).
+        var baseOffset: Int64 = 0
+        if actualCdOffset >= 0 && actualCdOffset + 4 <= fileSize,
+           let sigData = try? readData(fd: fd, offset: actualCdOffset, length: 4),
+           readUInt32(sigData, 0) == 0x02014b50 {
+            baseOffset = actualCdOffset - Int64(cdOffset)
+        } else if Int64(cdOffset) >= 0 && Int64(cdOffset) + 4 <= fileSize,
+                  let sigData = try? readData(fd: fd, offset: Int64(cdOffset), length: 4),
+                  readUInt32(sigData, 0) == 0x02014b50 {
+            actualCdOffset = Int64(cdOffset)
+            baseOffset = 0
+        } else {
+            throw ZipError.invalidArchive("Central directory signature mismatch (zip64=\(zip64Used))")
+        }
+
+        guard baseOffset >= 0, cdSize > 0, cdSize <= 512 * 1024 * 1024,
+              actualCdOffset + Int64(cdSize) <= fileSize else {
+            throw ZipError.invalidArchive("Invalid central directory bounds")
+        }
+
+        // 2. Read entire central directory in one I/O and parse entries.
+        let cdData = try readData(fd: fd, offset: actualCdOffset, length: Int(cdSize))
+        var rawEntries: [RawCdEntry] = []
+        rawEntries.reserveCapacity(Int(min(totalEntries, 65536)))
+
+        var cursor = 0
+        while cursor < cdData.count {
+            guard cursor + 46 <= cdData.count, readUInt32(cdData, cursor) == 0x02014b50 else {
+                throw ZipError.invalidArchive("Corrupt central directory entry at \(cursor)")
+            }
+
+            let method = readUInt16(cdData, cursor + 10)
+            var compSize = UInt64(readUInt32(cdData, cursor + 20))
+            var uncompSize = UInt64(readUInt32(cdData, cursor + 24))
+            let nameLen = Int(readUInt16(cdData, cursor + 28))
+            let extraLen = Int(readUInt16(cdData, cursor + 30))
+            let commentLen = Int(readUInt16(cdData, cursor + 32))
+            let externalAttr = readUInt32(cdData, cursor + 38)
+            var localHeaderOffset = Int64(readUInt32(cdData, cursor + 42))
+
+            let nameStart = cursor + 46
+            let extraStart = nameStart + nameLen
+            let nextCursor = extraStart + extraLen + commentLen
+            guard nextCursor <= cdData.count else {
+                throw ZipError.invalidArchive("Truncated central directory entry")
+            }
+
+            // Parse ZIP64 extra field (0x0001) if any 32-bit fields are 0xFFFFFFFF.
+            if compSize == 0xFFFFFFFF || uncompSize == 0xFFFFFFFF || localHeaderOffset == 0xFFFFFFFF {
+                parseZip64Extra(
+                    in: cdData,
+                    start: extraStart,
+                    length: extraLen,
+                    uncompSize: &uncompSize,
+                    compSize: &compSize,
+                    localHeaderOffset: &localHeaderOffset
+                )
+            }
+
+            let rawName = String(data: cdData[nameStart..<extraStart], encoding: .utf8)
+                ?? String(data: cdData[nameStart..<extraStart], encoding: .isoLatin1)
+                ?? ""
+            cursor = nextCursor
+
+            // Reject symlinks and unsafe paths.
+            let unixMode = (externalAttr >> 16) & 0xF000
+            if unixMode == 0xA000 { continue }
+
+            let clean = rawName.replacingOccurrences(of: "\\", with: "/")
+            if clean.isEmpty || clean.hasPrefix("/") { continue }
+            let parts = clean.split(separator: "/", omittingEmptySubsequences: false)
+            if parts.contains("..") || parts.contains(".") { continue }
+
+            let isDir = clean.hasSuffix("/")
+            let normalized = isDir ? String(clean.dropLast()) : clean
+            if normalized.isEmpty { continue }
+
+            rawEntries.append(RawCdEntry(
+                cleanName: normalized,
+                method: method,
+                compSize: compSize,
+                uncompSize: uncompSize,
+                localHeaderOffset: localHeaderOffset,
+                isDirectory: isDir
+            ))
+        }
+
+        // 3. Filter and remap paths according to ExtractMode before writing anything to disk.
+        let planned = try planEntries(rawEntries, mode: mode)
+        if planned.isEmpty {
+            throw ZipError.invalidArchive("No matching files found in archive")
+        }
+
+        // 4. Create destination and pre-create every unique parent directory once.
         let fm = FileManager.default
         try fm.createDirectory(at: destinationDir, withIntermediateDirectories: true)
 
-        guard let eocdOffset = findEndOfCentralDirectory(in: data) else {
-            throw ZipError.invalidArchive("End of central directory record not found")
+        let rootPath = destinationDir.standardizedFileURL.path
+        var createdDirs = Set<String>([rootPath])
+
+        for entry in planned {
+            if cancelled?() == true { throw ZipError.cancelled }
+            let outURL = destinationDir.appendingPathComponent(entry.relativePath).standardizedFileURL
+            let parentPath = entry.isDirectory ? outURL.path : outURL.deletingLastPathComponent().path
+            guard parentPath == rootPath || parentPath.hasPrefix(rootPath + "/") else { continue }
+            if createdDirs.insert(parentPath).inserted {
+                try fm.createDirectory(atPath: parentPath, withIntermediateDirectories: true)
+            }
         }
 
-        let totalEntries = Int(readUInt16(data, eocdOffset + 10))
-        let cdOffset = Int(readUInt32(data, eocdOffset + 16))
+        let files = planned.filter { !$0.isDirectory }
+        let totalFiles = files.count
+        if totalFiles == 0 {
+            progress?(1, 1)
+            return
+        }
 
-        var cursor = cdOffset
-        var extracted = 0
-        let canonicalRoot = destinationDir.standardizedFileURL.path + "/"
+        // Validate compression methods upfront.
+        for file in files {
+            if file.method != 0 && file.method != 8 {
+                throw ZipError.unsupportedCompression(file.method, file.relativePath)
+            }
+        }
 
-        for _ in 0..<totalEntries {
-            guard cursor + 46 <= data.count, readUInt32(data, cursor) == 0x02014b50 else {
-                throw ZipError.invalidArchive("Corrupt central directory entry at offset \(cursor)")
+        // 5. Extract all files in parallel with bounded worker buffers (~512 KB total RAM).
+        let workerCount = min(max(2, ProcessInfo.processInfo.activeProcessorCount), 4)
+        let lock = NSLock()
+        var nextIndex = 0
+        var completed = 0
+        var lastReportedPct = -1
+        var lastReportTime = CFAbsoluteTimeGetCurrent()
+        var firstError: Error?
+
+        progress?(0, totalFiles)
+
+        DispatchQueue.concurrentPerform(iterations: workerCount) { _ in
+            let chunkSize = 64 * 1024
+            let srcBuf = UnsafeMutablePointer<UInt8>.allocate(capacity: chunkSize)
+            let dstBuf = UnsafeMutablePointer<UInt8>.allocate(capacity: chunkSize)
+            let headerBuf = UnsafeMutablePointer<UInt8>.allocate(capacity: 30)
+            defer {
+                srcBuf.deallocate()
+                dstBuf.deallocate()
+                headerBuf.deallocate()
             }
 
-            let method = readUInt16(data, cursor + 10)
-            let compSize = Int(readUInt32(data, cursor + 20))
-            let uncompSize = Int(readUInt32(data, cursor + 24))
-            let nameLen = Int(readUInt16(data, cursor + 28))
-            let extraLen = Int(readUInt16(data, cursor + 30))
-            let commentLen = Int(readUInt16(data, cursor + 32))
-            let localHeaderOffset = Int(readUInt32(data, cursor + 42))
-
-            let nameStart = cursor + 46
-            guard nameStart + nameLen <= data.count else {
-                throw ZipError.invalidArchive("Truncated entry name")
-            }
-            let rawName = String(data: data[nameStart..<(nameStart + nameLen)], encoding: .utf8) ?? ""
-            cursor = nameStart + nameLen + extraLen + commentLen
-
-            // Reject absolute paths and path traversal.
-            let cleanName = rawName.replacingOccurrences(of: "\\", with: "/")
-            if cleanName.isEmpty || cleanName.hasPrefix("/") || cleanName.contains("..") {
-                continue
-            }
-
-            let outURL = destinationDir.appendingPathComponent(cleanName).standardizedFileURL
-            guard outURL.path.hasPrefix(canonicalRoot) || outURL.path == destinationDir.standardizedFileURL.path else {
-                continue
-            }
-
-            if cleanName.hasSuffix("/") {
-                try fm.createDirectory(at: outURL, withIntermediateDirectories: true)
-                extracted += 1
-                progress?(extracted, totalEntries)
-                continue
-            }
-
-            guard localHeaderOffset + 30 <= data.count, readUInt32(data, localHeaderOffset) == 0x04034b50 else {
-                throw ZipError.invalidArchive("Missing local header for \(cleanName)")
-            }
-            let localNameLen = Int(readUInt16(data, localHeaderOffset + 26))
-            let localExtraLen = Int(readUInt16(data, localHeaderOffset + 28))
-            let dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen
-            let dataEnd = dataStart + compSize
-            guard dataEnd <= data.count else {
-                throw ZipError.invalidArchive("Truncated payload for \(cleanName)")
-            }
-
-            try fm.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-
-            let payload: Data
-            if method == 0 {
-                payload = data[dataStart..<dataEnd]
-            } else if method == 8 {
-                if uncompSize == 0 {
-                    payload = Data()
-                } else {
-                    payload = try inflateRaw(data[dataStart..<dataEnd], expectedSize: uncompSize, entry: cleanName)
+            while true {
+                if cancelled?() == true {
+                    lock.lock()
+                    if firstError == nil { firstError = ZipError.cancelled }
+                    lock.unlock()
+                    return
                 }
-            } else {
-                throw ZipError.unsupportedCompression(method, cleanName)
-            }
 
-            try payload.write(to: outURL, options: .atomic)
-            extracted += 1
-            if extracted % 25 == 0 || extracted == totalEntries {
-                progress?(extracted, totalEntries)
+                let idx: Int
+                lock.lock()
+                if firstError != nil || nextIndex >= totalFiles {
+                    lock.unlock()
+                    return
+                }
+                idx = nextIndex
+                nextIndex += 1
+                lock.unlock()
+
+                let entry = files[idx]
+                let outPath = rootPath + "/" + entry.relativePath
+                do {
+                    try extractSingleFile(
+                        fd: fd,
+                        baseOffset: baseOffset,
+                        entry: entry,
+                        outPath: outPath,
+                        srcBuf: srcBuf,
+                        dstBuf: dstBuf,
+                        headerBuf: headerBuf,
+                        chunkSize: chunkSize,
+                        cancelled: cancelled
+                    )
+                } catch {
+                    lock.lock()
+                    if firstError == nil { firstError = error }
+                    lock.unlock()
+                    return
+                }
+
+                lock.lock()
+                completed += 1
+                let done = completed
+                let pct = (done * 100) / totalFiles
+                let now = CFAbsoluteTimeGetCurrent()
+                let shouldReport = (done == totalFiles) || (pct != lastReportedPct && now - lastReportTime >= 0.20)
+                if shouldReport {
+                    lastReportedPct = pct
+                    lastReportTime = now
+                }
+                lock.unlock()
+
+                if shouldReport {
+                    progress?(done, totalFiles)
+                }
             }
+        }
+
+        if let err = firstError {
+            throw err
         }
     }
 
-    private static func inflateRaw(_ slice: Data, expectedSize: Int, entry: String) throws -> Data {
-        var output = Data(count: expectedSize)
-        let decodedCount: Int = slice.withUnsafeBytes { srcRaw in
-            output.withUnsafeMutableBytes { dstRaw in
-                guard let srcPtr = srcRaw.bindMemory(to: UInt8.self).baseAddress,
-                      let dstPtr = dstRaw.bindMemory(to: UInt8.self).baseAddress else {
-                    return 0
+    private static func planEntries(_ raw: [RawCdEntry], mode: ExtractMode) throws -> [PlannedEntry] {
+        switch mode {
+        case .raw:
+            return raw.map {
+                PlannedEntry(
+                    relativePath: $0.cleanName,
+                    method: $0.method,
+                    compSize: $0.compSize,
+                    uncompSize: $0.uncompSize,
+                    localHeaderOffset: $0.localHeaderOffset,
+                    isDirectory: $0.isDirectory
+                )
+            }
+
+        case .terrariaContent:
+            // Prefer .../Content/Images/... at any depth, mapping <prefix>/Content/... -> Content/...
+            var bestContentPrefix: String? = nil
+            var bestContentDepth = Int.max
+            var bestImagesPrefix: String? = nil
+            var bestImagesDepth = Int.max
+
+            for entry in raw where !entry.isDirectory {
+                let parts = entry.cleanName.split(separator: "/").map(String.init)
+                let lower = parts.map { $0.lowercased() }
+                if let cIdx = lower.firstIndex(of: "content"),
+                   cIdx + 1 < lower.count,
+                   lower[cIdx + 1] == "images" {
+                    if cIdx < bestContentDepth {
+                        bestContentDepth = cIdx
+                        bestContentPrefix = cIdx == 0 ? "Content/" : parts[0...cIdx].joined(separator: "/") + "/"
+                    }
+                } else if let iIdx = lower.firstIndex(of: "images") {
+                    if iIdx < bestImagesDepth {
+                        bestImagesDepth = iIdx
+                        bestImagesPrefix = iIdx == 0 ? "" : parts[0..<iIdx].joined(separator: "/") + "/"
+                    }
                 }
-                return compression_decode_buffer(
-                    dstPtr,
-                    expectedSize,
-                    srcPtr,
-                    slice.count,
-                    nil,
-                    COMPRESSION_ZLIB
+            }
+
+            if let prefix = bestContentPrefix {
+                return raw.compactMap { entry -> PlannedEntry? in
+                    if entry.isDirectory { return nil }
+                    if entry.cleanName.hasPrefix(prefix) {
+                        let tail = String(entry.cleanName.dropFirst(prefix.count))
+                        guard !tail.isEmpty else { return nil }
+                        return PlannedEntry(
+                            relativePath: "Content/" + tail,
+                            method: entry.method,
+                            compSize: entry.compSize,
+                            uncompSize: entry.uncompSize,
+                            localHeaderOffset: entry.localHeaderOffset,
+                            isDirectory: false
+                        )
+                    }
+                    return nil
+                }
+            }
+
+            if let prefix = bestImagesPrefix {
+                return raw.compactMap { entry -> PlannedEntry? in
+                    if entry.isDirectory { return nil }
+                    let tail: String
+                    if prefix.isEmpty {
+                        tail = entry.cleanName
+                    } else if entry.cleanName.hasPrefix(prefix) {
+                        tail = String(entry.cleanName.dropFirst(prefix.count))
+                    } else {
+                        return nil
+                    }
+                    guard !tail.isEmpty else { return nil }
+                    return PlannedEntry(
+                        relativePath: "Content/" + tail,
+                        method: entry.method,
+                        compSize: entry.compSize,
+                        uncompSize: entry.uncompSize,
+                        localHeaderOffset: entry.localHeaderOffset,
+                        isDirectory: false
+                    )
+                }
+            }
+
+            throw ZipError.invalidArchive("Archive does not contain Terraria Content/Images resources")
+
+        case .tmodloader:
+            var bestPrefix: String? = nil
+            var bestDepth = Int.max
+            for entry in raw where !entry.isDirectory {
+                let parts = entry.cleanName.split(separator: "/").map(String.init)
+                if parts.last?.lowercased() == "tmodloader.dll" {
+                    let depth = parts.count - 1
+                    if depth < bestDepth {
+                        bestDepth = depth
+                        bestPrefix = depth == 0 ? "" : parts[0..<depth].joined(separator: "/") + "/"
+                    }
+                }
+            }
+            guard let prefix = bestPrefix else {
+                throw ZipError.invalidArchive("Archive does not contain tModLoader.dll")
+            }
+            return raw.compactMap { entry -> PlannedEntry? in
+                if entry.isDirectory { return nil }
+                let rel: String
+                if prefix.isEmpty {
+                    rel = entry.cleanName
+                } else if entry.cleanName.hasPrefix(prefix) {
+                    rel = String(entry.cleanName.dropFirst(prefix.count))
+                } else {
+                    return nil
+                }
+                guard !rel.isEmpty else { return nil }
+                return PlannedEntry(
+                    relativePath: rel,
+                    method: entry.method,
+                    compSize: entry.compSize,
+                    uncompSize: entry.uncompSize,
+                    localHeaderOffset: entry.localHeaderOffset,
+                    isDirectory: false
                 )
             }
         }
-        guard decodedCount == expectedSize else {
-            throw ZipError.decompressionFailed("\(entry) (decoded \(decodedCount) of \(expectedSize))")
+    }
+
+    private static func extractSingleFile(
+        fd: Int32,
+        baseOffset: Int64,
+        entry: PlannedEntry,
+        outPath: String,
+        srcBuf: UnsafeMutablePointer<UInt8>,
+        dstBuf: UnsafeMutablePointer<UInt8>,
+        headerBuf: UnsafeMutablePointer<UInt8>,
+        chunkSize: Int,
+        cancelled: (() -> Bool)?
+    ) throws {
+        let localOffset = baseOffset + entry.localHeaderOffset
+        try preadExact(fd: fd, offset: localOffset, buffer: headerBuf, length: 30)
+
+        let sig = UInt32(headerBuf[0])
+            | (UInt32(headerBuf[1]) << 8)
+            | (UInt32(headerBuf[2]) << 16)
+            | (UInt32(headerBuf[3]) << 24)
+        guard sig == 0x04034b50 else {
+            throw ZipError.invalidArchive("Missing local header for \(entry.relativePath)")
         }
-        return output
+
+        let localNameLen = Int(UInt16(headerBuf[26]) | (UInt16(headerBuf[27]) << 8))
+        let localExtraLen = Int(UInt16(headerBuf[28]) | (UInt16(headerBuf[29]) << 8))
+        let dataStart = localOffset + 30 + Int64(localNameLen) + Int64(localExtraLen)
+
+        let outFd = Darwin.open(outPath, O_WRONLY | O_CREAT | O_TRUNC, mode_t(0o644))
+        if outFd < 0 {
+            throw ZipError.ioError("Failed to create \(entry.relativePath) (errno \(errno))")
+        }
+        defer { Darwin.close(outFd) }
+
+        if entry.uncompSize == 0 && entry.compSize == 0 {
+            return
+        }
+
+        if entry.method == 0 {
+            var remaining = entry.compSize
+            var offset = dataStart
+            while remaining > 0 {
+                if cancelled?() == true { throw ZipError.cancelled }
+                let toRead = Int(min(UInt64(chunkSize), remaining))
+                try preadExact(fd: fd, offset: offset, buffer: srcBuf, length: toRead)
+                try writeAll(fd: outFd, buffer: srcBuf, length: toRead)
+                offset += Int64(toRead)
+                remaining -= UInt64(toRead)
+            }
+            return
+        }
+
+        // Streaming raw DEFLATE decompression via Apple Compression framework.
+        let streamPtr = UnsafeMutablePointer<compression_stream>.allocate(capacity: 1)
+        defer { streamPtr.deallocate() }
+        guard compression_stream_init(streamPtr, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) != COMPRESSION_STATUS_ERROR else {
+            throw ZipError.decompressionFailed(entry.relativePath)
+        }
+        defer { compression_stream_destroy(streamPtr) }
+
+        streamPtr.pointee.dst_ptr = dstBuf
+        streamPtr.pointee.dst_size = chunkSize
+        streamPtr.pointee.src_ptr = UnsafePointer(srcBuf)
+        streamPtr.pointee.src_size = 0
+
+        var remainingComp = entry.compSize
+        var offset = dataStart
+        var totalOut: UInt64 = 0
+
+        while true {
+            if cancelled?() == true { throw ZipError.cancelled }
+            if streamPtr.pointee.src_size == 0 && remainingComp > 0 {
+                let toRead = Int(min(UInt64(chunkSize), remainingComp))
+                try preadExact(fd: fd, offset: offset, buffer: srcBuf, length: toRead)
+                offset += Int64(toRead)
+                remainingComp -= UInt64(toRead)
+                streamPtr.pointee.src_ptr = UnsafePointer(srcBuf)
+                streamPtr.pointee.src_size = toRead
+            }
+
+            let flags: Int32 = (remainingComp == 0) ? Int32(COMPRESSION_STREAM_FINALIZE.rawValue) : 0
+            let status = compression_stream_process(streamPtr, flags)
+            let produced = chunkSize - streamPtr.pointee.dst_size
+            if produced > 0 {
+                try writeAll(fd: outFd, buffer: dstBuf, length: produced)
+                totalOut += UInt64(produced)
+                streamPtr.pointee.dst_ptr = dstBuf
+                streamPtr.pointee.dst_size = chunkSize
+            }
+
+            if status == COMPRESSION_STATUS_END {
+                break
+            }
+            if status == COMPRESSION_STATUS_ERROR {
+                throw ZipError.decompressionFailed(entry.relativePath)
+            }
+        }
+
+        if totalOut != entry.uncompSize {
+            throw ZipError.decompressionFailed("\(entry.relativePath) (decoded \(totalOut) of \(entry.uncompSize))")
+        }
+    }
+
+    // MARK: - POSIX I/O & Binary Helpers
+
+    private static func readData(fd: Int32, offset: Int64, length: Int) throws -> Data {
+        var data = Data(count: length)
+        try data.withUnsafeMutableBytes { raw in
+            guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else {
+                throw ZipError.ioError("Failed to bind buffer")
+            }
+            try preadExact(fd: fd, offset: offset, buffer: ptr, length: length)
+        }
+        return data
+    }
+
+    private static func preadExact(fd: Int32, offset: Int64, buffer: UnsafeMutablePointer<UInt8>, length: Int) throws {
+        var total = 0
+        while total < length {
+            let n = Darwin.pread(fd, buffer.advanced(by: total), length - total, off_t(offset + Int64(total)))
+            if n < 0 {
+                if errno == EINTR { continue }
+                throw ZipError.ioError("Read error (\(errno)) at offset \(offset + Int64(total))")
+            }
+            if n == 0 {
+                throw ZipError.invalidArchive("Unexpected end of file at offset \(offset + Int64(total))")
+            }
+            total += n
+        }
+    }
+
+    private static func writeAll(fd: Int32, buffer: UnsafePointer<UInt8>, length: Int) throws {
+        var total = 0
+        while total < length {
+            let n = Darwin.write(fd, buffer.advanced(by: total), length - total)
+            if n < 0 {
+                if errno == EINTR { continue }
+                throw ZipError.ioError("Write error (\(errno))")
+            }
+            total += n
+        }
+    }
+
+    private static func parseZip64Extra(
+        in data: Data,
+        start: Int,
+        length: Int,
+        uncompSize: inout UInt64,
+        compSize: inout UInt64,
+        localHeaderOffset: inout Int64
+    ) {
+        var pos = start
+        let end = start + length
+        while pos + 4 <= end {
+            let headerId = readUInt16(data, pos)
+            let fieldSize = Int(readUInt16(data, pos + 2))
+            let bodyStart = pos + 4
+            let bodyEnd = bodyStart + fieldSize
+            if bodyEnd > end { break }
+            if headerId == 0x0001 {
+                var f = bodyStart
+                if uncompSize == 0xFFFFFFFF && f + 8 <= bodyEnd {
+                    uncompSize = readUInt64(data, f)
+                    f += 8
+                }
+                if compSize == 0xFFFFFFFF && f + 8 <= bodyEnd {
+                    compSize = readUInt64(data, f)
+                    f += 8
+                }
+                if localHeaderOffset == 0xFFFFFFFF && f + 8 <= bodyEnd {
+                    localHeaderOffset = Int64(readUInt64(data, f))
+                }
+                return
+            }
+            pos = bodyEnd
+        }
     }
 
     private static func findEndOfCentralDirectory(in data: Data) -> Int? {
-        let minOffset = max(0, data.count - 65557)
+        guard data.count >= 22 else { return nil }
         var i = data.count - 22
-        while i >= minOffset {
+        while i >= 0 {
             if readUInt32(data, i) == 0x06054b50 {
-                return i
+                let commentLen = Int(readUInt16(data, i + 20))
+                if i + 22 + commentLen == data.count {
+                    return i
+                }
             }
             i -= 1
         }
@@ -143,13 +645,24 @@ enum ZipExtractor {
     }
 
     private static func readUInt16(_ data: Data, _ offset: Int) -> UInt16 {
-        UInt16(data[offset]) | (UInt16(data[offset + 1]) << 8)
+        let base = data.startIndex + offset
+        return UInt16(data[base]) | (UInt16(data[base + 1]) << 8)
     }
 
     private static func readUInt32(_ data: Data, _ offset: Int) -> UInt32 {
-        UInt32(data[offset])
-            | (UInt32(data[offset + 1]) << 8)
-            | (UInt32(data[offset + 2]) << 16)
-            | (UInt32(data[offset + 3]) << 24)
+        let base = data.startIndex + offset
+        return UInt32(data[base])
+            | (UInt32(data[base + 1]) << 8)
+            | (UInt32(data[base + 2]) << 16)
+            | (UInt32(data[base + 3]) << 24)
+    }
+
+    private static func readUInt64(_ data: Data, _ offset: Int) -> UInt64 {
+        let base = data.startIndex + offset
+        var val: UInt64 = 0
+        for shift in 0..<8 {
+            val |= UInt64(data[base + shift]) << (shift * 8)
+        }
+        return val
     }
 }

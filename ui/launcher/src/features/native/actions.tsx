@@ -28,56 +28,66 @@ export function useNativeActions(launcher: LauncherContextValue) {
   const importFile = (
     kind: 'terraria-steam' | 'terraria-gog' | 'tml' | 'mod' | 'texture' | 'patch' | 'pack',
   ) => {
+    const isIos =
+      (window as { LauncherNative?: { platform?: string } }).LauncherNative?.platform === 'ios';
+    const showImportError = (failure: unknown) =>
+      openDialog({
+        title: t('导入失败'),
+        description: t('无法导入所选文件，请查看具体原因后重新选择。'),
+        body: (
+          <pre className="native-log" role="alert" tabIndex={0}>
+            {failure instanceof Error && failure.message.trim()
+              ? t(failure.message)
+              : t('操作失败，未提供错误详情。')}
+          </pre>
+        ),
+        actions: (
+          <>
+            <Button onClick={() => closeDialog()}>{t('关闭')}</Button>
+            <Button onClick={() => importFile(kind)}>{t('重新选择')}</Button>
+          </>
+        ),
+      });
+    const handleImported = (imported: unknown) => {
+      if (!imported) return;
+      if (kind === 'terraria-steam' && !isIos) {
+        openDialog({
+          title: t('Steam 资源已导入'),
+          description: t(
+            '启动前需要登录拥有 Terraria 的 Steam 账户。每次启动都会在线验证游戏所有权。',
+          ),
+          actions: (
+            <Button
+              onClick={() => {
+                closeDialog(false);
+                openSteam();
+              }}
+            >
+              {t('前往 Steam')}
+            </Button>
+          ),
+        });
+      } else {
+        if (kind === 'texture') window.dispatchEvent(new Event('launcher-textures-imported'));
+        notify(
+          kind === 'terraria-gog'
+            ? t('GOG 资源已导入并校验，无需登录即可启动。')
+            : t('文件已导入并校验。'),
+          '配置',
+        );
+      }
+    };
+    if (isIos) {
+      void nativeRequest('import.pick', { kind })
+        .then(handleImported)
+        .catch(showImportError);
+      return;
+    }
     browse({
       kind,
       choose: (files) => nativeRequest('import', { kind, files }),
-      failed: (failure) =>
-        openDialog({
-          title: t('导入失败'),
-          description: t('无法导入所选文件，请查看具体原因后重新选择。'),
-          body: (
-            <pre className="native-log" role="alert" tabIndex={0}>
-              {failure instanceof Error && failure.message.trim()
-                ? t(failure.message)
-                : t('操作失败，未提供错误详情。')}
-            </pre>
-          ),
-          actions: (
-            <>
-              <Button onClick={() => closeDialog()}>{t('关闭')}</Button>
-              <Button onClick={() => importFile(kind)}>{t('重新选择')}</Button>
-            </>
-          ),
-        }),
-      complete: (imported) => {
-        if (!imported) return;
-        if (kind === 'terraria-steam') {
-          openDialog({
-            title: t('Steam 资源已导入'),
-            description: t(
-              '启动前需要登录拥有 Terraria 的 Steam 账户。每次启动都会在线验证游戏所有权。',
-            ),
-            actions: (
-              <Button
-                onClick={() => {
-                  closeDialog(false);
-                  openSteam();
-                }}
-              >
-                {t('前往 Steam')}
-              </Button>
-            ),
-          });
-        } else {
-          if (kind === 'texture') window.dispatchEvent(new Event('launcher-textures-imported'));
-          notify(
-            kind === 'terraria-gog'
-              ? t('GOG 资源已导入并校验，无需登录即可启动。')
-              : t('文件已导入并校验。'),
-            '配置',
-          );
-        }
-      },
+      failed: showImportError,
+      complete: handleImported,
     });
   };
   const importInfo = (kind: 'terraria' | 'tml' | 'mod' | 'patch' | 'pack') => {

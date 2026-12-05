@@ -30,6 +30,7 @@ final class IosLauncherState {
     private var preferences: [String: Any] = [:]
     private var releaseCache: [String: CachedRelease] = [:]
     private var activeDownloadTask: URLSessionDownloadTask?
+    private var downloadProgressObservation: NSKeyValueObservation?
     private var cancelFlag = false
 
     // Live operation state mirrored into NativeSnapshot.
@@ -58,6 +59,13 @@ final class IosLauncherState {
         try? fm.createDirectory(at: terrariaDir.appendingPathComponent("Content", isDirectory: true), withIntermediateDirectories: true)
         try? fm.createDirectory(at: modsDir, withIntermediateDirectories: true)
         try? fm.createDirectory(at: modPacksDir, withIntermediateDirectories: true)
+
+        // Clean up any abandoned import/backup staging folders from an interrupted run.
+        if let stale = try? fm.contentsOfDirectory(at: gamesDir, includingPropertiesForKeys: nil) {
+            for item in stale where item.lastPathComponent.hasPrefix(".import-") || item.lastPathComponent.hasPrefix(".backup-") {
+                try? fm.removeItem(at: item)
+            }
+        }
 
         loadPreferences()
     }
@@ -203,26 +211,48 @@ final class IosLauncherState {
         return "v2024+ (Local)"
     }
 
+    private func hasImagesContent(at candidate: URL) -> Bool {
+        let fm = FileManager.default
+        let images = candidate.appendingPathComponent("Images", isDirectory: true)
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: images.path, isDirectory: &isDir), isDir.boolValue else {
+            return false
+        }
+        if let sub = try? fm.contentsOfDirectory(atPath: images.path), !sub.isEmpty {
+            return true
+        }
+        return false
+    }
+
     func findTerrariaContent() -> URL? {
         let fm = FileManager.default
-        let candidates = [
+        let fastCandidates = [
             terrariaDir.appendingPathComponent("Content", isDirectory: true),
             terrariaDir
         ]
-        for candidate in candidates {
-            let images = candidate.appendingPathComponent("Images", isDirectory: true)
-            var isDir: ObjCBool = false
-            if fm.fileExists(atPath: images.path, isDirectory: &isDir), isDir.boolValue {
+        for candidate in fastCandidates {
+            if hasImagesContent(at: candidate) {
                 return candidate
             }
         }
-        if let items = try? fm.contentsOfDirectory(at: terrariaDir, includingPropertiesForKeys: nil) {
-            for item in items {
-                for sub in [item, item.appendingPathComponent("Content", isDirectory: true)] {
-                    let images = sub.appendingPathComponent("Images", isDirectory: true)
-                    var isDir: ObjCBool = false
-                    if fm.fileExists(atPath: images.path, isDirectory: &isDir), isDir.boolValue {
-                        return sub
+        let baseComponents = terrariaDir.standardizedFileURL.pathComponents.count
+        if let enumerator = fm.enumerator(
+            at: terrariaDir,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            for case let url as URL in enumerator {
+                let depth = url.standardizedFileURL.pathComponents.count - baseComponents
+                if depth > 4 {
+                    enumerator.skipDescendants()
+                    continue
+                }
+                if url.lastPathComponent.lowercased() == "images" {
+                    let vals = try? url.resourceValues(forKeys: [.isDirectoryKey])
+                    if vals?.isDirectory == true,
+                       let sub = try? fm.contentsOfDirectory(atPath: url.path),
+                       !sub.isEmpty {
+                        return url.deletingLastPathComponent()
                     }
                 }
             }
@@ -418,6 +448,7 @@ final class IosLauncherState {
         let tmlVer = installedTmlVersion()
         let hasContent = findTerrariaContent() != nil
         let ready = (tmlVer != nil) && hasContent
+        let savedSource = (readPreferences()["terrariaSource"] as? String) ?? "gog"
 
         var installedVersions: [[String: Any]] = []
         if let ver = tmlVer {
@@ -432,7 +463,7 @@ final class IosLauncherState {
         var installedTerraria: [[String: Any]] = []
         if hasContent {
             installedTerraria.append([
-                "source": "gog",
+                "source": savedSource,
                 "version": "Content Ready",
                 "active": true,
                 "hasPeTextures": false
@@ -449,7 +480,7 @@ final class IosLauncherState {
         let errorVal: Any = jsonNullable(lastError)
         let stageVal: Any = jsonNullable(launchStage)
         let terrariaVal: Any = jsonNullable(hasContent ? "Content Ready" : nil)
-        let terrariaSourceVal: Any = jsonNullable(hasContent ? "gog" : nil)
+        let terrariaSourceVal: Any = jsonNullable(hasContent ? savedSource : nil)
         let tmlVal: Any = jsonNullable(tmlVer)
 
         let localeId = Locale.preferredLanguages.first ?? "en"
@@ -600,33 +631,72 @@ final class IosLauncherState {
         return ["entries": page, "total": total, "hasMore": end < total]
     }
 
+    func withReadableFile(_ url: URL, body: (URL) throws -> Void) throws {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        var coordError: NSError?
+        var bodyError: Error?
+        let coordinator = NSFileCoordinator()
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordError) { readableURL in
+            do {
+                try body(readableURL)
+            } catch {
+                bodyError = error
+            }
+        }
+        if let bodyError = bodyError { throw bodyError }
+        if let coordError = coordError { throw coordError }
+    }
+
     func importLocalFiles(kind: String, urls: [URL], progress: @escaping (String, Int) -> Void) throws {
         guard !urls.isEmpty else { return }
         let fm = FileManager.default
+        cancelFlag = false
 
         switch kind {
         case "tml":
             let url = urls[0]
-            try extractZip(url, to: tmlDir, label: "tModLoader", progress: progress)
+            try extractArchive(url, to: tmlDir, mode: .tmodloader, label: "tModLoader", progress: progress)
             try? "Local ZIP".write(to: tmlDir.appendingPathComponent(".version"), atomically: true, encoding: .utf8)
         case "terraria-steam", "terraria-gog", "terraria":
             let url = urls[0]
-            try extractZip(url, to: terrariaDir, label: "Terraria Content", progress: progress)
+            let sourceTag = (kind == "terraria-steam") ? "steam" : "gog"
+            let label = (kind == "terraria-gog") ? "Terraria (GOG)" : "Terraria Content"
+            try extractArchive(url, to: terrariaDir, mode: .terrariaContent, label: label, progress: progress)
+            updatePreferences(["terrariaSource": sourceTag])
+        case "texture":
+            let packsDir = userdataDir.appendingPathComponent("ResourcePacks", isDirectory: true)
+            try fm.createDirectory(at: packsDir, withIntermediateDirectories: true)
+            for url in urls where url.pathExtension.lowercased() == "zip" {
+                try withReadableFile(url) { readableURL in
+                    let dest = packsDir.appendingPathComponent(readableURL.lastPathComponent)
+                    if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+                    try fm.copyItem(at: readableURL, to: dest)
+                }
+            }
         case "mod":
             try fm.createDirectory(at: modsDir, withIntermediateDirectories: true)
             for url in urls {
                 let ext = url.pathExtension.lowercased()
                 guard ext == "tmod" || ext == "json" else { continue }
-                let dest = modsDir.appendingPathComponent(url.lastPathComponent)
-                if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
-                try fm.copyItem(at: url, to: dest)
+                try withReadableFile(url) { readableURL in
+                    let dest = modsDir.appendingPathComponent(readableURL.lastPathComponent)
+                    if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+                    try fm.copyItem(at: readableURL, to: dest)
+                }
             }
         case "pack":
             try fm.createDirectory(at: modPacksDir, withIntermediateDirectories: true)
             for url in urls where url.pathExtension.lowercased() == "json" {
-                let dest = modPacksDir.appendingPathComponent(url.lastPathComponent)
-                if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
-                try fm.copyItem(at: url, to: dest)
+                try withReadableFile(url) { readableURL in
+                    let dest = modPacksDir.appendingPathComponent(readableURL.lastPathComponent)
+                    if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+                    try fm.copyItem(at: readableURL, to: dest)
+                }
             }
         default:
             throw NSError(domain: "tMLPocket", code: 3, userInfo: [NSLocalizedDescriptionKey: "Unsupported import kind on iOS: \(kind)"])
@@ -634,15 +704,51 @@ final class IosLauncherState {
         notifySnapshotChanged()
     }
 
-    private func extractZip(_ zipURL: URL, to dest: URL, label: String, progress: @escaping (String, Int) -> Void) throws {
+    private func extractArchive(
+        _ archiveURL: URL,
+        to dest: URL,
+        mode: ZipExtractor.ExtractMode,
+        label: String,
+        progress: @escaping (String, Int) -> Void
+    ) throws {
         let fm = FileManager.default
-        if fm.fileExists(atPath: dest.path) {
-            try fm.removeItem(at: dest)
+        try fm.createDirectory(at: gamesDir, withIntermediateDirectories: true)
+        let staging = gamesDir.appendingPathComponent(".import-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            if fm.fileExists(atPath: staging.path) {
+                try? fm.removeItem(at: staging)
+            }
         }
-        try fm.createDirectory(at: dest, withIntermediateDirectories: true)
-        try ZipExtractor.extract(zipURL: zipURL, to: dest) { done, total in
-            let pct = total > 0 ? (done * 100) / total : 0
-            progress("Extracting \(label): \(done) / \(total)", pct)
+
+        progress("Reading \(label)...", 0)
+        try withReadableFile(archiveURL) { readableURL in
+            try ZipExtractor.extract(
+                zipURL: readableURL,
+                to: staging,
+                mode: mode,
+                cancelled: { [weak self] in self?.cancelFlag ?? false }
+            ) { done, total in
+                let pct = total > 0 ? (done * 100) / total : 0
+                progress("Extracting \(label): \(done) / \(total)", pct)
+            }
+        }
+
+        let backup = gamesDir.appendingPathComponent(".backup-\(UUID().uuidString)", isDirectory: true)
+        var movedExisting = false
+        if fm.fileExists(atPath: dest.path) {
+            try fm.moveItem(at: dest, to: backup)
+            movedExisting = true
+        }
+        do {
+            try fm.moveItem(at: staging, to: dest)
+            if movedExisting {
+                try? fm.removeItem(at: backup)
+            }
+        } catch {
+            if movedExisting && !fm.fileExists(atPath: dest.path) {
+                try? fm.moveItem(at: backup, to: dest)
+            }
+            throw error
         }
     }
 
@@ -723,8 +829,11 @@ final class IosLauncherState {
         appendLog("[Download] Starting tModLoader \(rel.tag) from GitHub...")
 
         let session = URLSession(configuration: .default)
+        var lastObservedPct = -1
         let task = session.downloadTask(with: url) { [weak self] tempURL, _, err in
             guard let self = self else { return }
+            self.downloadProgressObservation?.invalidate()
+            self.downloadProgressObservation = nil
             self.activeDownloadTask = nil
 
             if self.cancelFlag {
@@ -746,11 +855,11 @@ final class IosLauncherState {
 
             do {
                 self.statusMessage = "Installing tModLoader \(rel.tag)..."
-                self.progressPercent = -1
+                self.progressPercent = 85
                 self.notifySnapshotChanged()
-                try self.extractZip(tempURL, to: self.tmlDir, label: "tModLoader \(rel.tag)") { msg, pct in
+                try self.extractArchive(tempURL, to: self.tmlDir, mode: .tmodloader, label: "tModLoader \(rel.tag)") { msg, pct in
                     self.statusMessage = msg
-                    self.progressPercent = pct
+                    self.progressPercent = 85 + (pct * 15) / 100
                     self.notifySnapshotChanged()
                 }
                 try? rel.tag.write(to: self.tmlDir.appendingPathComponent(".version"), atomically: true, encoding: .utf8)
@@ -762,12 +871,25 @@ final class IosLauncherState {
                 completion(.failure(error))
             }
         }
+        downloadProgressObservation?.invalidate()
+        downloadProgressObservation = task.progress.observe(\.fractionCompleted, options: [.new]) { [weak self] prog, _ in
+            guard let self = self else { return }
+            let pct = max(0, min(85, Int(prog.fractionCompleted * 85.0)))
+            if pct != lastObservedPct {
+                lastObservedPct = pct
+                self.progressPercent = pct
+                self.statusMessage = "Downloading tModLoader \(rel.tag)... \(pct)%"
+                self.notifySnapshotChanged()
+            }
+        }
         activeDownloadTask = task
         task.resume()
     }
 
     func cancelActiveOperation() {
         cancelFlag = true
+        downloadProgressObservation?.invalidate()
+        downloadProgressObservation = nil
         activeDownloadTask?.cancel()
         activeDownloadTask = nil
         finishOperation(error: nil)
