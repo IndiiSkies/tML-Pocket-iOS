@@ -31,30 +31,38 @@ AssemblyLoadContext.Default.Resolving += (_, name) =>
 };
 
 Assembly? iosAssembly = null;
-if (isIos)
+try
 {
-    var iosPath = Path.Combine(AppContext.BaseDirectory, "MobileLauncher.Ios.dll");
-    if (File.Exists(iosPath))
+    if (isIos)
     {
-        iosAssembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(iosPath);
-        iosAssembly.GetType("MobileLauncher.Ios.IosPlatformSetup", throwOnError: true)!
-            .GetMethod("Initialize", BindingFlags.Public | BindingFlags.Static)!
+        var iosPath = Path.Combine(AppContext.BaseDirectory, "MobileLauncher.Ios.dll");
+        if (File.Exists(iosPath))
+        {
+            iosAssembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(iosPath);
+            iosAssembly.GetType("MobileLauncher.Ios.IosPlatformSetup", throwOnError: true)!
+                .GetMethod("Initialize", BindingFlags.Public | BindingFlags.Static)!
+                .Invoke(null, null);
+        }
+    }
+
+    if (isIos && args.Contains("--ios-selftest", StringComparer.Ordinal))
+    {
+        if (iosAssembly is null)
+        {
+            Console.Error.WriteLine("[MobileLauncher.Host] MobileLauncher.Ios.dll is missing.");
+            return 2;
+        }
+
+        var selfTestResult = iosAssembly.GetType("MobileLauncher.Ios.IosSelfTest", throwOnError: true)!
+            .GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!
             .Invoke(null, null);
+        return selfTestResult is int code ? code : 0;
     }
 }
-
-if (isIos && args.Contains("--ios-selftest", StringComparer.Ordinal))
+catch (Exception exception)
 {
-    if (iosAssembly is null)
-    {
-        Console.Error.WriteLine("[MobileLauncher.Host] MobileLauncher.Ios.dll is missing.");
-        return 2;
-    }
-
-    var selfTestResult = iosAssembly.GetType("MobileLauncher.Ios.IosSelfTest", throwOnError: true)!
-        .GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!
-        .Invoke(null, null);
-    return selfTestResult is int code ? code : 0;
+    Console.Error.WriteLine($"iOS platform setup / self-test failed: {exception}");
+    return 1;
 }
 
 var assemblyPath = Environment.GetEnvironmentVariable("TML_TMODLOADER_ASSEMBLY")

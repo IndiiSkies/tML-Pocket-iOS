@@ -90,9 +90,14 @@ public static class IosPlatformSetup
 
     private static void ConfigureMonoModForIos()
     {
-        // Force PlatformDetection to Darwin/Arm64 before creating the PlatformTriple.
+        // Trigger lazy detection first so platInitState=1 and DetectPlatformInfo() cannot
+        // overwrite our iOS/ARM64 overrides (uname().machine is "iPhone..." -> Unknown).
+        _ = PlatformDetection.OS;
+        _ = PlatformDetection.Architecture;
+        _ = PlatformDetection.Runtime;
         ForcePlatformDetectionField("arch", ArchitectureKind.Arm64);
         ForcePlatformDetectionField("os", OSKind.OSX);
+        ForcePlatformDetectionField("platInitState", 1);
 
         var system = new IosSystem();
         var arch = PlatformTriple.CreateCurrentArchitecture(system);
