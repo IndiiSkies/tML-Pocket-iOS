@@ -170,6 +170,7 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     // CoreCLR runtime configuration via environment variables (must be set before coreclr_initialize).
     setenv("DOTNET_EnableDiagnostics", "0", 1);
     setenv("DOTNET_ReadyToRun", "0", 1);
+    setenv("DOTNET_TieredCompilation", "0", 1);
     setenv("DOTNET_InterpMode", std::to_string(interp_mode).c_str(), 1);
     if (getenv("DOTNET_EnableWriteXorExecute") == nullptr) {
         setenv("DOTNET_EnableWriteXorExecute", interp_mode == 0 ? "0" : "1", 1);

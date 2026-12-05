@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
+using Mono.Cecil.Cil;
 using MonoMod.Core.Platforms;
+using MonoMod.Core.Utils;
 using MonoMod.Utils;
 
 namespace MobileLauncher.Ios;
@@ -101,11 +103,101 @@ public static class IosPlatformSetup
 
         var system = new IosSystem();
         var arch = PlatformTriple.CreateCurrentArchitecture(system);
-        var runtime = PlatformTriple.CreateCurrentRuntime(system, arch);
+        var innerRuntime = PlatformTriple.CreateCurrentRuntime(system, arch);
+        var runtime = new IosRuntimeProxy(innerRuntime);
         PlatformTriple.SetPlatformTriple(new PlatformTriple(arch, system, runtime));
         Console.WriteLine(
             $"[MobileLauncher.Ios] Installed MonoMod PlatformTriple: " +
-            $"sys={system.GetType().Name}, arch={arch.GetType().Name}, rt={runtime.GetType().Name}");
+            $"sys={system.GetType().Name}, arch={arch.GetType().Name}, rt={innerRuntime.GetType().Name}, jitHook={runtime.JitHookEnabled}");
+    }
+
+    private sealed class IosRuntimeProxy : IRuntime, IInitialize<PlatformTriple>, IInitialize
+    {
+        private readonly IRuntime _inner;
+        public bool JitHookEnabled { get; private set; }
+
+        public IosRuntimeProxy(IRuntime inner)
+        {
+            _inner = inner;
+        }
+
+        public RuntimeKind Target => _inner.Target;
+
+        public RuntimeFeature Features => JitHookEnabled
+            ? _inner.Features
+            : (_inner.Features & ~RuntimeFeature.CompileMethodHook);
+
+        public Abi Abi => _inner.Abi;
+
+        public event OnMethodCompiledCallback? OnMethodCompiled
+        {
+            add => _inner.OnMethodCompiled += value;
+            remove => _inner.OnMethodCompiled -= value;
+        }
+
+        public void Initialize(PlatformTriple value)
+        {
+            if (_inner is IInitialize<PlatformTriple> init)
+            {
+                init.Initialize(value);
+            }
+        }
+
+        public void Initialize()
+        {
+            if (_inner is not IInitialize init)
+            {
+                return;
+            }
+
+            if (HasActiveClrJit())
+            {
+                init.Initialize();
+                JitHookEnabled = true;
+            }
+            else
+            {
+                JitHookEnabled = false;
+                Console.WriteLine("[MobileLauncher.Ios] Static CoreCLR JIT detected (libclrjit getJit() == 0); skipping MonoMod CompileMethod hook.");
+            }
+        }
+
+        private static unsafe bool HasActiveClrJit()
+        {
+            string[] candidates =
+            {
+                "@rpath/libclrjit.dylib",
+                "@executable_path/Frameworks/libclrjit.dylib",
+                "libclrjit.dylib"
+            };
+            foreach (string candidate in candidates)
+            {
+                if (NativeLibrary.TryLoad(candidate, out IntPtr handle) &&
+                    NativeLibrary.TryGetExport(handle, "getJit", out IntPtr getJitPtr))
+                {
+                    var fn = (delegate* unmanaged[Cdecl]<IntPtr>)getJitPtr;
+                    return fn() != IntPtr.Zero;
+                }
+            }
+            return false;
+        }
+
+        public MethodBase GetIdentifiable(MethodBase method) => _inner.GetIdentifiable(method);
+        public RuntimeMethodHandle GetMethodHandle(MethodBase method) => _inner.GetMethodHandle(method);
+        public MethodAbiFlags GetMethodAbiFlags(MethodAbiUsage usage, MethodBase method, RuntimeMethodHandle handle) =>
+            _inner.GetMethodAbiFlags(usage, method, handle);
+        public void EmitAbiFixupEpilog(ILProcessor il, MethodAbi abi) => _inner.EmitAbiFixupEpilog(il, abi);
+        public void DisableInlining(MethodBase method, RuntimeMethodHandle handle) => _inner.DisableInlining(method, handle);
+        public IDisposable? PinMethodIfNeeded(MethodBase method) => _inner.PinMethodIfNeeded(method);
+        public IntPtr GetMethodEntryPoint(MethodBase method, RuntimeMethodHandle handle) => _inner.GetMethodEntryPoint(method, handle);
+        public void Compile(MethodBase method, RuntimeMethodHandle handle) => _inner.Compile(method, handle);
+        public bool TryGetRuntimeAsyncInfo(MethodBase method, out RuntimeAsyncMethodInfo runtimeAsyncInfo) =>
+            _inner.TryGetRuntimeAsyncInfo(method, out runtimeAsyncInfo);
+        public (MethodInfo, RuntimeMethodHandle) GetAsyncVariantRealDetourTarget(
+            GetAsyncVariantRealDetourTargetArgs args,
+            AbiArgumentMap argumentMap,
+            out IDisposable? handle) =>
+            _inner.GetAsyncVariantRealDetourTarget(args, argumentMap, out handle);
     }
 
     private static void ForcePlatformDetectionField<T>(string fieldName, T value)
