@@ -473,27 +473,32 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
     }
 
     @objc private func importTmlTapped() {
-        presentDocumentPicker(for: .tmodloader, types: [UTType.item], multiSelect: false)
+        presentDocumentPicker(for: .tmodloader, types: [UTType.data], multiSelect: false)
     }
 
     @objc private func importContentTapped() {
-        presentDocumentPicker(for: .terrariaContent, types: [UTType.item], multiSelect: false)
+        presentDocumentPicker(for: .terrariaContent, types: [UTType.data], multiSelect: false)
     }
 
     @objc private func importModsTapped() {
-        presentDocumentPicker(for: .mods, types: [UTType.item], multiSelect: true)
+        presentDocumentPicker(for: .mods, types: [UTType.data], multiSelect: true)
     }
 
     private func presentDocumentPicker(for kind: ImportKind, types: [UTType], multiSelect: Bool) {
         activeImport = kind
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
         picker.delegate = self
         picker.allowsMultipleSelection = multiSelect
         present(picker, animated: true)
     }
 
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        activeImport = nil
+    }
+
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard !urls.isEmpty, let kind = activeImport else { return }
+        activeImport = nil
         if kind == .mods {
             importModFiles(urls)
             return
@@ -510,6 +515,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
+            defer { self.sharedState.cleanupTempFiles(urls) }
             do {
                 try self.sharedState.importLocalFiles(kind: importKind, urls: [url]) { msg, pct in
                     DispatchQueue.main.async {
@@ -534,6 +540,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
     }
 
     private func importModFiles(_ urls: [URL]) {
+        defer { sharedState.cleanupTempFiles(urls) }
         do {
             try sharedState.importLocalFiles(kind: "mod", urls: urls) { _, _ in }
             appendLog("[Import] Imported \(urls.count) mod file(s) into userdata/Mods.")

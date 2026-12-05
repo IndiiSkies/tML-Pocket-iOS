@@ -652,6 +652,17 @@ final class IosLauncherState {
         if let coordError = coordError { throw coordError }
     }
 
+    func cleanupTempFiles(_ urls: [URL]) {
+        let fm = FileManager.default
+        let tmpPath = fm.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL.path
+        for url in urls {
+            let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+            if path.hasPrefix(tmpPath + "/") {
+                try? fm.removeItem(at: url)
+            }
+        }
+    }
+
     func importLocalFiles(kind: String, urls: [URL], progress: @escaping (String, Int) -> Void) throws {
         guard !urls.isEmpty else { return }
         let fm = FileManager.default
@@ -671,15 +682,21 @@ final class IosLauncherState {
         case "texture":
             let packsDir = userdataDir.appendingPathComponent("ResourcePacks", isDirectory: true)
             try fm.createDirectory(at: packsDir, withIntermediateDirectories: true)
+            var importedCount = 0
             for url in urls where url.pathExtension.lowercased() == "zip" {
                 try withReadableFile(url) { readableURL in
                     let dest = packsDir.appendingPathComponent(readableURL.lastPathComponent)
                     if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
                     try fm.copyItem(at: readableURL, to: dest)
                 }
+                importedCount += 1
+            }
+            if importedCount == 0 {
+                throw NSError(domain: "tMLPocket", code: 4, userInfo: [NSLocalizedDescriptionKey: "Select a .zip resource pack file."])
             }
         case "mod":
             try fm.createDirectory(at: modsDir, withIntermediateDirectories: true)
+            var importedCount = 0
             for url in urls {
                 let ext = url.pathExtension.lowercased()
                 guard ext == "tmod" || ext == "json" else { continue }
@@ -688,15 +705,24 @@ final class IosLauncherState {
                     if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
                     try fm.copyItem(at: readableURL, to: dest)
                 }
+                importedCount += 1
+            }
+            if importedCount == 0 {
+                throw NSError(domain: "tMLPocket", code: 4, userInfo: [NSLocalizedDescriptionKey: "Select .tmod or .json mod files."])
             }
         case "pack":
             try fm.createDirectory(at: modPacksDir, withIntermediateDirectories: true)
+            var importedCount = 0
             for url in urls where url.pathExtension.lowercased() == "json" {
                 try withReadableFile(url) { readableURL in
                     let dest = modPacksDir.appendingPathComponent(readableURL.lastPathComponent)
                     if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
                     try fm.copyItem(at: readableURL, to: dest)
                 }
+                importedCount += 1
+            }
+            if importedCount == 0 {
+                throw NSError(domain: "tMLPocket", code: 4, userInfo: [NSLocalizedDescriptionKey: "Select a .json modpack file."])
             }
         default:
             throw NSError(domain: "tMLPocket", code: 3, userInfo: [NSLocalizedDescriptionKey: "Unsupported import kind on iOS: \(kind)"])

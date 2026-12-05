@@ -133,7 +133,7 @@ private final class BundleUiSchemeHandler: NSObject, WKURLSchemeHandler {
 
 /// Milestone 2 iOS Launcher hosting the full React `ui/launcher` bundle inside `WKWebView`,
 /// bridged 1:1 to `window.LauncherNative` with a floating JIT/Diagnostics sheet pill.
-final class WebLauncherViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, UIDocumentPickerDelegate {
+final class WebLauncherViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
     private static let scheme = "tmlpocket"
 
     private let state = IosLauncherState.shared
@@ -524,8 +524,10 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
             let kind = (params["kind"] as? String) ?? ""
             pendingPickRequestId = id
             pendingPickKind = kind
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.item])
+            // Use UTType.data (files only, excluding folders) with asCopy: true so iOS does not enter folder-open mode or fail open-in-place.
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.data], asCopy: true)
             picker.delegate = self
+            picker.presentationController?.delegate = self
             picker.allowsMultipleSelection = (kind == "mod")
             present(picker, animated: true)
 
@@ -569,7 +571,7 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
         }
     }
 
-    private func runImport(kind: String, urls: [URL], requestId: String) {
+    private func runImport(kind: String, urls: [URL], requestId: String, cleanupTempCopies: Bool = false) {
         state.busy = true
         state.operation = "import"
         state.statusMessage = "Importing \(kind)..."
@@ -581,6 +583,11 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
+            defer {
+                if cleanupTempCopies {
+                    self.state.cleanupTempFiles(urls)
+                }
+            }
             do {
                 try self.state.importLocalFiles(kind: kind, urls: urls) { msg, pct in
                     DispatchQueue.main.async {
@@ -613,9 +620,17 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
         }
     }
 
-    // MARK: - UIDocumentPickerDelegate
+    // MARK: - UIDocumentPickerDelegate & UIAdaptivePresentationControllerDelegate
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        cancelPendingPick()
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        cancelPendingPick()
+    }
+
+    private func cancelPendingPick() {
         guard let reqId = pendingPickRequestId else { return }
         pendingPickRequestId = nil
         pendingPickKind = nil
@@ -630,7 +645,7 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
             replyOk(reqId, data: false)
             return
         }
-        runImport(kind: kind, urls: urls, requestId: reqId)
+        runImport(kind: kind, urls: urls, requestId: reqId, cleanupTempCopies: true)
     }
 
     private func handleLaunchRequest(id: String) {
