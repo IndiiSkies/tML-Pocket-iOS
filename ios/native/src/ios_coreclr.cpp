@@ -51,12 +51,6 @@ struct TmlHostRuntimeContract {
     const void* (*pinvoke_override)(const char* library_name, const char* entry_point_name);
     bool (*external_assembly_probe)(const char* path, void** data_start, int64_t* size);
     bool (*get_native_code_data)(const void* context, void* data);
-    bool (*get_assembly_names)(const char* const** names, size_t* count, void* contract_context);
-    bool (*resolve_assembly_to_path)(
-        const char* simple_name,
-        const char** directory,
-        const char** file_name,
-        void* contract_context);
 };
 
 std::mutex g_mutex;
@@ -83,12 +77,17 @@ size_t host_get_runtime_property(
         return static_cast<size_t>(-1);
     }
     if (std::strcmp(key, "SYSTEM_CORELIB_DIRECTORY") != 0) {
+        tml_pocket_managed_log(4, (std::string("[iOS CoreCLR] Contract queried unknown key: ") + key).c_str());
         return static_cast<size_t>(-1);
     }
     const auto* dir = static_cast<const std::string*>(contract_context);
+    if (value_buffer == nullptr) {
+        tml_pocket_managed_log(4, (std::string("[iOS CoreCLR] Contract queried SYSTEM_CORELIB_DIRECTORY -> ") + *dir).c_str());
+    }
     size_t needed = dir->size() + 1;
     if (value_buffer != nullptr && value_buffer_size >= needed) {
         std::memcpy(value_buffer, dir->c_str(), needed);
+        tml_pocket_managed_log(4, (std::string("[iOS CoreCLR] Contract returned SYSTEM_CORELIB_DIRECTORY -> ") + *dir).c_str());
     }
     return needed;
 }
@@ -254,9 +253,13 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
         "false"
     };
 
+    std::error_code corelib_ec;
+    bool corelib_exists = fs::exists(bcl_dir + "/System.Private.CoreLib.dll", corelib_ec);
     tml_pocket_managed_log(4, ("[iOS CoreCLR] Initializing CoreCLR (interp_mode=" + std::to_string(interp_mode) +
                                ", jit=" + std::to_string(tml_ios_is_jit_enabled()) +
-                               ", tpa_assemblies=" + std::to_string(seen.size()) + ")").c_str());
+                               ", tpa_assemblies=" + std::to_string(seen.size()) +
+                               ", corelib_exists=" + std::to_string(corelib_exists ? 1 : 0) +
+                               ", err_writer=" + std::to_string(set_err_writer ? 1 : 0) + ")").c_str());
 
     int hr = init_fn(
         host_dll.c_str(),

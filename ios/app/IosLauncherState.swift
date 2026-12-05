@@ -89,14 +89,16 @@ final class IosLauncherState {
     }
 
     func fullDiagnosticReport() -> String {
+        let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "?"
         let jit = tml_ios_is_jit_enabled() != 0 ? "ACTIVE (CS_DEBUGGED)" : "INACTIVE"
         let availGB = Double(tml_ios_available_memory_bytes()) / (1024.0 * 1024.0 * 1024.0)
         let physGB = Double(tml_ios_physical_memory_bytes()) / (1024.0 * 1024.0 * 1024.0)
         let usedMB = Double(tml_pocket_bridge_recent_process_pss_kib()) / 1024.0
         var out = String(
-            format: "Device: %@ (iOS %@)\nJIT: %@\nRAM: %.2f GB avail / %.2f GB phys (App: %.0f MB)\n\n--- LAUNCHER LOG ---\n",
+            format: "Device: %@ (iOS %@)\nBuild: #%@\nJIT: %@\nRAM: %.2f GB avail / %.2f GB phys (App: %.0f MB)\n\n--- LAUNCHER LOG ---\n",
             UIDevice.current.model,
             UIDevice.current.systemVersion,
+            build,
             jit,
             availGB,
             physGB,
