@@ -19,7 +19,7 @@ public sealed record NoJitPatchResult(
 /// </summary>
 public static class IosNoJitPatcher
 {
-    private const string PatcherVersion = "tml-ios-nojit-v1";
+    private const string PatcherVersion = "tml-ios-nojit-v2";
     private const string DetourError =
         "Runtime detours are unavailable on iOS in No-JIT (interpreter) mode. Enable JIT (StikDebug/TrollStore) to use this mod.";
 
@@ -197,6 +197,67 @@ public static class IosNoJitPatcher
             count += OmitCallsContaining(logStartup, "LoggingHooks::Init");
         }
 
+        // Skip desktop file-system probes, FAudio log redirects, first-chance exception symbol tracing,
+        // and unsupported System.Drawing screenshot capture in interpreter mode.
+        if (TryGetMethod(mod, "Terraria.Program", "StartupSequenceTml") is { HasBody: true } startupTml)
+        {
+            count += OmitCallsContaining(startupTml, "ControlledFolderAccessSupport::CheckFileSystemAccess");
+            count += OmitCallsContaining(startupTml, "FNALogging::RedirectLogs");
+        }
+        count += RewriteNoOp(mod, "Terraria.ModLoader.Engine.FNALogging", "PostAudioInit");
+        count += RewriteNoOp(mod, "Terraria.ModLoader.Logging", "FirstChanceExceptionHandler");
+        count += RewriteNoOp(mod, "Terraria.Graphics.Capture.CaptureInterface", "QuickScreenshot");
+        count += RewriteNoOp(mod, "Terraria.Graphics.Capture.CaptureManager", "Capture");
+
+        // Skip eager full-assembly reflection/JIT scan in StartForceLoad (~20-40s speedup on interpreter).
+        if (TryGetMethod(mod, "Terraria.Program", "StartForceLoad") is { HasBody: true } startForceLoad)
+        {
+            var skipField = mod.GetType("Terraria.Main")?.Fields.FirstOrDefault(f => f.Name == "SkipAssemblyLoad" && f.IsStatic);
+            if (skipField is not null)
+            {
+                PrependInstructions(
+                    startForceLoad,
+                    Instruction.Create(OpCodes.Ldc_I4_1),
+                    Instruction.Create(OpCodes.Stsfld, skipField));
+                count++;
+            }
+            else
+            {
+                var loadedField = mod.GetType("Terraria.Program")?.Fields.FirstOrDefault(f => f.Name == "LoadedEverything" && f.IsStatic);
+                if (loadedField is not null)
+                {
+                    Rewrite(
+                        startForceLoad,
+                        Instruction.Create(OpCodes.Ldc_I4_1),
+                        Instruction.Create(OpCodes.Stsfld, loadedField),
+                        Instruction.Create(OpCodes.Ret));
+                    count++;
+                }
+            }
+        }
+
+        // Return fatal startup errors to the launcher log viewer instead of killing the iOS app process.
+        if (TryGetMethod(mod, "Terraria.ModLoader.Engine.ErrorReporting", "FatalExit", parameterCount: 1) is { HasBody: true } fatal1)
+        {
+            Rewrite(
+                fatal1,
+                Instruction.Create(OpCodes.Ldarg_0),
+                Instruction.Create(OpCodes.Ldnull),
+                Instruction.Create(OpCodes.Call, ImportBridgeMethod(mod, nameof(IosNoJitBridge.ThrowFatalExit))),
+                Instruction.Create(OpCodes.Ret));
+            count++;
+        }
+        if (TryGetMethod(mod, "Terraria.ModLoader.Engine.ErrorReporting", "FatalExit", parameterCount: 2) is { HasBody: true } fatal2)
+        {
+            Rewrite(
+                fatal2,
+                Instruction.Create(OpCodes.Ldarg_0),
+                Instruction.Create(OpCodes.Ldarg_1),
+                Instruction.Create(OpCodes.Call, ImportBridgeMethod(mod, nameof(IosNoJitBridge.ThrowFatalExit))),
+                Instruction.Create(OpCodes.Ret));
+            count++;
+        }
+
         // Guard MemoryTracking.Finish against desktop Process working-set/private-memory exceptions.
         if (TryGetMethod(mod, "Terraria.ModLoader.Core.MemoryTracking", "Finish") is { HasBody: true } finishMemory)
         {
@@ -305,6 +366,27 @@ public static class IosNoJitPatcher
             PrependInstructions(
                 mouseInput,
                 Instruction.Create(OpCodes.Call, ImportBridgeMethod(mod, nameof(IosNoJitBridge.PumpEvents))));
+            count++;
+        }
+
+        // Trigger iOS software keyboard when tML UI text inputs receive focus/click.
+        foreach (string textInputMethod in new[] { "Focus", "LeftClick" })
+        {
+            if (TryGetMethod(mod, "Terraria.ModLoader.UI.UIFocusInputTextField", textInputMethod) is { HasBody: true } inputMethod)
+            {
+                InsertBeforeEveryRet(
+                    inputMethod,
+                    Instruction.Create(OpCodes.Call, ImportBridgeMethod(mod, nameof(IosNoJitBridge.RequestImeVisible))));
+                count++;
+            }
+        }
+
+        // Apply mobile/interpreter defaults once Main.LoadContent finishes.
+        if (TryGetMethod(mod, "Terraria.Main", "LoadContent") is { HasBody: true } loadContent)
+        {
+            InsertBeforeEveryRet(
+                loadContent,
+                Instruction.Create(OpCodes.Call, ImportBridgeMethod(mod, nameof(IosNoJitBridge.OnAfterLoadContent))));
             count++;
         }
 

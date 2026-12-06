@@ -41,6 +41,10 @@ set(SDL_VIDEO_OPENGL_EGL OFF CACHE BOOL "" FORCE)
 set(SDL_HIDAPI_LIBUSB OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(SDL3)
 
+# Export internal SDL3 keyboard/mouse state injection for iOS No-JIT virtual touch controls.
+target_sources(SDL3-shared PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ios_sdl_input.c")
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/ios_sdl_input.c" PROPERTIES SKIP_PRECOMPILE_HEADERS 1)
+
 set(SDL3_INCLUDE_DIRS "${SDL3_SOURCE_DIR}/include")
 set(SDL3_LIBRARIES SDL3-shared)
 
@@ -67,12 +71,14 @@ set_target_properties(SDL2 PROPERTIES
 include(cmake/FaudioIos.cmake)
 include(cmake/Fna3dIos.cmake)
 
-# Native iOS CoreCLR host, UIKit bridge, and MonoMod W^X memory helpers.
+# Native iOS CoreCLR host, UIKit bridge, No-JIT touch overlay, and MonoMod W^X memory helpers.
 add_library(main SHARED
     src/ios_coreclr.cpp
     src/ios_monomod.cpp
     src/ios_bridge.mm
+    src/ios_touch_overlay.mm
 )
+set_source_files_properties(src/ios_touch_overlay.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 
 target_include_directories(main PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"

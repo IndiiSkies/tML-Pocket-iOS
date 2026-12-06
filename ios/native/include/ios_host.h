@@ -50,6 +50,9 @@ const char* tml_ios_last_error(void);
 // Managed log sink (called by MobileLauncher.Host).
 void tml_pocket_managed_log(int priority, const char* message);
 
+// Native UIKit virtual touch controls overlay for No-JIT mode (-1=detach, 0=menu, 1=inventory, 2=gameplay).
+void tml_ios_set_nojit_touch_scene(int scene);
+
 #ifdef __cplusplus
 }
 #endif

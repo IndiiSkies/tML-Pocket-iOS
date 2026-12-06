@@ -278,6 +278,12 @@ __attribute__((visibility("default"))) int tml_pocket_bridge_set_ime_visible(int
             return;
         }
         if (visible) {
+            SDL_PropertiesID props = SDL_GetWindowProperties(win);
+            UIWindow* uiWindow = (__bridge UIWindow*)SDL_GetPointerProperty(
+                props, SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, nullptr);
+            if (uiWindow && !uiWindow.isKeyWindow) {
+                [uiWindow makeKeyWindow];
+            }
             SDL_StartTextInput(win);
         } else {
             SDL_StopTextInput(win);

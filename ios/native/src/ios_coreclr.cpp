@@ -289,7 +289,7 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     return true;
 }
 
-void configure_common_env(const std::string& docs_dir, const std::string& cache_dir) {
+void configure_common_env(const std::string& docs_dir, const std::string& cache_dir, int interp_mode) {
     std::string userdata = docs_dir + "/userdata";
     std::error_code ec;
     fs::create_directories(userdata, ec);
@@ -308,7 +308,9 @@ void configure_common_env(const std::string& docs_dir, const std::string& cache_
     setenv("FNA_PLATFORM_BACKEND", "SDL2", 1);
     setenv("FNA3D_FORCE_DRIVER", "SDL", 1);
     setenv("FNA3D_MOJOSHADER_PROFILE", "metal", 1);
-    setenv("SDL_TOUCH_MOUSE_EVENTS", "0", 1);
+    // In No-JIT mode MobileLauncher.Gameplay is skipped, so enable SDL touch-to-mouse
+    // for direct menu/inventory/world taps alongside our native UIKit touch overlay.
+    setenv("SDL_TOUCH_MOUSE_EVENTS", interp_mode != 0 ? "1" : "0", 1);
     setenv("SDL_MOUSE_TOUCH_EVENTS", "0", 1);
     setenv("SDL_AUDIODRIVER", "coreaudio", 1);
     if (getenv("SDL_AUDIO_DEVICE_SAMPLE_FRAMES") == nullptr) {
@@ -370,7 +372,7 @@ __attribute__((visibility("default"))) int tml_ios_run_selftest(
         return -1;
     }
 
-    configure_common_env(docs_dir, cache_dir);
+    configure_common_env(docs_dir, cache_dir, interp_mode);
     chdir(docs_dir);
 
     std::vector<const char*> args = {"--ios-selftest"};
@@ -390,7 +392,7 @@ __attribute__((visibility("default"))) int tml_ios_launch_game(
         return -1;
     }
 
-    configure_common_env(docs_dir, cache_dir);
+    configure_common_env(docs_dir, cache_dir, interp_mode);
     setenv("TML_TMODLOADER_ASSEMBLY", tml_assembly_path, 1);
     setenv("TML_ANDROID_CONTENT", terraria_content_dir, 1);
     std::string terraria_root = fs::path(terraria_content_dir).parent_path().string();

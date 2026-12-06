@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 
 namespace MobileLauncher.Ios;
 
@@ -35,6 +37,17 @@ public static class IosNoJitBridge
     private static FieldInfo? _textureMaxHeightField;
     private static bool _mapFieldsResolved;
 
+    // Cached reflection handles for lightweight No-JIT touch scene & keyboard sync.
+    private static FieldInfo? _gameMenuField;
+    private static FieldInfo? _inFancyUiField;
+    private static FieldInfo? _playerInventoryField;
+    private static FieldInfo? _writingTextField;
+    private static bool _sceneFieldsResolved;
+    private static int _pumpFrameCounter;
+    private static int _lastTouchScene = -2;
+    private static bool _lastWritingText;
+    private static bool _nativeOverlayUnavailable;
+
     public static void Configure(
         string contentRoot,
         string originalGameDir,
@@ -57,16 +70,22 @@ public static class IosNoJitBridge
         _resolveDisplayMode = resolveDisplayMode;
         _warnedMapShrink = false;
         _mapFieldsResolved = false;
+        _sceneFieldsResolved = false;
+        _pumpFrameCounter = 0;
+        _lastTouchScene = -2;
+        _lastWritingText = false;
     }
 
     public static void AttachGameAssembly(Assembly gameAssembly)
     {
         _gameAssembly = gameAssembly ?? throw new ArgumentNullException(nameof(gameAssembly));
         _mapFieldsResolved = false;
+        _sceneFieldsResolved = false;
     }
 
     public static void Reset()
     {
+        TrySetNativeTouchScene(-1);
         _gameAssembly = null;
         _contentRoot = null;
         _originalGameDir = null;
@@ -78,6 +97,9 @@ public static class IosNoJitBridge
         _pumpEvents = null;
         _resolveDisplayMode = null;
         _mapFieldsResolved = false;
+        _sceneFieldsResolved = false;
+        _lastTouchScene = -2;
+        _lastWritingText = false;
         _clearMapField = null;
         _mapTargetField = null;
         _initMapField = null;
@@ -85,6 +107,10 @@ public static class IosNoJitBridge
         _maxTilesYField = null;
         _textureMaxWidthField = null;
         _textureMaxHeightField = null;
+        _gameMenuField = null;
+        _inFancyUiField = null;
+        _playerInventoryField = null;
+        _writingTextField = null;
     }
 
     public static void InstallVerifierStartup()
@@ -206,7 +232,57 @@ public static class IosNoJitBridge
     public static void PumpEvents()
     {
         _pumpEvents?.Invoke();
+
+        // Sync native UIKit No-JIT touch overlay scene & software keyboard every ~6 frames.
+        if ((_pumpFrameCounter++ % 6) != 0)
+        {
+            return;
+        }
+
+        SyncTouchSceneAndIme();
     }
+
+    public static void ThrowFatalExit(string? message, Exception? exception)
+    {
+        if (exception is not null)
+        {
+            ExceptionDispatchInfo.Capture(exception).Throw();
+        }
+        throw new InvalidOperationException(string.IsNullOrWhiteSpace(message) ? "tModLoader fatal exit." : message);
+    }
+
+    public static void OnAfterLoadContent()
+    {
+        var mainType = _gameAssembly?.GetType("Terraria.Main", throwOnError: false);
+        if (mainType is null)
+        {
+            return;
+        }
+
+        // Disable unsupported desktop PNG capture mode and apply smooth interpreter defaults.
+        mainType.GetField("CaptureModeDisabled", Flags)?.SetValue(null, true);
+        var waveQuality = mainType.GetField("WaveQuality", Flags);
+        if (waveQuality is not null && waveQuality.FieldType == typeof(int))
+        {
+            waveQuality.SetValue(null, 0);
+        }
+
+        // Allow mobile Retina display resolutions without clamping below native size.
+        var maxW = mainType.GetField("maxScreenW", Flags);
+        var maxH = mainType.GetField("maxScreenH", Flags);
+        if (maxW?.GetValue(null) is int mw && mw < 3840)
+        {
+            maxW.SetValue(null, 3840);
+        }
+        if (maxH?.GetValue(null) is int mh && mh < 2160)
+        {
+            maxH.SetValue(null, 2160);
+        }
+
+        Console.WriteLine("[iOS No-JIT] Applied Main.LoadContent mobile/interpreter defaults.");
+    }
+
+    public static void RequestImeVisible() => SetImeVisible(true);
 
     public static string GetClipboardText() => _getClipboard?.Invoke() ?? string.Empty;
 
@@ -324,6 +400,69 @@ public static class IosNoJitBridge
             }
         }
     }
+
+    private static void SyncTouchSceneAndIme()
+    {
+        if (!_sceneFieldsResolved)
+        {
+            var game = _gameAssembly;
+            if (game is null)
+            {
+                return;
+            }
+            var mainType = game.GetType("Terraria.Main", throwOnError: false);
+            _gameMenuField = mainType?.GetField("gameMenu", Flags);
+            _inFancyUiField = mainType?.GetField("inFancyUI", Flags);
+            _playerInventoryField = mainType?.GetField("playerInventory", Flags);
+            _writingTextField = game.GetType("Terraria.GameInput.PlayerInput", throwOnError: false)
+                ?.GetField("WritingText", Flags);
+            _sceneFieldsResolved = true;
+        }
+
+        bool writingText = _writingTextField?.GetValue(null) is true;
+        if (writingText != _lastWritingText)
+        {
+            _lastWritingText = writingText;
+            SetImeVisible(writingText);
+        }
+
+        if (_gameMenuField is null)
+        {
+            return;
+        }
+
+        bool inMenu = (_gameMenuField.GetValue(null) is true) || (_inFancyUiField?.GetValue(null) is true);
+        bool inInventory = !inMenu && (_playerInventoryField?.GetValue(null) is true);
+        int scene = inMenu ? 0 : (inInventory ? 1 : 2);
+        if (scene != _lastTouchScene)
+        {
+            _lastTouchScene = scene;
+            TrySetNativeTouchScene(scene);
+        }
+    }
+
+    private static void TrySetNativeTouchScene(int scene)
+    {
+        if (_nativeOverlayUnavailable)
+        {
+            return;
+        }
+        try
+        {
+            NativeSetNoJitTouchScene(scene);
+        }
+        catch (DllNotFoundException)
+        {
+            _nativeOverlayUnavailable = true;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            _nativeOverlayUnavailable = true;
+        }
+    }
+
+    [DllImport("main", EntryPoint = "tml_ios_set_nojit_touch_scene")]
+    private static extern void NativeSetNoJitTouchScene(int scene);
 
     private static void EnsureMapFields(Type mainType)
     {

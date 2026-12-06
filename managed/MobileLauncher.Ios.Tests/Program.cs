@@ -148,6 +148,35 @@ static void TestCecilPatcherEndToEnd(string tempRoot)
         InvokeStatic(tmlAsm, "Terraria.ModLoader.Engine.FNAFixes", "Init");
         InvokeStatic(tmlAsm, "Terraria.ModLoader.Core.MemoryTracking", "InGameUpdate");
         InvokeStatic(tmlAsm, "Terraria.ModLoader.ModLoader", "EngineInit");
+        InvokeStatic(tmlAsm, "Terraria.ModLoader.Engine.FNALogging", "PostAudioInit");
+        InvokeStatic(tmlAsm, "Terraria.ModLoader.Logging", "FirstChanceExceptionHandler");
+        InvokeStatic(tmlAsm, "Terraria.Graphics.Capture.CaptureInterface", "QuickScreenshot");
+
+        // StartForceLoad must set Main.SkipAssemblyLoad = true for fast No-JIT boot.
+        InvokeStatic(tmlAsm, "Terraria.Program", "StartForceLoad");
+        bool skipLoad = (bool)tmlAsm.GetType("Terraria.Main")!.GetField("SkipAssemblyLoad")!.GetValue(null)!;
+        Assert(skipLoad, "Program.StartForceLoad must set Main.SkipAssemblyLoad = true");
+
+        // ErrorReporting.FatalExit must throw instead of terminating the iOS process.
+        bool fatal1Threw = false;
+        try { InvokeStatic(tmlAsm, "Terraria.ModLoader.Engine.ErrorReporting", "FatalExit", "boom"); }
+        catch (TargetInvocationException tie) when (tie.InnerException is InvalidOperationException) { fatal1Threw = true; }
+        Assert(fatal1Threw, "ErrorReporting.FatalExit(string) must throw InvalidOperationException");
+
+        bool fatal2Threw = false;
+        try { InvokeStatic(tmlAsm, "Terraria.ModLoader.Engine.ErrorReporting", "FatalExit", "boom2", new NotSupportedException("inner")); }
+        catch (TargetInvocationException tie) when (tie.InnerException is NotSupportedException) { fatal2Threw = true; }
+        Assert(fatal2Threw, "ErrorReporting.FatalExit(string, Exception) must rethrow inner exception");
+
+        // Main.LoadContent applies mobile/interpreter defaults (CaptureModeDisabled = true, WaveQuality = 0).
+        InvokeStatic(tmlAsm, "Terraria.Main", "LoadContent");
+        Assert((bool)tmlAsm.GetType("Terraria.Main")!.GetField("CaptureModeDisabled")!.GetValue(null)!, "Main.LoadContent must set CaptureModeDisabled = true");
+        Assert((int)tmlAsm.GetType("Terraria.Main")!.GetField("WaveQuality")!.GetValue(null)! == 0, "Main.LoadContent must set WaveQuality = 0");
+
+        // UIFocusInputTextField.Focus triggers software keyboard visibility.
+        imeVisible = false;
+        InvokeStatic(tmlAsm, "Terraria.ModLoader.UI.UIFocusInputTextField", "Focus");
+        Assert(imeVisible, "UIFocusInputTextField.Focus must request IME visibility");
 
         // 2. MemoryTracking.Finish runs managed work before catching desktop Process probe failure.
         InvokeStatic(tmlAsm, "Terraria.ModLoader.Core.MemoryTracking", "Finish");
@@ -290,7 +319,10 @@ static void VerifyDetourCtorSuppressesFinalizer(Assembly detourAsm, string typeN
 }
 
 static object? InvokeStatic(Assembly asm, string typeName, string methodName, params object?[] args) =>
-    asm.GetType(typeName, throwOnError: true)!.GetMethod(methodName)!.Invoke(null, args);
+    asm.GetType(typeName, throwOnError: true)!
+        .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+        .Single(m => m.Name == methodName && m.GetParameters().Length == args.Length)
+        .Invoke(null, args);
 
 static void CreateFixtureTModLoader(string outputPath)
 {
@@ -318,6 +350,33 @@ static void CreateFixtureTModLoader(string outputPath)
     AddThrowingStatic("Terraria.ModLoader.Core", "MemoryTracking", "InGameUpdate");
     var updateAssoc = AddThrowingStatic("Terraria.ModLoader.Engine", "FileAssociationSupport", "UpdateFileAssociation");
     var updateShortcuts = AddThrowingStatic("Terraria.ModLoader.Engine", "FolderShortcutSupport", "UpdateFolderShortcuts");
+    AddThrowingStatic("Terraria.ModLoader.Engine", "FNALogging", "PostAudioInit");
+    AddThrowingStatic("Terraria.ModLoader", "Logging", "FirstChanceExceptionHandler");
+    AddThrowingStatic("Terraria.Graphics.Capture", "CaptureInterface", "QuickScreenshot");
+
+    // Program.StartForceLoad
+    var programType = AddType(mod, "Terraria", "Program");
+    var startForceLoad = new MethodDefinition("StartForceLoad", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    startForceLoad.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    programType.Methods.Add(startForceLoad);
+
+    // ErrorReporting.FatalExit (1-arg and 2-arg)
+    var errRep = AddType(mod, "Terraria.ModLoader.Engine", "ErrorReporting");
+    var fatal1 = new MethodDefinition("FatalExit", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    fatal1.Parameters.Add(new ParameterDefinition("msg", Mono.Cecil.ParameterAttributes.None, mod.TypeSystem.String));
+    fatal1.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    errRep.Methods.Add(fatal1);
+    var fatal2 = new MethodDefinition("FatalExit", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    fatal2.Parameters.Add(new ParameterDefinition("msg", Mono.Cecil.ParameterAttributes.None, mod.TypeSystem.String));
+    fatal2.Parameters.Add(new ParameterDefinition("ex", Mono.Cecil.ParameterAttributes.None, mod.ImportReference(typeof(Exception))));
+    fatal2.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    errRep.Methods.Add(fatal2);
+
+    // UIFocusInputTextField.Focus
+    var textField = AddType(mod, "Terraria.ModLoader.UI", "UIFocusInputTextField");
+    var focusMethod = new MethodDefinition("Focus", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    focusMethod.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    textField.Methods.Add(focusMethod);
 
     // ModLoader.EngineInit + Unload
     var modLoader = AddType(mod, "Terraria.ModLoader", "ModLoader");
@@ -420,8 +479,14 @@ static void CreateFixtureTModLoader(string outputPath)
     openUrl.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
     utils.Methods.Add(openUrl);
 
-    // Main: SetDisplayMode, SampleHookable, UnpreparedMethod
+    // Main: SetDisplayMode, LoadContent, SkipAssemblyLoad, CaptureModeDisabled, WaveQuality, SampleHookable, UnpreparedMethod
     var main = AddType(mod, "Terraria", "Main");
+    main.Fields.Add(new FieldDefinition("SkipAssemblyLoad", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Boolean));
+    main.Fields.Add(new FieldDefinition("CaptureModeDisabled", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Boolean));
+    main.Fields.Add(new FieldDefinition("WaveQuality", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Int32));
+    var loadContent = new MethodDefinition("LoadContent", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    loadContent.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    main.Methods.Add(loadContent);
     var lastW = new FieldDefinition("LastWidth", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Int32);
     var lastH = new FieldDefinition("LastHeight", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Int32);
     var lastFs = new FieldDefinition("LastFullscreen", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Boolean);

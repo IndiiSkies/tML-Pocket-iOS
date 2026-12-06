@@ -63,10 +63,15 @@ public sealed class TmlLoaderEntrypoint
             using var dependencies = new GameAssemblyResolver(originalAssemblyDirectory, monoModPath, overrideDirectory);
             if (iosNoJit && !string.IsNullOrWhiteSpace(overrideDirectory))
             {
-                string patchedDetour = Path.Combine(overrideDirectory, "MonoMod.RuntimeDetour.dll");
-                if (File.Exists(patchedDetour))
+                // Preload patched companion assemblies so FNA/tML worker-thread Type.GetType()
+                // and runtime detour references resolve to the cached No-JIT copies immediately.
+                foreach (string companion in new[] { "MonoMod.RuntimeDetour.dll", "ReLogic.dll" })
                 {
-                    AssemblyLoadContext.Default.LoadFromAssemblyPath(patchedDetour);
+                    string patchedCompanion = Path.Combine(overrideDirectory, companion);
+                    if (File.Exists(patchedCompanion))
+                    {
+                        AssemblyLoadContext.Default.LoadFromAssemblyPath(patchedCompanion);
+                    }
                 }
             }
 
