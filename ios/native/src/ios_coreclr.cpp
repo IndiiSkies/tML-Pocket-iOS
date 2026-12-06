@@ -148,6 +148,7 @@ void preload_framework_dylibs(const std::string& frameworks_dir) {
         "libSystem.Net.Security.Native.dylib",
         "libSystem.Security.Cryptography.Native.Apple.dylib",
         "libclrjit.dylib",
+        "libclrinterpreter.dylib",
         "libSDL3.dylib",
         "libSDL2.dylib",
         "libFNA3D.dylib",

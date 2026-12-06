@@ -53,7 +53,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/ios-cache
-          key: ios-coreclr-runtime-11.0.0
+          key: ios-coreclr-runtime-11.0.0-jit-v1
 
       - name: Fetch compile-only tModLoader references (optional)
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.fetch_tml_references != false }}

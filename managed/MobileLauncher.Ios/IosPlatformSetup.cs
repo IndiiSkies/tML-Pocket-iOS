@@ -77,6 +77,7 @@ public static class IosPlatformSetup
             $"runtime={RuntimeInformation.FrameworkDescription}, " +
             $"arch={RuntimeInformation.ProcessArchitecture}, " +
             $"jit={(NativeIosMonoMod.IsJitEnabled() != 0 ? "enabled" : "disabled")}, " +
+            $"dynCodeCompiled={System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeCompiled}, " +
             $"noJit={noJit}, cecilPatch={cecilPatch}");
     }
 
