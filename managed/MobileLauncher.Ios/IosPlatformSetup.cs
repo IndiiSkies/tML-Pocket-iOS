@@ -27,7 +27,7 @@ public static class IosPlatformSetup
         {
             return true;
         }
-        if (OperatingSystem.IsIOS() && (NativeIosMonoMod.IsJitEnabled() == 0 || !HasActiveClrJit()))
+        if (OperatingSystem.IsIOS() && NativeIosMonoMod.IsJitEnabled() == 0)
         {
             return true;
         }

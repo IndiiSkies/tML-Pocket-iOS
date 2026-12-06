@@ -125,37 +125,16 @@ void collect_dlls(const fs::path& dir, std::unordered_set<std::string>& seen, st
     }
 }
 
-bool has_active_clrjit(const std::string& frameworks_dir) {
-    using GetJitFn = void* (*)();
-    const std::string candidates[3] = {
-        frameworks_dir + "/libclrjit.dylib",
-        "@rpath/libclrjit.dylib",
-        "libclrjit.dylib"
-    };
-    for (const auto& path : candidates) {
-        void* handle = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
-        if (!handle) {
-            continue;
-        }
-        auto get_jit = reinterpret_cast<GetJitFn>(dlsym(handle, "getJit"));
-        if (get_jit != nullptr && get_jit() != nullptr) {
-            return true;
-        }
-    }
-    return false;
-}
-
 int resolve_effective_interp_mode(const std::string& app_bundle_dir, int requested_mode) {
+    (void)app_bundle_dir;
     if (requested_mode != 0) {
         return requested_mode;
     }
     int jit_flag = tml_ios_is_jit_enabled();
-    bool clrjit_active = has_active_clrjit(app_bundle_dir + "/Frameworks");
-    if (jit_flag == 0 || !clrjit_active) {
+    if (jit_flag == 0) {
         tml_pocket_managed_log(
             4,
-            ("[iOS CoreCLR] Auto-enabling No-JIT interpreter mode (DOTNET_InterpMode=3; jit=" +
-             std::to_string(jit_flag) + ", clrjit=" + std::to_string(clrjit_active ? 1 : 0) + ").").c_str());
+            "[iOS CoreCLR] Auto-enabling No-JIT interpreter mode (DOTNET_InterpMode=3; jit=0).");
         return 3;
     }
     return 0;
@@ -279,7 +258,12 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     std::snprintf(contract_ptr, sizeof(contract_ptr), "0x%llx",
                   static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(&g_host_contract)));
 
-    std::string app_paths = launcher_dir + ":" + monomod_dir + ":" + bcl_dir;
+    // Keep monomod_dir out of APP_PATHS in No-JIT mode so CoreCLR cannot eagerly load
+    // the unpatched MonoMod.iOS/MonoMod.RuntimeDetour.dll before our Cecil-patched cache
+    // loads (all other MonoMod/Cecil assemblies are already registered in TPA above).
+    std::string app_paths = (interp_mode != 0)
+        ? (launcher_dir + ":" + bcl_dir)
+        : (launcher_dir + ":" + monomod_dir + ":" + bcl_dir);
     std::string native_dirs = frameworks_dir + ":" + app_bundle_dir;
 
     const char* prop_keys[] = {
@@ -346,8 +330,10 @@ void configure_common_env(const std::string& docs_dir, const std::string& cache_
     setenv("TMPDIR", cache_dir.c_str(), 1);
 
     // SDL3 Metal + CoreAudio configuration for FNA/FNA3D/FAudio.
+    // FNA3D's SDL_GPU driver registers as "SDLGPU" and aliases "Metal" -> SDLGPU + metal.
     setenv("FNA_PLATFORM_BACKEND", "SDL2", 1);
-    setenv("FNA3D_FORCE_DRIVER", "SDL", 1);
+    setenv("FNA3D_FORCE_DRIVER", "Metal", 1);
+    setenv("SDL_GPU_DRIVER", "metal", 1);
     setenv("FNA3D_MOJOSHADER_PROFILE", "metal", 1);
     // In No-JIT mode MobileLauncher.Gameplay is skipped, so enable SDL touch-to-mouse
     // for direct menu/inventory/world taps alongside our native UIKit touch overlay.

@@ -552,8 +552,31 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
             openNativeTools()
             replyOk(id, data: true)
 
+        case "controls.read":
+            replyOk(id, data: state.readMobileControls())
+
+        case "controls.save":
+            do {
+                let updated = try state.saveMobileControls(params: params)
+                replyOk(id, data: updated)
+            } catch {
+                replyErr(id, message: error.localizedDescription)
+            }
+
         case "controls.packs.list":
             replyOk(id, data: ["packs": [[String: Any]]()])
+
+        case "terraria.mobile.convert":
+            replyErr(
+                id,
+                message: "iOS apps cannot read the App Store Terraria app due to Apple sandboxing. Please import PC Terraria Content (.zip) or a GOG installer (.sh / .zip) instead."
+            )
+
+        case "terraria.mobile.openStore":
+            if let url = URL(string: "https://apps.apple.com/app/terraria/id640364616") {
+                UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            }
+            replyOk(id, data: true)
 
         case "backups.list", "textures.list":
             replyOk(id, data: [[String: Any]]())

@@ -933,6 +933,33 @@ final class IosLauncherState {
         notifySnapshotChanged()
     }
 
+    // MARK: - Mobile Controls Layout (MobileControls.json)
+
+    func readMobileControls() -> [String: Any] {
+        let primary = userdataDir.appendingPathComponent("MobileControls.json")
+        let legacy = userdataDir.appendingPathComponent("ModConfigs/MobileJoystick_MobileJoystickConfig.json")
+        let source = FileManager.default.fileExists(atPath: primary.path) ? primary : legacy
+        guard let data = try? Data(contentsOf: source),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return [:]
+        }
+        return obj
+    }
+
+    func saveMobileControls(params: [String: Any]) throws -> [String: Any] {
+        var current = readMobileControls()
+        if let settings = params["settings"] as? [String: Any] {
+            for (key, value) in settings {
+                current[key] = value
+            }
+        }
+        let target = userdataDir.appendingPathComponent("MobileControls.json")
+        try FileManager.default.createDirectory(at: userdataDir, withIntermediateDirectories: true)
+        let data = try JSONSerialization.data(withJSONObject: current, options: [.prettyPrinted, .sortedKeys])
+        try data.write(to: target, options: .atomic)
+        return current
+    }
+
     // MARK: - CoreCLR Runtime Env & Launch
 
     @discardableResult

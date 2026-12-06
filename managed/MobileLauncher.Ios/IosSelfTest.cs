@@ -65,7 +65,7 @@ public static class IosSelfTest
         {
             try
             {
-                VerifyMonoModJitHook();
+                JitHookProbe.Verify();
                 Console.WriteLine("[PASS] MonoMod IosSystem hook: baseline=21 -> hooked=121 -> restored=21");
             }
             catch (Exception ex)
@@ -127,7 +127,8 @@ public static class IosSelfTest
                 IntPtr dev = Fna3dCreateDevice(ref pp, 0);
                 if (dev == IntPtr.Zero)
                 {
-                    throw new InvalidOperationException("FNA3D_CreateDevice returned null (Metal/SDL_GPU init failed)");
+                    string sdlErr = Marshal.PtrToStringUTF8(SdlGetError()) ?? "none";
+                    throw new InvalidOperationException($"FNA3D_CreateDevice returned null (Metal/SDL_GPU init failed; SDL_GetError={sdlErr})");
                 }
 
                 Console.WriteLine($"[PASS] FNA3D Metal device created: 0x{dev.ToInt64():X}");
@@ -172,32 +173,37 @@ public static class IosSelfTest
         return failures == 0 ? 0 : 1;
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void VerifyMonoModJitHook()
+    // Isolated in a nested type so No-JIT self-tests never resolve MonoMod.RuntimeDetour
+    // in the shared CoreCLR AppDomain before a subsequent game launch loads the patched copy.
+    private static class JitHookProbe
     {
-        int before = TargetMethod(20);
-        if (before != 21)
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void Verify()
         {
-            throw new InvalidOperationException($"Unexpected baseline return {before}");
-        }
-
-        var targetInfo = typeof(IosSelfTest).GetMethod(
-            nameof(TargetMethod),
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
-
-        using (new Hook(targetInfo, (Func<Func<int, int>, int, int>)((orig, x) => orig(x) + 100)))
-        {
-            int hooked = TargetMethod(20);
-            if (hooked != 121)
+            int before = TargetMethod(20);
+            if (before != 21)
             {
-                throw new InvalidOperationException($"Hook returned {hooked}, expected 121");
+                throw new InvalidOperationException($"Unexpected baseline return {before}");
             }
-        }
 
-        int after = TargetMethod(20);
-        if (after != 21)
-        {
-            throw new InvalidOperationException($"Unhooked return {after}, expected 21");
+            var targetInfo = typeof(IosSelfTest).GetMethod(
+                nameof(TargetMethod),
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+
+            using (new Hook(targetInfo, (Func<Func<int, int>, int, int>)((orig, x) => orig(x) + 100)))
+            {
+                int hooked = TargetMethod(20);
+                if (hooked != 121)
+                {
+                    throw new InvalidOperationException($"Hook returned {hooked}, expected 121");
+                }
+            }
+
+            int after = TargetMethod(20);
+            if (after != 21)
+            {
+                throw new InvalidOperationException($"Unhooked return {after}, expected 21");
+            }
         }
     }
 

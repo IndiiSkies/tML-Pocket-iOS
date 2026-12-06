@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using MobileLauncher.Bootstrap.Compatibility;
@@ -10,7 +11,7 @@ namespace MobileLauncher.Bootstrap.Runtime;
 
 public sealed class TmlLoaderEntrypoint
 {
-    private static Hook? _loggingHooksBypass;
+    private static IDisposable? _loggingHooksBypass;
     private int _started;
 
     public int Launch(
@@ -70,10 +71,25 @@ public sealed class TmlLoaderEntrypoint
                 foreach (string companion in new[] { "MonoMod.RuntimeDetour.dll", "ReLogic.dll" })
                 {
                     string patchedCompanion = Path.Combine(overrideDirectory, companion);
-                    if (File.Exists(patchedCompanion))
+                    if (!File.Exists(patchedCompanion))
                     {
-                        AssemblyLoadContext.Default.LoadFromAssemblyPath(patchedCompanion);
+                        continue;
                     }
+
+                    string simpleName = Path.GetFileNameWithoutExtension(companion);
+                    Assembly? existing = AssemblyLoadContext.Default.Assemblies.FirstOrDefault(
+                        a => string.Equals(a.GetName().Name, simpleName, StringComparison.OrdinalIgnoreCase));
+                    if (existing is not null)
+                    {
+                        if (!string.Equals(existing.Location, patchedCompanion, StringComparison.OrdinalIgnoreCase))
+                        {
+                            Console.WriteLine(
+                                $"[MobileLauncher.Bootstrap] Note: {simpleName} already loaded from '{existing.Location}'; skipping preload of '{patchedCompanion}'.");
+                        }
+                        continue;
+                    }
+
+                    AssemblyLoadContext.Default.LoadFromAssemblyPath(patchedCompanion);
                 }
             }
 
@@ -118,9 +134,25 @@ public sealed class TmlLoaderEntrypoint
                     SynchronizationContext.SetSynchronizationContext(null);
                 }
 
-                object? result = entryPoint.GetParameters().Length == 0
-                    ? entryPoint.Invoke(null, null)
-                    : entryPoint.Invoke(null, new object?[] { arguments });
+                object? result;
+                if (isIos && !iosNoJit &&
+                    string.Equals(entryPoint.DeclaringType?.FullName, "Terraria.MonoLaunch", StringComparison.Ordinal) &&
+                    assembly.GetType("Terraria.Program", throwOnError: false)?.GetMethod(
+                        "LaunchGame",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
+                        binder: null,
+                        new[] { typeof(string[]), typeof(bool) },
+                        modifiers: null) is { } iosLaunchGame)
+                {
+                    // Bypass desktop MonoLaunch OS checks on iOS JIT launches.
+                    result = iosLaunchGame.Invoke(null, new object?[] { arguments, true });
+                }
+                else
+                {
+                    result = entryPoint.GetParameters().Length == 0
+                        ? entryPoint.Invoke(null, null)
+                        : entryPoint.Invoke(null, new object?[] { arguments });
+                }
                 return result is int exitCode ? exitCode : 0;
             }
             finally
@@ -329,6 +361,7 @@ public sealed class TmlLoaderEntrypoint
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ApplyAndroidCompatibilityPatch(Assembly assembly)
     {
         if (!IsMobileRuntime())
@@ -349,12 +382,19 @@ public sealed class TmlLoaderEntrypoint
             throw new BootstrapStageException(BootstrapStage.Runtime, "tModLoader LoggingHooks.Init was not found.");
         }
 
-        _loggingHooksBypass = new Hook(initialize, new Action<Action>(SkipUnsupportedAndroidLoggingHooks));
+        _loggingHooksBypass = JitCompatibilityHooks.InstallLoggingBypass(initialize);
         Console.WriteLine($"[MobileLauncher.Bootstrap] Applied {(IsIosRuntime() ? "iOS" : "Android")} LoggingHooks MonoMod hook.");
     }
 
-    private static void SkipUnsupportedAndroidLoggingHooks(Action original)
+    private static class JitCompatibilityHooks
     {
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static IDisposable InstallLoggingBypass(MethodInfo initialize) =>
+            new Hook(initialize, new Action<Action>(SkipUnsupportedAndroidLoggingHooks));
+
+        private static void SkipUnsupportedAndroidLoggingHooks(Action original)
+        {
+        }
     }
 
     private static void ConfigureMonoModArchitecture(Architecture processArchitecture)
