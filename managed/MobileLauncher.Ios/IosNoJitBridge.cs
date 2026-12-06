@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 
@@ -336,7 +337,75 @@ public static class IosNoJitBridge
         EnsureRetinaMaxScreenBounds();
         HideStartupStatusOnce();
 
-        Console.WriteLine("[iOS No-JIT] Applied Main.LoadContent mobile/interpreter defaults.");
+        var gcInfo = GC.GetGCMemoryInfo();
+        Console.WriteLine(
+            $"[iOS No-JIT] Applied Main.LoadContent defaults " +
+            $"(heapMiB={gcInfo.HeapSizeBytes / (1024 * 1024)}, gcAvailMiB={gcInfo.TotalAvailableMemoryBytes / (1024 * 1024)}).");
+    }
+
+    /// <summary>
+    /// Compacts LOH and resizes Main.tile to the actual world dimensions (maxTilesX+1 x maxTilesY+1)
+    /// before WorldGen.clearWorld initializes TileData&lt;T&gt; arrays, avoiding 300+ MiB Large-world
+    /// pinned LOH allocations when loading or generating Small/Medium worlds on iOS.
+    /// </summary>
+    public static void OnBeforeClearWorld()
+    {
+        var game = _gameAssembly;
+        if (game is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var mainType = game.GetType("Terraria.Main", throwOnError: false);
+            var tileField = mainType?.GetField("tile", Flags);
+            var maxXField = mainType?.GetField("maxTilesX", Flags);
+            var maxYField = mainType?.GetField("maxTilesY", Flags);
+            if (mainType is null || tileField is null || maxXField is null || maxYField is null)
+            {
+                return;
+            }
+
+            int maxX = (int)(maxXField.GetValue(null) ?? 0);
+            int maxY = (int)(maxYField.GetValue(null) ?? 0);
+            if (maxX <= 0 || maxY <= 0)
+            {
+                return;
+            }
+
+            ushort targetW = (ushort)Math.Clamp(maxX + 1, 1, ushort.MaxValue);
+            ushort targetH = (ushort)Math.Clamp(maxY + 1, 1, ushort.MaxValue);
+            object? currentTile = tileField.GetValue(null);
+            int curW = currentTile is not null ? Convert.ToInt32(tileField.FieldType.GetField("Width", Flags)?.GetValue(currentTile) ?? 0) : 0;
+            int curH = currentTile is not null ? Convert.ToInt32(tileField.FieldType.GetField("Height", Flags)?.GetValue(currentTile) ?? 0) : 0;
+
+            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+
+            var gcInfo = GC.GetGCMemoryInfo();
+            Console.WriteLine(
+                $"[iOS WorldMem] clearWorld: tile={curW}x{curH} -> target={targetW}x{targetH} ({(long)targetW * targetH} tiles), " +
+                $"heapMiB={gcInfo.HeapSizeBytes / (1024 * 1024)}, gcAvailMiB={gcInfo.TotalAvailableMemoryBytes / (1024 * 1024)}");
+
+            if (curW != targetW || curH != targetH)
+            {
+                object? resized = Activator.CreateInstance(
+                    tileField.FieldType,
+                    Flags,
+                    binder: null,
+                    args: new object[] { targetW, targetH },
+                    culture: null);
+                if (resized is not null)
+                {
+                    tileField.SetValue(null, resized);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[iOS WorldMem] OnBeforeClearWorld skipped: {ex.Message}");
+        }
     }
 
     public static void RequestImeVisible() => SetImeVisible(true);

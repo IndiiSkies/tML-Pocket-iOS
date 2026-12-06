@@ -34,6 +34,15 @@ public static class IosPlatformSetup
         return false;
     }
 
+    public static bool UseCecilPatcher()
+    {
+        if (IsInterpreterMode())
+        {
+            return true;
+        }
+        return Environment.GetEnvironmentVariable("TML_IOS_NATIVE_MONOMOD") != "1";
+    }
+
     public static void Initialize()
     {
         if (Interlocked.Exchange(ref _initialized, 1) != 0)
@@ -43,17 +52,24 @@ public static class IosPlatformSetup
 
         AssemblyLoadContext.Default.ResolvingUnmanagedDll += ResolveIosNativeLibrary;
         bool noJit = IsInterpreterMode();
-        if (!noJit)
+        bool cecilPatch = UseCecilPatcher();
+        if (!cecilPatch)
         {
             ConfigureMonoModForIos();
         }
-        else
+        else if (noJit)
         {
             Environment.SetEnvironmentVariable("TML_IOS_NOJIT", "1");
             Console.WriteLine(
                 $"[MobileLauncher.Ios] No-JIT interpreter mode active (DOTNET_InterpMode={Environment.GetEnvironmentVariable("DOTNET_InterpMode") ?? "<auto>"}, " +
                 $"jit={(NativeIosMonoMod.IsJitEnabled() != 0 ? "enabled" : "disabled")}, clrjit={(HasActiveClrJit() ? "active" : "inactive")}); " +
-                "skipped MonoMod PlatformTriple setup.");
+                "using Cecil pre-patcher (skipped MonoMod PlatformTriple setup).");
+        }
+        else
+        {
+            Console.WriteLine(
+                $"[MobileLauncher.Ios] RyuJIT mode active with Cecil pre-patcher (DOTNET_InterpMode={Environment.GetEnvironmentVariable("DOTNET_InterpMode") ?? "0"}, " +
+                $"jit={(NativeIosMonoMod.IsJitEnabled() != 0 ? "enabled" : "disabled")}); skipped native MonoMod detours for TXM/W^X safety.");
         }
 
         Console.WriteLine(
@@ -61,7 +77,7 @@ public static class IosPlatformSetup
             $"runtime={RuntimeInformation.FrameworkDescription}, " +
             $"arch={RuntimeInformation.ProcessArchitecture}, " +
             $"jit={(NativeIosMonoMod.IsJitEnabled() != 0 ? "enabled" : "disabled")}, " +
-            $"noJit={noJit}");
+            $"noJit={noJit}, cecilPatch={cecilPatch}");
     }
 
     private static IntPtr ResolveIosNativeLibrary(Assembly assembly, string libraryName)

@@ -55,11 +55,11 @@ public static class IosSelfTest
             Console.Error.WriteLine($"[FAIL] ManagedHookSlot (No-JIT): {ex}");
         }
 
-        // 4. MonoMod ARM64 Detouring via IosSystem (JIT mode only)
-        if (noJit)
+        // 4. MonoMod ARM64 Detouring via IosSystem (native MonoMod mode only)
+        if (IosPlatformSetup.UseCecilPatcher())
         {
             Console.WriteLine(
-                $"[PASS] MonoMod IosSystem hook: skipped in No-JIT mode (DOTNET_InterpMode={Environment.GetEnvironmentVariable("DOTNET_InterpMode")})");
+                $"[PASS] MonoMod IosSystem hook: skipped (Cecil pre-patcher active; DOTNET_InterpMode={Environment.GetEnvironmentVariable("DOTNET_InterpMode") ?? "0"})");
         }
         else
         {

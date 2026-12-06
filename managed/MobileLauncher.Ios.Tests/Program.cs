@@ -254,6 +254,15 @@ static void TestCecilPatcherEndToEnd(string tempRoot)
         InvokeStatic(tmlAsm, "Terraria.GameInput.PlayerInput", "MouseInput");
         Assert(pumpCount == 1, "PlayerInput.MouseInput must invoke IosNoJitBridge.PumpEvents");
 
+        // WorldGen.clearWorld resizes oversized 8401x2401 Tilemap down to actual world dimensions (4201x1201).
+        mainType.GetField("maxTilesX")!.SetValue(null, 4200);
+        mainType.GetField("maxTilesY")!.SetValue(null, 1200);
+        InvokeStatic(tmlAsm, "Terraria.WorldGen", "clearWorld");
+        var tileObj = mainType.GetField("tile")!.GetValue(null)!;
+        ushort tileW = (ushort)tileObj.GetType().GetField("Width")!.GetValue(tileObj)!;
+        ushort tileH = (ushort)tileObj.GetType().GetField("Height")!.GetValue(tileObj)!;
+        Assert(tileW == 4201 && tileH == 1201, $"WorldGen.clearWorld must resize Main.tile to 4201x1201, got {tileW}x{tileH}");
+
         // 6. Managed On_* hook via MonoModHooks.Add + graceful IL Modify no-op + Unload ClearAll!
         var hookable = mainType.GetMethod("SampleHookable")!;
         Assert((int)hookable.Invoke(null, new object[] { 10 })! == 15, "SampleHookable baseline expected 15");
@@ -546,13 +555,48 @@ static void CreateFixtureTModLoader(string outputPath)
     openUrl.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
     utils.Methods.Add(openUrl);
 
-    // Main: SetDisplayMode, LoadContent, SkipAssemblyLoad, CaptureModeDisabled, WaveQuality, maxScreenW/H, SampleHookable, UnpreparedMethod
+    // Tilemap struct + WorldGen.clearWorld + Main.tile / maxTilesX / maxTilesY
+    var tilemap = new TypeDefinition(
+        "Terraria",
+        "Tilemap",
+        Mono.Cecil.TypeAttributes.Public | Mono.Cecil.TypeAttributes.Sealed | Mono.Cecil.TypeAttributes.SequentialLayout,
+        mod.ImportReference(typeof(ValueType)));
+    var tmWidth = new FieldDefinition("Width", Mono.Cecil.FieldAttributes.Public, mod.TypeSystem.UInt16);
+    var tmHeight = new FieldDefinition("Height", Mono.Cecil.FieldAttributes.Public, mod.TypeSystem.UInt16);
+    tilemap.Fields.Add(tmWidth);
+    tilemap.Fields.Add(tmHeight);
+    var tmCtor = new MethodDefinition(
+        ".ctor",
+        Mono.Cecil.MethodAttributes.Assembly | Mono.Cecil.MethodAttributes.HideBySig | Mono.Cecil.MethodAttributes.SpecialName | Mono.Cecil.MethodAttributes.RTSpecialName,
+        mod.TypeSystem.Void);
+    tmCtor.Parameters.Add(new ParameterDefinition("width", Mono.Cecil.ParameterAttributes.None, mod.TypeSystem.UInt16));
+    tmCtor.Parameters.Add(new ParameterDefinition("height", Mono.Cecil.ParameterAttributes.None, mod.TypeSystem.UInt16));
+    var tmil = tmCtor.Body.GetILProcessor();
+    tmil.Append(Instruction.Create(OpCodes.Ldarg_0));
+    tmil.Append(Instruction.Create(OpCodes.Ldarg_1));
+    tmil.Append(Instruction.Create(OpCodes.Stfld, tmWidth));
+    tmil.Append(Instruction.Create(OpCodes.Ldarg_0));
+    tmil.Append(Instruction.Create(OpCodes.Ldarg_2));
+    tmil.Append(Instruction.Create(OpCodes.Stfld, tmHeight));
+    tmil.Append(Instruction.Create(OpCodes.Ret));
+    tilemap.Methods.Add(tmCtor);
+    mod.Types.Add(tilemap);
+
+    var worldGen = AddType(mod, "Terraria", "WorldGen");
+    var clearWorld = new MethodDefinition("clearWorld", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    clearWorld.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    worldGen.Methods.Add(clearWorld);
+
+    // Main: SetDisplayMode, LoadContent, SkipAssemblyLoad, CaptureModeDisabled, WaveQuality, maxScreenW/H, tile, SampleHookable, UnpreparedMethod
     var main = AddType(mod, "Terraria", "Main");
     main.Fields.Add(new FieldDefinition("SkipAssemblyLoad", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Boolean));
     main.Fields.Add(new FieldDefinition("CaptureModeDisabled", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Boolean));
     main.Fields.Add(new FieldDefinition("WaveQuality", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Int32));
     main.Fields.Add(new FieldDefinition("maxScreenW", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Int32));
     main.Fields.Add(new FieldDefinition("maxScreenH", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Int32));
+    main.Fields.Add(new FieldDefinition("maxTilesX", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Int32));
+    main.Fields.Add(new FieldDefinition("maxTilesY", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Int32));
+    main.Fields.Add(new FieldDefinition("tile", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, tilemap));
     var loadContent = new MethodDefinition("LoadContent", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
     loadContent.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
     main.Methods.Add(loadContent);

@@ -167,6 +167,14 @@ void preload_framework_dylibs(const std::string& frameworks_dir) {
     }
 }
 
+bool use_cecil_patcher(int interp_mode) {
+    if (interp_mode != 0) {
+        return true;
+    }
+    const char* native_mm = getenv("TML_IOS_NATIVE_MONOMOD");
+    return !(native_mm != nullptr && native_mm[0] == '1');
+}
+
 bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mode) {
     if (g_host_handle != nullptr && g_execute_assembly != nullptr) {
         return true;
@@ -232,10 +240,11 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     }
 
     // Build TPA list: MonoMod.iOS first, then launcher, then BCL.
-    // In No-JIT interpreter mode, keep MonoMod.RuntimeDetour.dll out of TPA so the
-    // on-device Cecil-patched copy (with finalizer-safe rejecting constructors) loads instead.
+    // Whenever Cecil pre-patching is active (default for both No-JIT and RyuJIT on iOS),
+    // keep MonoMod.RuntimeDetour.dll out of TPA so the cached Cecil-patched copy loads instead.
+    bool cecil_patch = use_cecil_patcher(interp_mode);
     std::unordered_set<std::string> seen;
-    if (interp_mode != 0) {
+    if (cecil_patch) {
         seen.insert("MonoMod.RuntimeDetour.dll");
     }
     std::string tpa;
@@ -258,10 +267,9 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     std::snprintf(contract_ptr, sizeof(contract_ptr), "0x%llx",
                   static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(&g_host_contract)));
 
-    // Keep monomod_dir out of APP_PATHS in No-JIT mode so CoreCLR cannot eagerly load
-    // the unpatched MonoMod.iOS/MonoMod.RuntimeDetour.dll before our Cecil-patched cache
-    // loads (all other MonoMod/Cecil assemblies are already registered in TPA above).
-    std::string app_paths = (interp_mode != 0)
+    // Keep monomod_dir out of APP_PATHS when Cecil pre-patching is active so CoreCLR cannot
+    // eagerly load unpatched MonoMod.iOS/MonoMod.RuntimeDetour.dll before our patched cache.
+    std::string app_paths = cecil_patch
         ? (launcher_dir + ":" + bcl_dir)
         : (launcher_dir + ":" + monomod_dir + ":" + bcl_dir);
     std::string native_dirs = frameworks_dir + ":" + app_bundle_dir;
@@ -339,10 +347,10 @@ void configure_common_env(
     setenv("FNA3D_FORCE_DRIVER", "Metal", 1);
     setenv("SDL_GPU_DRIVER", "metal", 1);
     setenv("FNA3D_MOJOSHADER_PROFILE", "metal", 1);
-    // Enable SDL touch-to-mouse whenever MobileLauncher.Gameplay is inactive (No-JIT or unbundled)
+    // Enable SDL touch-to-mouse whenever MobileLauncher.Gameplay is inactive (Cecil mode or unbundled)
     // so direct menu/inventory/world taps always work alongside our native UIKit touch overlay.
     bool has_gameplay = fs::exists(app_bundle_dir + "/launcher/MobileLauncher.Gameplay.dll", ec);
-    bool use_touch_mouse = (interp_mode != 0) || !has_gameplay;
+    bool use_touch_mouse = use_cecil_patcher(interp_mode) || !has_gameplay;
     setenv("SDL_TOUCH_MOUSE_EVENTS", use_touch_mouse ? "1" : "0", 1);
     setenv("SDL_MOUSE_TOUCH_EVENTS", "0", 1);
     setenv("SDL_RETURN_KEY_HIDES_IME", "1", 1);

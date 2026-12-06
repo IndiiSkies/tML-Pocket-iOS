@@ -46,13 +46,14 @@ public sealed class TmlLoaderEntrypoint
 
             bool isIos = IsIosRuntime();
             bool iosNoJit = isIos && IsInterpreterMode();
+            bool useIosCecil = isIos && (iosNoJit || Environment.GetEnvironmentVariable("TML_IOS_NATIVE_MONOMOD") != "1");
             string loadAssemblyPath = originalAssemblyPath;
             string? overrideDirectory = null;
             Assembly? iosAssembly = null;
 
-            if (iosNoJit)
+            if (useIosCecil)
             {
-                Console.WriteLine("[MobileLauncher.Bootstrap] [1/4] Preparing iOS No-JIT cached assemblies...");
+                Console.WriteLine($"[MobileLauncher.Bootstrap] [1/4] Preparing iOS Cecil-patched assemblies (noJit={iosNoJit})...");
                 Console.Out.Flush();
                 iosAssembly = LoadIosSupportAssembly();
                 (loadAssemblyPath, overrideDirectory) = PrepareIosNoJit(
@@ -64,10 +65,10 @@ public sealed class TmlLoaderEntrypoint
             }
 
             using var dependencies = new GameAssemblyResolver(originalAssemblyDirectory, monoModPath, overrideDirectory);
-            if (iosNoJit && !string.IsNullOrWhiteSpace(overrideDirectory))
+            if (useIosCecil && !string.IsNullOrWhiteSpace(overrideDirectory))
             {
                 // Preload patched companion assemblies so FNA/tML worker-thread Type.GetType()
-                // and runtime detour references resolve to the cached No-JIT copies immediately.
+                // and runtime detour references resolve to the cached copies immediately.
                 foreach (string companion in new[] { "MonoMod.RuntimeDetour.dll", "ReLogic.dll" })
                 {
                     string patchedCompanion = Path.Combine(overrideDirectory, companion);
@@ -96,22 +97,22 @@ public sealed class TmlLoaderEntrypoint
             Console.WriteLine($"[MobileLauncher.Bootstrap] [2/4] Loading tModLoader from {loadAssemblyPath}");
             Console.Out.Flush();
             Assembly assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(loadAssemblyPath);
-            if (iosNoJit && iosAssembly is not null)
+            if (useIosCecil && iosAssembly is not null)
             {
                 AttachIosNoJitGameAssembly(iosAssembly, assembly);
             }
 
-            if (!iosNoJit)
+            if (!useIosCecil)
             {
                 Console.WriteLine("[MobileLauncher.Bootstrap] [3/4] Installing JIT compatibility hooks...");
                 Console.Out.Flush();
                 ApplyAndroidCompatibilityPatch(assembly);
             }
 
-            using var platformServices = iosNoJit ? null : AndroidPlatformServiceProxy.TryConfigure(assembly, androidBridge);
-            using var mobilePatches = (IsMobileRuntime() && !iosNoJit) ? LoadBundledPatches(assembly, androidBridge) : null;
-            using var gameplay = (IsMobileRuntime() && !iosNoJit) ? LoadBundledGameplay() : null;
-            using var importedCompatibility = (IsMobileRuntime() && !iosNoJit)
+            using var platformServices = useIosCecil ? null : AndroidPlatformServiceProxy.TryConfigure(assembly, androidBridge);
+            using var mobilePatches = (IsMobileRuntime() && !useIosCecil) ? LoadBundledPatches(assembly, androidBridge) : null;
+            using var gameplay = (IsMobileRuntime() && !useIosCecil) ? LoadBundledGameplay() : null;
+            using var importedCompatibility = (IsMobileRuntime() && !useIosCecil)
                 ? new ImportedGameCompatibility(assembly, androidBridge, platformServices is null)
                 : null;
             LogPlatformConfiguration(androidBridge, platformServices is not null, iosNoJit);
@@ -135,7 +136,7 @@ public sealed class TmlLoaderEntrypoint
                 }
 
                 object? result;
-                if (isIos && !iosNoJit &&
+                if (isIos && !useIosCecil &&
                     string.Equals(entryPoint.DeclaringType?.FullName, "Terraria.MonoLaunch", StringComparison.Ordinal) &&
                     assembly.GetType("Terraria.Program", throwOnError: false)?.GetMethod(
                         "LaunchGame",
@@ -161,7 +162,7 @@ public sealed class TmlLoaderEntrypoint
                 {
                     SynchronizationContext.SetSynchronizationContext(previousSyncContext);
                 }
-                if (iosNoJit && iosAssembly is not null)
+                if (useIosCecil && iosAssembly is not null)
                 {
                     CleanupIosNoJit(iosAssembly);
                 }

@@ -19,7 +19,7 @@ public sealed record NoJitPatchResult(
 /// </summary>
 public static class IosNoJitPatcher
 {
-    private const string PatcherVersion = "tml-ios-nojit-v4";
+    private const string PatcherVersion = "tml-ios-nojit-v5";
     private const string DetourError =
         "Runtime detours are unavailable on iOS in No-JIT (interpreter) mode. Enable JIT (StikDebug/TrollStore) to use this mod.";
 
@@ -415,7 +415,15 @@ public static class IosNoJitPatcher
             count++;
         }
 
-        // Jetsam mapTarget release on clearMap + edge-chunk shrink.
+        // Jetsam mapTarget release on clearMap + edge-chunk shrink + world-sized Tilemap compaction.
+        if (TryGetMethod(mod, "Terraria.WorldGen", "clearWorld", parameterCount: 0) is { HasBody: true } clearWorld)
+        {
+            PrependInstructions(
+                clearWorld,
+                Instruction.Create(OpCodes.Call, ImportBridgeMethod(mod, nameof(IosNoJitBridge.OnBeforeClearWorld))));
+            count++;
+        }
+
         if (TryGetMethod(mod, "Terraria.Main", "DrawToMap") is { HasBody: true, HasThis: true } drawToMap)
         {
             PrependInstructions(

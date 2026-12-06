@@ -20,6 +20,13 @@ bool IsNoJitMode()
     return !string.IsNullOrWhiteSpace(raw) && raw != "0";
 }
 
+bool UseIosCecilPatcher()
+{
+    if (!isIos) return false;
+    if (IsNoJitMode()) return true;
+    return Environment.GetEnvironmentVariable("TML_IOS_NATIVE_MONOMOD") != "1";
+}
+
 Directory.CreateDirectory(cacheRoot);
 RuntimeLogging.Initialize(gameRoot);
 Environment.SetEnvironmentVariable("TML_ANDROID_FILES", gameRoot);
@@ -34,9 +41,9 @@ if (isIos && !Directory.Exists(compatibilityRoot))
 Environment.SetEnvironmentVariable("MONOMOD_PATH", compatibilityRoot);
 AssemblyLoadContext.Default.Resolving += (_, name) =>
 {
-    // In iOS No-JIT game launches, let GameAssemblyResolver serve the Cecil-patched
-    // MonoMod.RuntimeDetour.dll from the No-JIT cache before falling back to MonoMod.iOS.
-    if (IsNoJitMode() && !isSelfTest &&
+    // When iOS Cecil pre-patching is active, let GameAssemblyResolver serve the Cecil-patched
+    // MonoMod.RuntimeDetour.dll from cache before falling back to MonoMod.iOS.
+    if (UseIosCecilPatcher() && !isSelfTest &&
         string.Equals(name.Name, "MonoMod.RuntimeDetour", StringComparison.OrdinalIgnoreCase))
     {
         return null;
@@ -98,11 +105,16 @@ try
     }
 
     bool noJit = IsNoJitMode();
-    Console.WriteLine($"[MobileLauncher.Host] Launching game: assembly={assemblyPath}, content={contentRoot}, noJit={noJit}");
+    bool cecilPatch = UseIosCecilPatcher();
+    var gcInfo = GC.GetGCMemoryInfo();
+    Console.WriteLine(
+        $"[MobileLauncher.Host] Launching game: assembly={assemblyPath}, content={contentRoot}, " +
+        $"noJit={noJit}, cecilPatch={cecilPatch}, gcAvailMiB={gcInfo.TotalAvailableMemoryBytes / (1024 * 1024)}, " +
+        $"gcHardLimit={Environment.GetEnvironmentVariable("DOTNET_GCHeapHardLimit") ?? "<auto>"}");
     Console.Out.Flush();
     bridge.SetStartupStatus(
         "正在进入游戏",
-        noJit ? "正在准备无 JIT 补丁缓存并加载 tModLoader…" : "正在加载 tModLoader，等待游戏画面…",
+        noJit ? "正在准备无 JIT 补丁缓存并加载 tModLoader…" : "正在加载 tModLoader (RyuJIT)，等待游戏画面…",
         -1);
     return new MobileLauncher.Bootstrap.GameBootstrap(bridge).LaunchManagedGame(assemblyPath, args);
 }
