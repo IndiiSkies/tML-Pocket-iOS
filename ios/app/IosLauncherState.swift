@@ -123,7 +123,7 @@ final class IosLauncherState {
             "fixed1080p": false,
             "managedMemoryMode": constrained ? "aggressive" : "balanced",
             "controlTextureSource": "drawn",
-            "iosInterpMode": 0,
+            "iosInterpMode": tml_ios_is_jit_enabled() != 0 ? 0 : 3,
             "iosWxMode": 0,
             "iosPerfPreset": constrained ? "low-end" : "recommended",
             "noticeAccepted": true,
@@ -938,7 +938,9 @@ final class IosLauncherState {
     @discardableResult
     func applyRuntimeEnvironment() -> Int32 {
         let prefs = readPreferences()
-        let interpMode = Int32((prefs["iosInterpMode"] as? Int) ?? 0)
+        let requestedInterp = Int32((prefs["iosInterpMode"] as? Int) ?? 0)
+        let jitActive = tml_ios_is_jit_enabled() != 0
+        let interpMode: Int32 = (requestedInterp == 0 && !jitActive) ? 3 : requestedInterp
         let wxMode = (prefs["iosWxMode"] as? Int) ?? 0
         let scalePct = (prefs["renderResolutionPercent"] as? Int) ?? 100
         let fixed1080p = (prefs["fixed1080p"] as? Bool) ?? false

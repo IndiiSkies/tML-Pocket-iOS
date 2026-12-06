@@ -142,6 +142,11 @@ static void TestCecilPatcherEndToEnd(string tempRoot)
         var detourAsm = alc.LoadFromAssemblyPath(Path.Combine(first.CacheDirectory, "MonoMod.RuntimeDetour.dll"));
         IosNoJitBridge.AttachGameAssembly(tmlAsm);
 
+        // 0. MonoLaunch bypasses desktop OS platform checks on iOS.
+        Assert(Equals(InvokeStatic(tmlAsm, "Terraria.MonoLaunch", "get_NativePlatformDir"), "OSX"), "MonoLaunch.get_NativePlatformDir must return OSX");
+        InvokeStatic(tmlAsm, "Terraria.MonoLaunch", "Main", (object)new[] { "-test" });
+        Assert((bool)tmlAsm.GetType("Terraria.Program")!.GetField("LaunchGameCalled")!.GetValue(null)!, "MonoLaunch.Main must forward to Program.LaunchGame(args, true)");
+
         // 1. No-op checks (original methods threw InvalidOperationException).
         InvokeStatic(tmlAsm, "Terraria.ModLoader.Engine.LoggingHooks", "Init");
         InvokeStatic(tmlAsm, "Terraria.ModLoader.MonoModHooks", "Initialize");
@@ -354,11 +359,32 @@ static void CreateFixtureTModLoader(string outputPath)
     AddThrowingStatic("Terraria.ModLoader", "Logging", "FirstChanceExceptionHandler");
     AddThrowingStatic("Terraria.Graphics.Capture", "CaptureInterface", "QuickScreenshot");
 
-    // Program.StartForceLoad
+    // Program.StartForceLoad & LaunchGame + MonoLaunch.Main / get_NativePlatformDir
     var programType = AddType(mod, "Terraria", "Program");
+    var launchCalled = new FieldDefinition("LaunchGameCalled", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Boolean);
+    programType.Fields.Add(launchCalled);
+    var launchGame = new MethodDefinition("LaunchGame", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    launchGame.Parameters.Add(new ParameterDefinition("args", Mono.Cecil.ParameterAttributes.None, new ArrayType(mod.TypeSystem.String)));
+    launchGame.Parameters.Add(new ParameterDefinition("monoArgs", Mono.Cecil.ParameterAttributes.None, mod.TypeSystem.Boolean));
+    launchGame.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldarg_1));
+    launchGame.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Stsfld, launchCalled));
+    launchGame.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    programType.Methods.Add(launchGame);
     var startForceLoad = new MethodDefinition("StartForceLoad", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
     startForceLoad.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
     programType.Methods.Add(startForceLoad);
+
+    var monoLaunch = AddType(mod, "Terraria", "MonoLaunch");
+    var nativePlatDir = new MethodDefinition("get_NativePlatformDir", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.String);
+    nativePlatDir.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldstr, "BAD"));
+    nativePlatDir.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    monoLaunch.Methods.Add(nativePlatDir);
+    var mlMain = new MethodDefinition("Main", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    mlMain.Parameters.Add(new ParameterDefinition("args", Mono.Cecil.ParameterAttributes.None, new ArrayType(mod.TypeSystem.String)));
+    mlMain.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldstr, "unpatched-monolaunch"));
+    mlMain.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Newobj, invalidOpCtor));
+    mlMain.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Throw));
+    monoLaunch.Methods.Add(mlMain);
 
     // ErrorReporting.FatalExit (1-arg and 2-arg)
     var errRep = AddType(mod, "Terraria.ModLoader.Engine", "ErrorReporting");

@@ -11,9 +11,14 @@ var isIos = OperatingSystem.IsIOS() ||
     !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TML_IOS"));
 var isAndroid = OperatingSystem.IsAndroid() ||
     !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANDROID_ROOT"));
-var interpModeRaw = Environment.GetEnvironmentVariable("DOTNET_InterpMode");
-var isNoJit = isIos && !string.IsNullOrWhiteSpace(interpModeRaw) && interpModeRaw != "0";
 var isSelfTest = isIos && args.Contains("--ios-selftest", StringComparer.Ordinal);
+bool IsNoJitMode()
+{
+    if (!isIos) return false;
+    if (Environment.GetEnvironmentVariable("TML_IOS_NOJIT") == "1") return true;
+    var raw = Environment.GetEnvironmentVariable("DOTNET_InterpMode");
+    return !string.IsNullOrWhiteSpace(raw) && raw != "0";
+}
 
 Directory.CreateDirectory(cacheRoot);
 RuntimeLogging.Initialize(gameRoot);
@@ -31,7 +36,7 @@ AssemblyLoadContext.Default.Resolving += (_, name) =>
 {
     // In iOS No-JIT game launches, let GameAssemblyResolver serve the Cecil-patched
     // MonoMod.RuntimeDetour.dll from the No-JIT cache before falling back to MonoMod.iOS.
-    if (isNoJit && !isSelfTest &&
+    if (IsNoJitMode() && !isSelfTest &&
         string.Equals(name.Name, "MonoMod.RuntimeDetour", StringComparison.OrdinalIgnoreCase))
     {
         return null;
@@ -92,9 +97,12 @@ try
         throw new InvalidOperationException("The imported tModLoader or Terraria package is incomplete.");
     }
 
+    bool noJit = IsNoJitMode();
+    Console.WriteLine($"[MobileLauncher.Host] Launching game: assembly={assemblyPath}, content={contentRoot}, noJit={noJit}");
+    Console.Out.Flush();
     bridge.SetStartupStatus(
         "正在进入游戏",
-        isNoJit ? "正在准备无 JIT 补丁缓存并加载 tModLoader…" : "正在加载 tModLoader，等待游戏画面…",
+        noJit ? "正在准备无 JIT 补丁缓存并加载 tModLoader…" : "正在加载 tModLoader，等待游戏画面…",
         -1);
     return new MobileLauncher.Bootstrap.GameBootstrap(bridge).LaunchManagedGame(assemblyPath, args);
 }

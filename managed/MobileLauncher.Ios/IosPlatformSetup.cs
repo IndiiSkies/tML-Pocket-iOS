@@ -19,7 +19,19 @@ public static class IosPlatformSetup
     public static bool IsInterpreterMode()
     {
         string? raw = Environment.GetEnvironmentVariable("DOTNET_InterpMode");
-        return !string.IsNullOrWhiteSpace(raw) && raw != "0";
+        if (!string.IsNullOrWhiteSpace(raw) && raw != "0")
+        {
+            return true;
+        }
+        if (Environment.GetEnvironmentVariable("TML_IOS_NOJIT") == "1")
+        {
+            return true;
+        }
+        if (OperatingSystem.IsIOS() && (NativeIosMonoMod.IsJitEnabled() == 0 || !HasActiveClrJit()))
+        {
+            return true;
+        }
+        return false;
     }
 
     public static void Initialize()
@@ -37,8 +49,10 @@ public static class IosPlatformSetup
         }
         else
         {
+            Environment.SetEnvironmentVariable("TML_IOS_NOJIT", "1");
             Console.WriteLine(
-                $"[MobileLauncher.Ios] No-JIT interpreter mode active (DOTNET_InterpMode={Environment.GetEnvironmentVariable("DOTNET_InterpMode")}); " +
+                $"[MobileLauncher.Ios] No-JIT interpreter mode active (DOTNET_InterpMode={Environment.GetEnvironmentVariable("DOTNET_InterpMode") ?? "<auto>"}, " +
+                $"jit={(NativeIosMonoMod.IsJitEnabled() != 0 ? "enabled" : "disabled")}, clrjit={(HasActiveClrJit() ? "active" : "inactive")}); " +
                 "skipped MonoMod PlatformTriple setup.");
         }
 
@@ -180,24 +194,9 @@ public static class IosPlatformSetup
             }
         }
 
-        private static unsafe bool HasActiveClrJit()
+        internal static unsafe bool HasActiveClrJit()
         {
-            string[] candidates =
-            {
-                "@rpath/libclrjit.dylib",
-                "@executable_path/Frameworks/libclrjit.dylib",
-                "libclrjit.dylib"
-            };
-            foreach (string candidate in candidates)
-            {
-                if (NativeLibrary.TryLoad(candidate, out IntPtr handle) &&
-                    NativeLibrary.TryGetExport(handle, "getJit", out IntPtr getJitPtr))
-                {
-                    var fn = (delegate* unmanaged[Cdecl]<IntPtr>)getJitPtr;
-                    return fn() != IntPtr.Zero;
-                }
-            }
-            return false;
+            return IosPlatformSetup.HasActiveClrJit();
         }
 
         public MethodBase GetIdentifiable(MethodBase method) => _inner.GetIdentifiable(method);
@@ -216,6 +215,26 @@ public static class IosPlatformSetup
             AbiArgumentMap argumentMap,
             out IDisposable? handle) =>
             _inner.GetAsyncVariantRealDetourTarget(args, argumentMap, out handle);
+    }
+
+    internal static unsafe bool HasActiveClrJit()
+    {
+        string[] candidates =
+        {
+            "@rpath/libclrjit.dylib",
+            "@executable_path/Frameworks/libclrjit.dylib",
+            "libclrjit.dylib"
+        };
+        foreach (string candidate in candidates)
+        {
+            if (NativeLibrary.TryLoad(candidate, out IntPtr handle) &&
+                NativeLibrary.TryGetExport(handle, "getJit", out IntPtr getJitPtr))
+            {
+                var fn = (delegate* unmanaged[Cdecl]<IntPtr>)getJitPtr;
+                return fn() != IntPtr.Zero;
+            }
+        }
+        return false;
     }
 
     private static void ForcePlatformDetectionField<T>(string fieldName, T value)

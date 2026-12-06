@@ -125,6 +125,42 @@ void collect_dlls(const fs::path& dir, std::unordered_set<std::string>& seen, st
     }
 }
 
+bool has_active_clrjit(const std::string& frameworks_dir) {
+    using GetJitFn = void* (*)();
+    const std::string candidates[3] = {
+        frameworks_dir + "/libclrjit.dylib",
+        "@rpath/libclrjit.dylib",
+        "libclrjit.dylib"
+    };
+    for (const auto& path : candidates) {
+        void* handle = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+        if (!handle) {
+            continue;
+        }
+        auto get_jit = reinterpret_cast<GetJitFn>(dlsym(handle, "getJit"));
+        if (get_jit != nullptr && get_jit() != nullptr) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int resolve_effective_interp_mode(const std::string& app_bundle_dir, int requested_mode) {
+    if (requested_mode != 0) {
+        return requested_mode;
+    }
+    int jit_flag = tml_ios_is_jit_enabled();
+    bool clrjit_active = has_active_clrjit(app_bundle_dir + "/Frameworks");
+    if (jit_flag == 0 || !clrjit_active) {
+        tml_pocket_managed_log(
+            4,
+            ("[iOS CoreCLR] Auto-enabling No-JIT interpreter mode (DOTNET_InterpMode=3; jit=" +
+             std::to_string(jit_flag) + ", clrjit=" + std::to_string(clrjit_active ? 1 : 0) + ").").c_str());
+        return 3;
+    }
+    return 0;
+}
+
 void preload_framework_dylibs(const std::string& frameworks_dir) {
     const char* libs[] = {
         "libSystem.Native.dylib",
@@ -173,6 +209,11 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     setenv("DOTNET_ReadyToRun", "0", 1);
     setenv("DOTNET_TieredCompilation", "0", 1);
     setenv("DOTNET_InterpMode", std::to_string(interp_mode).c_str(), 1);
+    if (interp_mode != 0) {
+        setenv("TML_IOS_NOJIT", "1", 1);
+    } else {
+        unsetenv("TML_IOS_NOJIT");
+    }
     if (getenv("DOTNET_EnableWriteXorExecute") == nullptr) {
         setenv("DOTNET_EnableWriteXorExecute", interp_mode == 0 ? "0" : "1", 1);
     }
@@ -372,11 +413,19 @@ __attribute__((visibility("default"))) int tml_ios_run_selftest(
         return -1;
     }
 
-    configure_common_env(docs_dir, cache_dir, interp_mode);
+    int effective_interp = resolve_effective_interp_mode(app_bundle_dir, interp_mode);
+    if (effective_interp != 0) {
+        setenv("DOTNET_InterpMode", std::to_string(effective_interp).c_str(), 1);
+        setenv("TML_IOS_NOJIT", "1", 1);
+    } else {
+        unsetenv("TML_IOS_NOJIT");
+    }
+
+    configure_common_env(docs_dir, cache_dir, effective_interp);
     chdir(docs_dir);
 
     std::vector<const char*> args = {"--ios-selftest"};
-    return execute_host(app_bundle_dir, args, interp_mode);
+    return execute_host(app_bundle_dir, args, effective_interp);
 }
 
 __attribute__((visibility("default"))) int tml_ios_launch_game(
@@ -392,7 +441,15 @@ __attribute__((visibility("default"))) int tml_ios_launch_game(
         return -1;
     }
 
-    configure_common_env(docs_dir, cache_dir, interp_mode);
+    int effective_interp = resolve_effective_interp_mode(app_bundle_dir, interp_mode);
+    if (effective_interp != 0) {
+        setenv("DOTNET_InterpMode", std::to_string(effective_interp).c_str(), 1);
+        setenv("TML_IOS_NOJIT", "1", 1);
+    } else {
+        unsetenv("TML_IOS_NOJIT");
+    }
+
+    configure_common_env(docs_dir, cache_dir, effective_interp);
     setenv("TML_TMODLOADER_ASSEMBLY", tml_assembly_path, 1);
     setenv("TML_ANDROID_CONTENT", terraria_content_dir, 1);
     std::string terraria_root = fs::path(terraria_content_dir).parent_path().string();
@@ -414,7 +471,7 @@ __attribute__((visibility("default"))) int tml_ios_launch_game(
         save_dir.c_str()
     };
 
-    return execute_host(app_bundle_dir, args, interp_mode);
+    return execute_host(app_bundle_dir, args, effective_interp);
 }
 
 __attribute__((visibility("default"))) int tml_ios_is_coreclr_initialized(void) {

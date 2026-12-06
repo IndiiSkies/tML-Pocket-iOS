@@ -51,6 +51,8 @@ public sealed class TmlLoaderEntrypoint
 
             if (iosNoJit)
             {
+                Console.WriteLine("[MobileLauncher.Bootstrap] [1/4] Preparing iOS No-JIT cached assemblies...");
+                Console.Out.Flush();
                 iosAssembly = LoadIosSupportAssembly();
                 (loadAssemblyPath, overrideDirectory) = PrepareIosNoJit(
                     iosAssembly,
@@ -75,6 +77,8 @@ public sealed class TmlLoaderEntrypoint
                 }
             }
 
+            Console.WriteLine($"[MobileLauncher.Bootstrap] [2/4] Loading tModLoader from {loadAssemblyPath}");
+            Console.Out.Flush();
             Assembly assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(loadAssemblyPath);
             if (iosNoJit && iosAssembly is not null)
             {
@@ -83,6 +87,8 @@ public sealed class TmlLoaderEntrypoint
 
             if (!iosNoJit)
             {
+                Console.WriteLine("[MobileLauncher.Bootstrap] [3/4] Installing JIT compatibility hooks...");
+                Console.Out.Flush();
                 ApplyAndroidCompatibilityPatch(assembly);
             }
 
@@ -98,6 +104,9 @@ public sealed class TmlLoaderEntrypoint
             {
                 throw new BootstrapStageException(BootstrapStage.Runtime, "tModLoader assembly has no entry point.");
             }
+
+            Console.WriteLine($"[MobileLauncher.Bootstrap] [4/4] Invoking entry point {entryPoint.DeclaringType?.FullName}.{entryPoint.Name}...");
+            Console.Out.Flush();
 
             SynchronizationContext? previousSyncContext = isIos ? SynchronizationContext.Current : null;
             try
@@ -376,6 +385,10 @@ public sealed class TmlLoaderEntrypoint
 
     private static bool IsInterpreterMode()
     {
+        if (Environment.GetEnvironmentVariable("TML_IOS_NOJIT") == "1")
+        {
+            return true;
+        }
         string? raw = Environment.GetEnvironmentVariable("DOTNET_InterpMode");
         return !string.IsNullOrWhiteSpace(raw) && raw != "0";
     }

@@ -19,7 +19,7 @@ public sealed record NoJitPatchResult(
 /// </summary>
 public static class IosNoJitPatcher
 {
-    private const string PatcherVersion = "tml-ios-nojit-v2";
+    private const string PatcherVersion = "tml-ios-nojit-v3";
     private const string DetourError =
         "Runtime detours are unavailable on iOS in No-JIT (interpreter) mode. Enable JIT (StikDebug/TrollStore) to use this mod.";
 
@@ -175,6 +175,24 @@ public static class IosNoJitPatcher
     internal static int PatchTModLoaderModule(ModuleDefinition mod, IEnumerable<string>? preparedHookTargets = null)
     {
         int count = 0;
+
+        // 0. Bypass desktop MonoLaunch platform checks (RuntimeInformation.IsOSPlatform(OSX) is false on iOS).
+        if (TryGetMethod(mod, "Terraria.MonoLaunch", "get_NativePlatformDir") is { HasBody: true } nativePlatDir)
+        {
+            Rewrite(nativePlatDir, Instruction.Create(OpCodes.Ldstr, "OSX"), Instruction.Create(OpCodes.Ret));
+            count++;
+        }
+        if (TryGetMethod(mod, "Terraria.MonoLaunch", "Main", parameterCount: 1) is { HasBody: true } monoLaunchMain &&
+            TryGetMethod(mod, "Terraria.Program", "LaunchGame", parameterCount: 2) is { } launchGame)
+        {
+            Rewrite(
+                monoLaunchMain,
+                Instruction.Create(OpCodes.Ldarg_0),
+                Instruction.Create(OpCodes.Ldc_I4_1),
+                Instruction.Create(OpCodes.Call, launchGame),
+                Instruction.Create(OpCodes.Ret));
+            count++;
+        }
 
         // 1. No-op desktop/detour initialization hooks.
         count += RewriteNoOp(mod, "Terraria.ModLoader.Engine.LoggingHooks", "Init");
