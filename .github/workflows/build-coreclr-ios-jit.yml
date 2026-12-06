@@ -82,7 +82,7 @@ jobs:
             --os ios \
             --arch arm64 \
             --configuration Release \
-            --subset clr.runtime+clr.jit+clr.corelib \
+            --subset clr.native+clr.corelib \
             --dynamiccodecompiled true \
             --clrinterpreter
 
