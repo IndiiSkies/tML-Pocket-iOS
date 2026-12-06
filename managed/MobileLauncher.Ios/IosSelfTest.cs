@@ -18,12 +18,14 @@ public static class IosSelfTest
 
         // 1. Runtime & JIT
         bool jit = NativeIosMonoMod.IsJitEnabled() != 0;
+        bool noJit = IosPlatformSetup.IsInterpreterMode();
         Console.WriteLine(
             $"[INFO] Framework={RuntimeInformation.FrameworkDescription} " +
             $"OS={RuntimeInformation.OSDescription} " +
             $"Arch={RuntimeInformation.ProcessArchitecture} " +
             $"JIT={(jit ? "ACTIVE" : "INACTIVE")} " +
-            $"InterpMode={Environment.GetEnvironmentVariable("DOTNET_InterpMode") ?? "<default>"}");
+            $"InterpMode={Environment.GetEnvironmentVariable("DOTNET_InterpMode") ?? "<default>"} " +
+            $"NoJitMode={(noJit ? "ON" : "OFF")}");
 
         // 2. Native C Bridge
         try
@@ -41,40 +43,36 @@ public static class IosSelfTest
             Console.Error.WriteLine($"[FAIL] Native bridge: {ex}");
         }
 
-        // 3. MonoMod ARM64 Detouring via IosSystem
+        // 3. ManagedHookSlot (No-JIT managed On_* hook chain + IL skip)
         try
         {
-            int before = TargetMethod(20);
-            if (before != 21)
-            {
-                throw new InvalidOperationException($"Unexpected baseline return {before}");
-            }
-
-            var targetInfo = typeof(IosSelfTest).GetMethod(
-                nameof(TargetMethod),
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
-
-            using (new Hook(targetInfo, (Func<Func<int, int>, int, int>)((orig, x) => orig(x) + 100)))
-            {
-                int hooked = TargetMethod(20);
-                if (hooked != 121)
-                {
-                    throw new InvalidOperationException($"Hook returned {hooked}, expected 121");
-                }
-            }
-
-            int after = TargetMethod(20);
-            if (after != 21)
-            {
-                throw new InvalidOperationException($"Unhooked return {after}, expected 21");
-            }
-
-            Console.WriteLine("[PASS] MonoMod IosSystem hook: baseline=21 -> hooked=121 -> restored=21");
+            VerifyManagedHookSlot();
+            Console.WriteLine("[PASS] ManagedHookSlot (No-JIT): baseline=21 -> hooked=121 -> chained=131 -> removed=121 -> cleared=21");
         }
         catch (Exception ex)
         {
             failures++;
-            Console.Error.WriteLine($"[FAIL] MonoMod IosSystem hook: {ex}");
+            Console.Error.WriteLine($"[FAIL] ManagedHookSlot (No-JIT): {ex}");
+        }
+
+        // 4. MonoMod ARM64 Detouring via IosSystem (JIT mode only)
+        if (noJit)
+        {
+            Console.WriteLine(
+                $"[PASS] MonoMod IosSystem hook: skipped in No-JIT mode (DOTNET_InterpMode={Environment.GetEnvironmentVariable("DOTNET_InterpMode")})");
+        }
+        else
+        {
+            try
+            {
+                VerifyMonoModJitHook();
+                Console.WriteLine("[PASS] MonoMod IosSystem hook: baseline=21 -> hooked=121 -> restored=21");
+            }
+            catch (Exception ex)
+            {
+                failures++;
+                Console.Error.WriteLine($"[FAIL] MonoMod IosSystem hook: {ex}");
+            }
         }
 
         // 4. SDL3 + SDL2-compat probe
@@ -172,6 +170,129 @@ public static class IosSelfTest
             ? "=== SELF-TEST PASSED (0 failures) ==="
             : $"=== SELF-TEST FINISHED ({failures} failure(s)) ===");
         return failures == 0 ? 0 : 1;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void VerifyMonoModJitHook()
+    {
+        int before = TargetMethod(20);
+        if (before != 21)
+        {
+            throw new InvalidOperationException($"Unexpected baseline return {before}");
+        }
+
+        var targetInfo = typeof(IosSelfTest).GetMethod(
+            nameof(TargetMethod),
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+
+        using (new Hook(targetInfo, (Func<Func<int, int>, int, int>)((orig, x) => orig(x) + 100)))
+        {
+            int hooked = TargetMethod(20);
+            if (hooked != 121)
+            {
+                throw new InvalidOperationException($"Hook returned {hooked}, expected 121");
+            }
+        }
+
+        int after = TargetMethod(20);
+        if (after != 21)
+        {
+            throw new InvalidOperationException($"Unhooked return {after}, expected 21");
+        }
+    }
+
+    private static void VerifyManagedHookSlot()
+    {
+        const string key = "IosSelfTest::TargetMethod(System.Int32)";
+        ManagedHookSlot.ResetAll();
+        try
+        {
+            ManagedHookSlot.RegisterPrepared(key, typeof(SelfTestSlotBinder));
+            int baseline = SelfTestSlotBinder.Call(20);
+            if (baseline != 21)
+            {
+                throw new InvalidOperationException($"ManagedHookSlot baseline={baseline}, expected 21");
+            }
+
+            Func<Func<int, int>, int, int> add100 = (orig, x) => orig(x) + 100;
+            Func<Func<int, int>, int, int> add10 = (orig, x) => orig(x) + 10;
+
+            ManagedHookSlot.Add(key, add100);
+            int hooked = SelfTestSlotBinder.Call(20);
+            if (hooked != 121)
+            {
+                throw new InvalidOperationException($"ManagedHookSlot hooked={hooked}, expected 121");
+            }
+
+            ManagedHookSlot.Add(key, add10);
+            int chained = SelfTestSlotBinder.Call(20);
+            if (chained != 131)
+            {
+                throw new InvalidOperationException($"ManagedHookSlot chained={chained}, expected 131");
+            }
+
+            ManagedHookSlot.Remove(key, add10);
+            int removed = SelfTestSlotBinder.Call(20);
+            if (removed != 121)
+            {
+                throw new InvalidOperationException($"ManagedHookSlot removed={removed}, expected 121");
+            }
+
+            ManagedHookSlot.ClearAll();
+            int cleared = SelfTestSlotBinder.Call(20);
+            if (cleared != 21)
+            {
+                throw new InvalidOperationException($"ManagedHookSlot cleared={cleared}, expected 21");
+            }
+
+            // Confirm unprepared AddForMethod rejects cleanly and SkipModify is a safe no-op.
+            var method = typeof(IosSelfTest).GetMethod(
+                nameof(TargetMethod),
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            bool rejected = false;
+            try
+            {
+                ManagedHookSlot.AddForMethod(method, add100);
+            }
+            catch (PlatformNotSupportedException)
+            {
+                rejected = true;
+            }
+            if (!rejected)
+            {
+                throw new InvalidOperationException("ManagedHookSlot.AddForMethod did not reject unprepared target");
+            }
+
+            ManagedHookSlot.SkipModify(method, null);
+        }
+        finally
+        {
+            ManagedHookSlot.ResetAll();
+        }
+    }
+
+    private static class SelfTestSlotBinder
+    {
+        private static Func<int, int>? _chain;
+
+        private static void Initialize()
+        {
+            ManagedHookSlot.For("IosSelfTest::TargetMethod(System.Int32)").BindPublished(
+                (Func<int, int>)TargetMethod,
+                static (prev, hook) =>
+                {
+                    var p = (Func<int, int>)prev;
+                    var h = (Func<Func<int, int>, int, int>)hook;
+                    return (Func<int, int>)(x => h(p, x));
+                },
+                static published => Volatile.Write(ref _chain, (Func<int, int>?)published));
+        }
+
+        public static int Call(int x)
+        {
+            var chain = Volatile.Read(ref _chain);
+            return chain is not null ? chain(x) : TargetMethod(x);
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

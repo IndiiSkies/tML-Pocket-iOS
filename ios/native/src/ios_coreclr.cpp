@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <strings.h>
 #include <dlfcn.h>
 #include <filesystem>
 #include <mutex>
@@ -211,7 +212,12 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     }
 
     // Build TPA list: MonoMod.iOS first, then launcher, then BCL.
+    // In No-JIT interpreter mode, keep MonoMod.RuntimeDetour.dll out of TPA so the
+    // on-device Cecil-patched copy (with finalizer-safe rejecting constructors) loads instead.
     std::unordered_set<std::string> seen;
+    if (interp_mode != 0) {
+        seen.insert("MonoMod.RuntimeDetour.dll");
+    }
     std::string tpa;
     collect_dlls(monomod_dir, seen, tpa);
     collect_dlls(launcher_dir, seen, tpa);
@@ -307,6 +313,21 @@ void configure_common_env(const std::string& docs_dir, const std::string& cache_
     setenv("SDL_AUDIODRIVER", "coreaudio", 1);
     if (getenv("SDL_AUDIO_DEVICE_SAMPLE_FRAMES") == nullptr) {
         setenv("SDL_AUDIO_DEVICE_SAMPLE_FRAMES", "1024", 1);
+    }
+
+    // Auto-enable A15+ lossy Metal texture compression on constrained RAM or Low-RAM preset.
+    if (getenv("TML_IOS_COMPRESS_TEXTURES") == nullptr) {
+        uint64_t avail_bytes = tml_ios_available_memory_bytes();
+        const char* preset = getenv("TML_IOS_PERF_PRESET");
+        if (!preset || !*preset) {
+            preset = getenv("TML_PERF_PRESET");
+        }
+        bool low_preset = preset != nullptr &&
+            (strcasecmp(preset, "low-end") == 0 || strcasecmp(preset, "Low-RAM") == 0);
+        if ((avail_bytes > 0 && avail_bytes < 2500ULL * 1024ULL * 1024ULL) || low_preset) {
+            setenv("TML_IOS_COMPRESS_TEXTURES", "1", 1);
+            tml_pocket_managed_log(4, "[iOS CoreCLR] Auto-enabled TML_IOS_COMPRESS_TEXTURES=1 for constrained memory/preset.");
+        }
     }
 }
 

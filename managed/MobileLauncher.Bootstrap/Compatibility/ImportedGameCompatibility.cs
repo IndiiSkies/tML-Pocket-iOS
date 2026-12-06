@@ -1,5 +1,7 @@
 using System.Reflection;
 using MobileLauncher.Bootstrap.Platform;
+using Mono.Cecil;
+using Mono.Cecil.Cil;
 using MonoMod.Cil;
 using MonoMod.RuntimeDetour;
 
@@ -240,13 +242,205 @@ public sealed class ImportedGameCompatibility : IDisposable
             {
                 bridge.SetClipboardText((string)args[1]!); return null;
             });
-            Console.WriteLine($"[ImportedGame] Installed {_hooks.Count} Android runtime adapters for {game.GetName().Version}.");
+
+            if (IsIosRuntime())
+            {
+                ApplyIosRuntimeAdapters(game, mainType);
+            }
+
+            Console.WriteLine($"[ImportedGame] Installed {_hooks.Count} {(IsIosRuntime() ? "iOS" : "Android")} runtime adapters for {game.GetName().Version}.");
         }
         catch
         {
             Dispose();
             throw;
         }
+    }
+
+    private void ApplyIosRuntimeAdapters(Assembly game, Type mainType)
+    {
+        // iOS does not expose desktop Process working-set/private-memory counters.
+        Patch("Terraria.ModLoader.Core.MemoryTracking", "InGameUpdate", (_, _) => null);
+        Patch("Terraria.ModLoader.Core.MemoryTracking", "Finish", (_, next) =>
+        {
+            try
+            {
+                return next();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[ImportedGame] Ignoring iOS MemoryTracking.Finish desktop probe failure: {ex.Message}");
+                return null;
+            }
+        });
+
+        if (IsInterpreterMode())
+        {
+            var forceJit = Find(game, "Terraria.ModLoader.Core.AssemblyManager", "ForceJITOnMethod");
+            if (forceJit is not null)
+            {
+                _hooks.Add(new ILHook(forceJit, il =>
+                {
+                    var cursor = new ILCursor(il);
+                    while (cursor.TryGotoNext(MoveType.Before, i => i.Operand is MethodReference m && m.Name == "PrepareMethod"))
+                    {
+                        int popCount = ((MethodReference)cursor.Next!.Operand).Parameters.Count;
+                        cursor.Remove();
+                        for (int i = 0; i < popCount; i++)
+                        {
+                            cursor.Emit(OpCodes.Pop);
+                        }
+                    }
+                }));
+            }
+        }
+
+        // Release map RenderTarget2D allocations on world switches and shrink edge chunks to actual world dimensions.
+        var clearMapField = mainType.GetField("clearMap", Flags);
+        var mapTargetField = mainType.GetField("mapTarget", Flags);
+        var initMapField = mainType.GetField("initMap", Flags);
+        var maxTilesXField = mainType.GetField("maxTilesX", Flags);
+        var maxTilesYField = mainType.GetField("maxTilesY", Flags);
+        var textureMaxWidthField = mainType.GetField("textureMaxWidth", Flags);
+        var textureMaxHeightField = mainType.GetField("textureMaxHeight", Flags);
+
+        if (clearMapField is not null && mapTargetField is not null && initMapField is not null)
+        {
+            Patch("Terraria.Main", "DrawToMap", (args, next) =>
+            {
+                if (clearMapField.GetValue(null) is true && args.Length > 0 && args[0] is not null)
+                {
+                    ReleaseWorldMapTargets(args[0]!, mapTargetField, initMapField);
+                }
+                return next();
+            });
+        }
+
+        if (mapTargetField is not null && maxTilesXField is not null && maxTilesYField is not null &&
+            textureMaxWidthField is not null && textureMaxHeightField is not null)
+        {
+            bool warnedMapShrink = false;
+            Patch("Terraria.Main", "checkMap", (args, next) =>
+            {
+                var result = next();
+                if (args.Length >= 3 && args[0] is not null && args[1] is int i && args[2] is int j)
+                {
+                    ShrinkEdgeMapTarget(
+                        args[0]!, i, j,
+                        mapTargetField, maxTilesXField, maxTilesYField,
+                        textureMaxWidthField, textureMaxHeightField,
+                        ref warnedMapShrink);
+                }
+                return result;
+            });
+        }
+    }
+
+    internal static void ReleaseWorldMapTargets(object mainInstance, FieldInfo mapTargetField, FieldInfo initMapField)
+    {
+        if (mapTargetField.GetValue(mainInstance) is Array mapTargets)
+        {
+            foreach (object? entry in mapTargets)
+            {
+                if (entry is IDisposable disposable)
+                {
+                    disposable.Dispose();
+                }
+            }
+            Array.Clear(mapTargets);
+        }
+
+        if (initMapField.GetValue(null) is Array initMap)
+        {
+            Array.Clear(initMap);
+        }
+    }
+
+    internal static void ShrinkEdgeMapTarget(
+        object mainInstance,
+        int i,
+        int j,
+        FieldInfo mapTargetField,
+        FieldInfo maxTilesXField,
+        FieldInfo maxTilesYField,
+        FieldInfo textureMaxWidthField,
+        FieldInfo textureMaxHeightField,
+        ref bool warned)
+    {
+        if (mapTargetField.GetValue(mainInstance) is not Array mapTargets ||
+            mapTargets.Rank != 2 ||
+            i < 0 || j < 0 ||
+            i >= mapTargets.GetLength(0) || j >= mapTargets.GetLength(1))
+        {
+            return;
+        }
+
+        object? target = mapTargets.GetValue(i, j);
+        if (target is null)
+        {
+            return;
+        }
+
+        int maxTilesX = (int)(maxTilesXField.GetValue(null) ?? 0);
+        int maxTilesY = (int)(maxTilesYField.GetValue(null) ?? 0);
+        int chunkW = (int)(textureMaxWidthField.GetValue(null) ?? 0);
+        int chunkH = (int)(textureMaxHeightField.GetValue(null) ?? 0);
+        if (maxTilesX <= 0 || maxTilesY <= 0 || chunkW <= 0 || chunkH <= 0)
+        {
+            return;
+        }
+
+        int expectedW = Math.Clamp(maxTilesX - (i * chunkW), 1, chunkW);
+        int expectedH = Math.Clamp(maxTilesY - (j * chunkH), 1, chunkH);
+        Type targetType = target.GetType();
+        if (targetType.GetProperty("Width", Flags)?.GetValue(target) is not int currentW ||
+            targetType.GetProperty("Height", Flags)?.GetValue(target) is not int currentH ||
+            (currentW <= expectedW && currentH <= expectedH))
+        {
+            return;
+        }
+
+        try
+        {
+            object? graphicsDevice = targetType.GetProperty("GraphicsDevice", Flags)?.GetValue(target);
+            object? format = targetType.GetProperty("Format", Flags)?.GetValue(target);
+            object? depthFormat = targetType.GetProperty("DepthStencilFormat", Flags)?.GetValue(target);
+            object? multiSample = targetType.GetProperty("MultiSampleCount", Flags)?.GetValue(target);
+            object? usage = targetType.GetProperty("RenderTargetUsage", Flags)?.GetValue(target);
+            if (graphicsDevice is null || format is null || depthFormat is null || multiSample is null || usage is null)
+            {
+                return;
+            }
+
+            object? resized = Activator.CreateInstance(
+                targetType,
+                new[] { graphicsDevice, expectedW, expectedH, false, format, depthFormat, multiSample, usage });
+            if (resized is not null)
+            {
+                mapTargets.SetValue(resized, i, j);
+                if (target is IDisposable disposable)
+                {
+                    disposable.Dispose();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!warned)
+            {
+                warned = true;
+                Console.WriteLine($"[ImportedGame] Skipped iOS mapTarget edge shrink: {ex.Message}");
+            }
+        }
+    }
+
+    private static bool IsIosRuntime() => OperatingSystem.IsIOS() ||
+        !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TML_IOS"));
+
+    private static bool IsInterpreterMode()
+    {
+        string? raw = Environment.GetEnvironmentVariable("DOTNET_InterpMode");
+        return !string.IsNullOrWhiteSpace(raw) && raw != "0";
     }
 
     private void RequestIme()

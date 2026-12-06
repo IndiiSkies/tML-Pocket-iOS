@@ -8,12 +8,19 @@ public sealed class GameAssemblyResolver : IDisposable
 {
     private readonly string _assemblyDirectory;
     private readonly string? _compatibilityDirectory;
+    private readonly string? _overrideDirectory;
     private readonly Lazy<IReadOnlyDictionary<string, string[]>> _assemblyIndex;
 
-    public GameAssemblyResolver(string assemblyDirectory, string? compatibilityDirectory = null)
+    public GameAssemblyResolver(
+        string assemblyDirectory,
+        string? compatibilityDirectory = null,
+        string? overrideDirectory = null)
     {
         _assemblyDirectory = Path.GetFullPath(assemblyDirectory);
         _compatibilityDirectory = compatibilityDirectory;
+        _overrideDirectory = string.IsNullOrWhiteSpace(overrideDirectory)
+            ? null
+            : Path.GetFullPath(overrideDirectory);
         _assemblyIndex = new Lazy<IReadOnlyDictionary<string, string[]>>(
             () => BuildAssemblyIndex(Path.Combine(_assemblyDirectory, "Libraries")),
             LazyThreadSafetyMode.ExecutionAndPublication);
@@ -24,6 +31,10 @@ public sealed class GameAssemblyResolver : IDisposable
     internal string? FindAssemblyPath(AssemblyName requestedAssembly)
     {
         var searchDirectories = new List<string>();
+        if (!string.IsNullOrWhiteSpace(_overrideDirectory))
+        {
+            searchDirectories.Add(_overrideDirectory);
+        }
         if (!string.IsNullOrWhiteSpace(_compatibilityDirectory))
         {
             searchDirectories.Add(_compatibilityDirectory);

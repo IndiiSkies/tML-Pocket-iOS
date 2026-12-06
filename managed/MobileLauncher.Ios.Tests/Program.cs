@@ -1,0 +1,625 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+using MobileLauncher.Ios;
+using Mono.Cecil;
+using Mono.Cecil.Cil;
+
+var tempRoot = Path.Combine(Path.GetTempPath(), "tml-ios-nojit-tests-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(tempRoot);
+
+try
+{
+    TestManagedHookSlotBasics();
+    TestCecilPatcherEndToEnd(tempRoot);
+    Console.WriteLine("ALL iOS NO-JIT TESTS PASSED.");
+    return 0;
+}
+finally
+{
+    ManagedHookSlot.ResetAll();
+    IosNoJitBridge.Reset();
+    try
+    {
+        Directory.Delete(tempRoot, recursive: true);
+    }
+    catch
+    {
+        // Collectible ALC may still hold file handles briefly on Windows.
+    }
+}
+
+static void Assert(bool condition, string message)
+{
+    if (!condition)
+    {
+        throw new InvalidOperationException("ASSERT FAILED: " + message);
+    }
+}
+
+static void TestManagedHookSlotBasics()
+{
+    ManagedHookSlot.ResetAll();
+    LazyBinder.InitCount = 0;
+
+    const string key = "Test::Compute(System.Int32)";
+    ManagedHookSlot.RegisterPrepared(key, typeof(LazyBinder));
+    Assert(LazyBinder.InitCount == 0, "RegisterPrepared must stay lazy before first Add");
+    Assert(LazyBinder.Call(10) == 11, "Unbound baseline should return 11");
+
+    Func<Func<int, int>, int, int> add100 = (orig, x) => orig(x) + 100;
+    Func<Func<int, int>, int, int> times2 = (orig, x) => orig(x) * 2;
+
+    ManagedHookSlot.Add(key, add100);
+    Assert(LazyBinder.InitCount == 1, "First Add should run lazy binder Initialize once");
+    Assert(LazyBinder.Call(10) == 111, "Single hook should return 111");
+
+    ManagedHookSlot.Add(key, times2);
+    Assert(LazyBinder.InitCount == 1, "Second Add must not re-run Initialize");
+    Assert(LazyBinder.Call(10) == 222, "Chained hooks should evaluate outer times2(add100(orig(10))) == 222");
+
+    ManagedHookSlot.Remove(key, times2);
+    Assert(LazyBinder.Call(10) == 111, "After Remove(times2), result should return to 111");
+
+    ManagedHookSlot.ClearAll();
+    Assert(LazyBinder.Call(10) == 11, "After ClearAll(), result should return to baseline 11");
+
+    // Re-adding after ClearAll must work without re-binding.
+    ManagedHookSlot.Add(key, add100);
+    Assert(LazyBinder.Call(10) == 111, "Re-adding after ClearAll should work");
+
+    // Custom delegate adaptation check.
+    CustomOrig adaptedOrig = (CustomOrig)ManagedHookSlot.AdaptDelegate((Func<int, int>)(x => x + 5), typeof(CustomOrig));
+    Assert(adaptedOrig(7) == 12, "AdaptDelegate should adapt Func<int,int> to custom orig delegate");
+    CustomHook customHook = (orig, x) => orig(x) + 50;
+    object? customResult = ManagedHookSlot.InvokeCustomHook((Func<int, int>)(x => x + 5), customHook, new object?[] { 7 });
+    Assert(customResult is 62, $"InvokeCustomHook returned {customResult}, expected 62");
+
+    ManagedHookSlot.ResetAll();
+    Console.WriteLine("[PASS] TestManagedHookSlotBasics");
+}
+
+static void TestCecilPatcherEndToEnd(string tempRoot)
+{
+    string gameDir = Path.Combine(tempRoot, "game");
+    string cacheRoot = Path.Combine(tempRoot, "cache");
+    string contentDir = Path.Combine(tempRoot, "terraria", "Content");
+    Directory.CreateDirectory(gameDir);
+    Directory.CreateDirectory(cacheRoot);
+    Directory.CreateDirectory(Path.Combine(contentDir, "Images"));
+
+    string tmlSource = Path.Combine(gameDir, "tModLoader.dll");
+    string reLogicSource = Path.Combine(gameDir, "ReLogic.dll");
+    string detourSource = Path.Combine(gameDir, "MonoMod.RuntimeDetour.dll");
+
+    CreateFixtureTModLoader(tmlSource);
+    CreateFixtureReLogic(reLogicSource);
+    CreateFixtureRuntimeDetour(detourSource);
+
+    string[] preparedHooks = new[] { "Terraria.Main::SampleHookable(System.Int32)" };
+
+    // First patch -> cache miss.
+    var first = IosNoJitPatcher.PrepareCachedAssemblies(tmlSource, cacheRoot, gameDir, preparedHooks);
+    Assert(!first.CacheHit, "First PrepareCachedAssemblies should be a cache miss");
+    Assert(first.AppliedPatches >= 15, $"Expected >=15 applied patches, got {first.AppliedPatches}");
+    Assert(File.Exists(first.PatchedTmlPath), "Patched tModLoader.dll must exist");
+    Assert(File.Exists(Path.Combine(first.CacheDirectory, "ReLogic.dll")), "Patched ReLogic.dll must exist");
+    Assert(File.Exists(Path.Combine(first.CacheDirectory, "MonoMod.RuntimeDetour.dll")), "Patched MonoMod.RuntimeDetour.dll must exist");
+
+    // Second patch -> instant cache hit.
+    var second = IosNoJitPatcher.PrepareCachedAssemblies(tmlSource, cacheRoot, gameDir, preparedHooks);
+    Assert(second.CacheHit, "Second PrepareCachedAssemblies must be a cache hit");
+    Assert(second.PatchedTmlPath == first.PatchedTmlPath, "Cache hit path must match");
+
+    // Configure bridge and execute every rewritten method in a collectible ALC.
+    string? openedUrl = null;
+    string? clipboard = "ios-clip";
+    int pumpCount = 0;
+    bool imeVisible = false;
+
+    IosNoJitBridge.Configure(
+        contentDir,
+        gameDir,
+        url => openedUrl = url,
+        _ => { },
+        () => clipboard,
+        text => clipboard = text,
+        vis => imeVisible = vis,
+        () => pumpCount++,
+        (ref int w, ref int h, ref bool fs) =>
+        {
+            w = 1920;
+            h = 1080;
+            fs = true;
+        });
+
+    ManagedHookSlot.ResetAll();
+    var alc = new FixtureLoadContext(first.CacheDirectory);
+    try
+    {
+        var tmlAsm = alc.LoadFromAssemblyPath(first.PatchedTmlPath);
+        var reLogicAsm = alc.LoadFromAssemblyPath(Path.Combine(first.CacheDirectory, "ReLogic.dll"));
+        var detourAsm = alc.LoadFromAssemblyPath(Path.Combine(first.CacheDirectory, "MonoMod.RuntimeDetour.dll"));
+        IosNoJitBridge.AttachGameAssembly(tmlAsm);
+
+        // 1. No-op checks (original methods threw InvalidOperationException).
+        InvokeStatic(tmlAsm, "Terraria.ModLoader.Engine.LoggingHooks", "Init");
+        InvokeStatic(tmlAsm, "Terraria.ModLoader.MonoModHooks", "Initialize");
+        InvokeStatic(tmlAsm, "Terraria.ModLoader.Engine.FNAFixes", "Init");
+        InvokeStatic(tmlAsm, "Terraria.ModLoader.Core.MemoryTracking", "InGameUpdate");
+        InvokeStatic(tmlAsm, "Terraria.ModLoader.ModLoader", "EngineInit");
+
+        // 2. MemoryTracking.Finish runs managed work before catching desktop Process probe failure.
+        InvokeStatic(tmlAsm, "Terraria.ModLoader.Core.MemoryTracking", "Finish");
+        int finishCounter = (int)tmlAsm.GetType("Terraria.ModLoader.Core.MemoryTracking")!.GetField("FinishStepCount")!.GetValue(null)!;
+        Assert(finishCounter == 1, $"MemoryTracking.Finish managed work should have run once, got {finishCounter}");
+
+        // 3. ForceJITOnMethod keeps override check flag and omits RuntimeHelpers.PrepareMethod.
+        var someMethod = typeof(string).GetMethod(nameof(string.IsNullOrEmpty))!;
+        InvokeStatic(tmlAsm, "Terraria.ModLoader.Core.AssemblyManager", "ForceJITOnMethod", someMethod);
+        bool forceJitVisited = (bool)tmlAsm.GetType("Terraria.ModLoader.Core.AssemblyManager")!.GetField("Visited")!.GetValue(null)!;
+        Assert(forceJitVisited, "ForceJITOnMethod must keep upstream logic while omitting PrepareMethod");
+
+        // 4. Offline InstallVerifier, SocialAPI, SteamedWraps, ModOrganizer.
+        InvokeStatic(tmlAsm, "Terraria.ModLoader.Engine.InstallVerifier", "Startup");
+        var distVal = tmlAsm.GetType("Terraria.ModLoader.Engine.InstallVerifier")!.GetField("DistributionPlatform")!.GetValue(null)!;
+        Assert(distVal.ToString() == "GoG", $"InstallVerifier.DistributionPlatform expected GoG, got {distVal}");
+
+        var socialModeEnum = tmlAsm.GetType("Terraria.Social.SocialMode")!;
+        InvokeStatic(tmlAsm, "Terraria.Social.SocialAPI", "Initialize", Enum.Parse(socialModeEnum, "Steam"));
+        var actualSocialMode = tmlAsm.GetType("Terraria.Social.SocialAPI")!.GetField("Mode")!.GetValue(null)!;
+        Assert(actualSocialMode.ToString() == "None", $"SocialAPI.Initialize must force SocialMode.None, got {actualSocialMode}");
+
+        InvokeStatic(tmlAsm, "Terraria.Social.Steam.SteamedWraps", "Initialize");
+        bool tagsInit = (bool)tmlAsm.GetType("Terraria.Social.Steam.SteamedWraps")!.GetField("TagsInitialized")!.GetValue(null)!;
+        Assert(tagsInit, "SteamedWraps.Initialize must initialize offline mod tags");
+        bool viaServer = (bool)InvokeStatic(tmlAsm, "Terraria.Social.Steam.SteamedWraps", "TryInitViaGameServer")!;
+        Assert(!viaServer, "SteamedWraps.TryInitViaGameServer must return false");
+
+        var workshopArgs = new object?[] { null, "bad", "bad" };
+        var workshopRet = tmlAsm.GetType("Terraria.ModLoader.Core.ModOrganizer")!
+            .GetMethod("DetectAbnormalSteamWorkshopDownloads")!
+            .Invoke(null, workshopArgs);
+        Assert(Equals(workshopRet, string.Empty) && workshopArgs[0] is null && Equals(workshopArgs[1], string.Empty) && Equals(workshopArgs[2], string.Empty),
+            "DetectAbnormalSteamWorkshopDownloads must clear out args and return empty string");
+
+        // 5. OpenToURL, SetDisplayMode, MouseInput.
+        InvokeStatic(tmlAsm, "Terraria.Utils", "OpenToURL", "https://example.org");
+        Assert(openedUrl == "https://example.org", "OpenToURL must route to IosNoJitBridge");
+
+        InvokeStatic(tmlAsm, "Terraria.Main", "SetDisplayMode", 800, 600, false);
+        var mainType = tmlAsm.GetType("Terraria.Main")!;
+        Assert((int)mainType.GetField("LastWidth")!.GetValue(null)! == 1920 &&
+               (int)mainType.GetField("LastHeight")!.GetValue(null)! == 1080 &&
+               (bool)mainType.GetField("LastFullscreen")!.GetValue(null)!,
+            "SetDisplayMode must apply IosNoJitBridge.ResolveDisplayMode");
+
+        InvokeStatic(tmlAsm, "Terraria.GameInput.PlayerInput", "MouseInput");
+        Assert(pumpCount == 1, "PlayerInput.MouseInput must invoke IosNoJitBridge.PumpEvents");
+
+        // 6. Managed On_* hook via MonoModHooks.Add + graceful IL Modify no-op + Unload ClearAll!
+        var hookable = mainType.GetMethod("SampleHookable")!;
+        Assert((int)hookable.Invoke(null, new object[] { 10 })! == 15, "SampleHookable baseline expected 15");
+
+        Func<Func<int, int>, int, int> modHook = (orig, x) => orig(x) + 100;
+        InvokeStatic(tmlAsm, "Terraria.ModLoader.MonoModHooks", "Add", hookable, modHook);
+        Assert((int)hookable.Invoke(null, new object[] { 10 })! == 115, "SampleHookable hooked expected 115");
+
+        // Custom delegate hook (different delegate type than Func<Func<int,int>,int,int>).
+        CustomHook custom = (orig, x) => orig(x) * 2;
+        InvokeStatic(tmlAsm, "Terraria.ModLoader.MonoModHooks", "Add", hookable, custom);
+        Assert((int)hookable.Invoke(null, new object[] { 10 })! == 230, "SampleHookable custom-delegate chained expected 230");
+
+        // Unprepared target rejects cleanly with PlatformNotSupportedException.
+        var unprepared = mainType.GetMethod("UnpreparedMethod")!;
+        bool rejectedUnprepared = false;
+        try
+        {
+            InvokeStatic(tmlAsm, "Terraria.ModLoader.MonoModHooks", "Add", unprepared, modHook);
+        }
+        catch (TargetInvocationException tie) when (tie.InnerException is PlatformNotSupportedException)
+        {
+            rejectedUnprepared = true;
+        }
+        Assert(rejectedUnprepared, "MonoModHooks.Add must reject unprepared target with PlatformNotSupportedException");
+
+        // MonoModHooks.Modify logs warning and no-ops without throwing.
+        InvokeStatic(tmlAsm, "Terraria.ModLoader.MonoModHooks", "Modify", hookable, (Action)(() => { }));
+
+        // ModLoader.Unload clears all ManagedHookSlot chains back to baseline.
+        InvokeStatic(tmlAsm, "Terraria.ModLoader.ModLoader", "Unload");
+        Assert((int)hookable.Invoke(null, new object[] { 10 })! == 15, "ModLoader.Unload must clear hooks back to baseline 15");
+
+        // 7. ReLogic.dll SetIcon no-op + Clipboard + PlatformIme bridge.
+        var winSvc = Activator.CreateInstance(reLogicAsm.GetType("ReLogic.OS.OSX.WindowService")!)!;
+        winSvc.GetType().GetMethod("SetIcon")!.Invoke(winSvc, null);
+        var osxClip = Activator.CreateInstance(reLogicAsm.GetType("ReLogic.OS.OSX.Clipboard")!)!;
+        Assert((string)osxClip.GetType().GetMethod("GetClipboard")!.Invoke(osxClip, null)! == "ios-clip", "ReLogic clipboard get failed");
+        osxClip.GetType().GetMethod("SetClipboard")!.Invoke(osxClip, new object[] { "updated" });
+        Assert(clipboard == "updated", "ReLogic clipboard set failed");
+        var ime = Activator.CreateInstance(reLogicAsm.GetType("ReLogic.Localization.IME.PlatformIme")!)!;
+        ime.GetType().GetMethod("Enable")!.Invoke(ime, null);
+        Assert(imeVisible, "PlatformIme.Enable must call SetImeVisible(true)");
+        ime.GetType().GetMethod("Disable")!.Invoke(ime, null);
+        Assert(!imeVisible, "PlatformIme.Disable must call SetImeVisible(false)");
+
+        // 8. MonoMod.RuntimeDetour constructors suppress finalization and throw PlatformNotSupportedException.
+        VerifyDetourCtorSuppressesFinalizer(detourAsm, "MonoMod.RuntimeDetour.Hook");
+        VerifyDetourCtorSuppressesFinalizer(detourAsm, "MonoMod.RuntimeDetour.ILHook");
+        VerifyDetourCtorSuppressesFinalizer(detourAsm, "MonoMod.RuntimeDetour.NativeHook");
+
+        Console.WriteLine("[PASS] TestCecilPatcherEndToEnd");
+    }
+    finally
+    {
+        alc.Unload();
+    }
+}
+
+static void VerifyDetourCtorSuppressesFinalizer(Assembly detourAsm, string typeName)
+{
+    var type = detourAsm.GetType(typeName)!;
+    var finalizerRanField = type.GetField("FinalizerRan")!;
+    finalizerRanField.SetValue(null, false);
+
+    CreateAndThrow(type);
+    GC.Collect();
+    GC.WaitForPendingFinalizers();
+    GC.Collect();
+
+    bool finalizerRan = (bool)finalizerRanField.GetValue(null)!;
+    Assert(!finalizerRan, $"{typeName} finalizer ran despite GC.SuppressFinalize patch!");
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void CreateAndThrow(Type t)
+    {
+        bool threw = false;
+        try
+        {
+            Activator.CreateInstance(t);
+        }
+        catch (TargetInvocationException tie) when (tie.InnerException is PlatformNotSupportedException)
+        {
+            threw = true;
+        }
+        if (!threw)
+        {
+            throw new InvalidOperationException($"{t.FullName} constructor did not throw PlatformNotSupportedException");
+        }
+    }
+}
+
+static object? InvokeStatic(Assembly asm, string typeName, string methodName, params object?[] args) =>
+    asm.GetType(typeName, throwOnError: true)!.GetMethod(methodName)!.Invoke(null, args);
+
+static void CreateFixtureTModLoader(string outputPath)
+{
+    var asm = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("tModLoader", new Version(1, 4, 4, 9)), "tModLoader.dll", ModuleKind.Dll);
+    var mod = asm.MainModule;
+    var invalidOpCtor = mod.ImportReference(typeof(InvalidOperationException).GetConstructor(new[] { typeof(string) })!);
+    var pnsCtor = mod.ImportReference(typeof(PlatformNotSupportedException).GetConstructor(new[] { typeof(string) })!);
+
+    MethodDefinition AddThrowingStatic(string ns, string name, string methodName)
+    {
+        var type = mod.GetType(ns + "." + name) ?? AddType(mod, ns, name);
+        var m = new MethodDefinition(methodName, Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+        var il = m.Body.GetILProcessor();
+        il.Append(Instruction.Create(OpCodes.Ldstr, "should-have-been-patched"));
+        il.Append(Instruction.Create(OpCodes.Newobj, invalidOpCtor));
+        il.Append(Instruction.Create(OpCodes.Throw));
+        type.Methods.Add(m);
+        return m;
+    }
+
+    // No-op targets
+    AddThrowingStatic("Terraria.ModLoader.Engine", "LoggingHooks", "Init");
+    var monoModHooksInit = AddThrowingStatic("Terraria.ModLoader", "MonoModHooks", "Initialize");
+    var fnaFixesInit = AddThrowingStatic("Terraria.ModLoader.Engine", "FNAFixes", "Init");
+    AddThrowingStatic("Terraria.ModLoader.Core", "MemoryTracking", "InGameUpdate");
+    var updateAssoc = AddThrowingStatic("Terraria.ModLoader.Engine", "FileAssociationSupport", "UpdateFileAssociation");
+    var updateShortcuts = AddThrowingStatic("Terraria.ModLoader.Engine", "FolderShortcutSupport", "UpdateFolderShortcuts");
+
+    // ModLoader.EngineInit + Unload
+    var modLoader = AddType(mod, "Terraria.ModLoader", "ModLoader");
+    var engineInit = new MethodDefinition("EngineInit", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    engineInit.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Call, updateAssoc));
+    engineInit.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Call, updateShortcuts));
+    engineInit.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Call, monoModHooksInit));
+    engineInit.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Call, fnaFixesInit));
+    engineInit.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    modLoader.Methods.Add(engineInit);
+
+    var unload = new MethodDefinition("Unload", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    unload.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    modLoader.Methods.Add(unload);
+
+    // MemoryTracking.Finish: increments FinishStepCount then throws PlatformNotSupportedException (desktop Process probe).
+    var memTracking = mod.GetType("Terraria.ModLoader.Core.MemoryTracking")!;
+    var finishCount = new FieldDefinition("FinishStepCount", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Int32);
+    memTracking.Fields.Add(finishCount);
+    var finish = new MethodDefinition("Finish", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    var fil = finish.Body.GetILProcessor();
+    fil.Append(Instruction.Create(OpCodes.Ldsfld, finishCount));
+    fil.Append(Instruction.Create(OpCodes.Ldc_I4_1));
+    fil.Append(Instruction.Create(OpCodes.Add));
+    fil.Append(Instruction.Create(OpCodes.Stsfld, finishCount));
+    fil.Append(Instruction.Create(OpCodes.Ldstr, "Process.WorkingSet64 unsupported on iOS"));
+    fil.Append(Instruction.Create(OpCodes.Newobj, pnsCtor));
+    fil.Append(Instruction.Create(OpCodes.Throw));
+    memTracking.Methods.Add(finish);
+
+    // AssemblyManager.ForceJITOnMethod(MethodBase): sets Visited = true then calls RuntimeHelpers.PrepareMethod.
+    var asmMgr = AddType(mod, "Terraria.ModLoader.Core", "AssemblyManager");
+    var visitedField = new FieldDefinition("Visited", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Boolean);
+    asmMgr.Fields.Add(visitedField);
+    var forceJit = new MethodDefinition("ForceJITOnMethod", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    forceJit.Parameters.Add(new ParameterDefinition("method", Mono.Cecil.ParameterAttributes.None, mod.ImportReference(typeof(MethodBase))));
+    var jil = forceJit.Body.GetILProcessor();
+    jil.Append(Instruction.Create(OpCodes.Ldc_I4_1));
+    jil.Append(Instruction.Create(OpCodes.Stsfld, visitedField));
+    jil.Append(Instruction.Create(OpCodes.Ldarg_0));
+    jil.Append(Instruction.Create(OpCodes.Callvirt, mod.ImportReference(typeof(MethodBase).GetProperty(nameof(MethodBase.MethodHandle))!.GetMethod!)));
+    jil.Append(Instruction.Create(OpCodes.Call, mod.ImportReference(typeof(RuntimeHelpers).GetMethod(nameof(RuntimeHelpers.PrepareMethod), new[] { typeof(RuntimeMethodHandle) })!)));
+    jil.Append(Instruction.Create(OpCodes.Ret));
+    asmMgr.Methods.Add(forceJit);
+
+    // InstallVerifier + DistributionPlatform enum
+    var distEnum = AddEnum(mod, "Terraria.ModLoader.Engine", "DistributionPlatform", ("Unknown", 0), ("Steam", 1), ("GoG", 2));
+    var installVerifier = AddType(mod, "Terraria.ModLoader.Engine", "InstallVerifier");
+    installVerifier.Fields.Add(new FieldDefinition("DistributionPlatform", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, distEnum));
+    installVerifier.Fields.Add(new FieldDefinition("vanillaExePath", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.String));
+    AddThrowingStatic("Terraria.ModLoader.Engine", "InstallVerifier", "Startup");
+
+    // SocialMode + SocialAPI.Initialize(SocialMode? mode)
+    var socialEnum = AddEnum(mod, "Terraria.Social", "SocialMode", ("None", 0), ("Steam", 1), ("WeGame", 2));
+    var nullableSocial = new GenericInstanceType(mod.ImportReference(typeof(Nullable<>)));
+    nullableSocial.GenericArguments.Add(socialEnum);
+    var socialApi = AddType(mod, "Terraria.Social", "SocialAPI");
+    var modeField = new FieldDefinition("Mode", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, socialEnum);
+    socialApi.Fields.Add(modeField);
+    var socialInit = new MethodDefinition("Initialize", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    socialInit.Parameters.Add(new ParameterDefinition("mode", Mono.Cecil.ParameterAttributes.None, nullableSocial));
+    var getValOrDefOpen = mod.ImportReference(typeof(Nullable<>).GetMethod("GetValueOrDefault", Type.EmptyTypes)!);
+    var getValOrDef = new MethodReference(getValOrDefOpen.Name, getValOrDefOpen.ReturnType, nullableSocial) { HasThis = true };
+    var sil = socialInit.Body.GetILProcessor();
+    sil.Append(Instruction.Create(OpCodes.Ldarga_S, socialInit.Parameters[0]));
+    sil.Append(Instruction.Create(OpCodes.Call, getValOrDef));
+    sil.Append(Instruction.Create(OpCodes.Stsfld, modeField));
+    sil.Append(Instruction.Create(OpCodes.Ret));
+    socialApi.Methods.Add(socialInit);
+
+    // SteamedWraps
+    var steamed = AddType(mod, "Terraria.Social.Steam", "SteamedWraps");
+    var tagsInitField = new FieldDefinition("TagsInitialized", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Boolean);
+    steamed.Fields.Add(tagsInitField);
+    var initTags = new MethodDefinition("InitializeModTags", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    initTags.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldc_I4_1));
+    initTags.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Stsfld, tagsInitField));
+    initTags.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    steamed.Methods.Add(initTags);
+    AddThrowingStatic("Terraria.Social.Steam", "SteamedWraps", "Initialize");
+    var tryServer = new MethodDefinition("TryInitViaGameServer", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Boolean);
+    tryServer.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldc_I4_1));
+    tryServer.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    steamed.Methods.Add(tryServer);
+
+    // ModOrganizer.DetectAbnormalSteamWorkshopDownloads
+    var organizer = AddType(mod, "Terraria.ModLoader.Core", "ModOrganizer");
+    var abnormal = new MethodDefinition("DetectAbnormalSteamWorkshopDownloads", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.String);
+    abnormal.Parameters.Add(new ParameterDefinition("resolve", Mono.Cecil.ParameterAttributes.Out, new ByReferenceType(mod.ImportReference(typeof(Action)))));
+    abnormal.Parameters.Add(new ParameterDefinition("cont", Mono.Cecil.ParameterAttributes.Out, new ByReferenceType(mod.TypeSystem.String)));
+    abnormal.Parameters.Add(new ParameterDefinition("cancel", Mono.Cecil.ParameterAttributes.Out, new ByReferenceType(mod.TypeSystem.String)));
+    abnormal.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldstr, "bad"));
+    abnormal.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    organizer.Methods.Add(abnormal);
+
+    // Utils.OpenToURL
+    var utils = AddType(mod, "Terraria", "Utils");
+    var openUrl = new MethodDefinition("OpenToURL", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    openUrl.Parameters.Add(new ParameterDefinition("url", Mono.Cecil.ParameterAttributes.None, mod.TypeSystem.String));
+    openUrl.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    utils.Methods.Add(openUrl);
+
+    // Main: SetDisplayMode, SampleHookable, UnpreparedMethod
+    var main = AddType(mod, "Terraria", "Main");
+    var lastW = new FieldDefinition("LastWidth", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Int32);
+    var lastH = new FieldDefinition("LastHeight", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Int32);
+    var lastFs = new FieldDefinition("LastFullscreen", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Boolean);
+    main.Fields.Add(lastW);
+    main.Fields.Add(lastH);
+    main.Fields.Add(lastFs);
+    var setDisplay = new MethodDefinition("SetDisplayMode", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    setDisplay.Parameters.Add(new ParameterDefinition("width", Mono.Cecil.ParameterAttributes.None, mod.TypeSystem.Int32));
+    setDisplay.Parameters.Add(new ParameterDefinition("height", Mono.Cecil.ParameterAttributes.None, mod.TypeSystem.Int32));
+    setDisplay.Parameters.Add(new ParameterDefinition("fullscreen", Mono.Cecil.ParameterAttributes.None, mod.TypeSystem.Boolean));
+    var dil = setDisplay.Body.GetILProcessor();
+    dil.Append(Instruction.Create(OpCodes.Ldarg_0));
+    dil.Append(Instruction.Create(OpCodes.Stsfld, lastW));
+    dil.Append(Instruction.Create(OpCodes.Ldarg_1));
+    dil.Append(Instruction.Create(OpCodes.Stsfld, lastH));
+    dil.Append(Instruction.Create(OpCodes.Ldarg_2));
+    dil.Append(Instruction.Create(OpCodes.Stsfld, lastFs));
+    dil.Append(Instruction.Create(OpCodes.Ret));
+    main.Methods.Add(setDisplay);
+
+    var hookable = new MethodDefinition("SampleHookable", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Int32);
+    hookable.Parameters.Add(new ParameterDefinition("x", Mono.Cecil.ParameterAttributes.None, mod.TypeSystem.Int32));
+    hookable.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldarg_0));
+    hookable.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldc_I4_5));
+    hookable.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Add));
+    hookable.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    main.Methods.Add(hookable);
+
+    var unprepared = new MethodDefinition("UnpreparedMethod", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Int32);
+    unprepared.Parameters.Add(new ParameterDefinition("x", Mono.Cecil.ParameterAttributes.None, mod.TypeSystem.Int32));
+    unprepared.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldarg_0));
+    unprepared.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    main.Methods.Add(unprepared);
+
+    // PlayerInput.MouseInput
+    var playerInput = AddType(mod, "Terraria.GameInput", "PlayerInput");
+    var mouseInput = new MethodDefinition("MouseInput", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    mouseInput.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    playerInput.Methods.Add(mouseInput);
+
+    // MonoModHooks.Add & Modify
+    var mmh = mod.GetType("Terraria.ModLoader.MonoModHooks")!;
+    var mmhAdd = new MethodDefinition("Add", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    mmhAdd.Parameters.Add(new ParameterDefinition("orig", Mono.Cecil.ParameterAttributes.None, mod.ImportReference(typeof(MethodBase))));
+    mmhAdd.Parameters.Add(new ParameterDefinition("hook", Mono.Cecil.ParameterAttributes.None, mod.ImportReference(typeof(Delegate))));
+    mmhAdd.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldstr, "unpatched-add"));
+    mmhAdd.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Newobj, invalidOpCtor));
+    mmhAdd.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Throw));
+    mmh.Methods.Add(mmhAdd);
+
+    var mmhMod = new MethodDefinition("Modify", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
+    mmhMod.Parameters.Add(new ParameterDefinition("orig", Mono.Cecil.ParameterAttributes.None, mod.ImportReference(typeof(MethodBase))));
+    mmhMod.Parameters.Add(new ParameterDefinition("callback", Mono.Cecil.ParameterAttributes.None, mod.ImportReference(typeof(Delegate))));
+    mmhMod.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldstr, "unpatched-modify"));
+    mmhMod.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Newobj, invalidOpCtor));
+    mmhMod.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Throw));
+    mmh.Methods.Add(mmhMod);
+
+    asm.Write(outputPath);
+}
+
+static void CreateFixtureReLogic(string outputPath)
+{
+    var asm = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("ReLogic", new Version(1, 0, 0, 0)), "ReLogic.dll", ModuleKind.Dll);
+    var mod = asm.MainModule;
+    var objCtor = mod.ImportReference(typeof(object).GetConstructor(Type.EmptyTypes)!);
+    var invalidOpCtor = mod.ImportReference(typeof(InvalidOperationException).GetConstructor(new[] { typeof(string) })!);
+
+    var winSvc = AddType(mod, "ReLogic.OS.OSX", "WindowService");
+    AddDefaultCtor(winSvc, objCtor);
+    var setIcon = new MethodDefinition("SetIcon", Mono.Cecil.MethodAttributes.Public, mod.TypeSystem.Void);
+    setIcon.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldstr, "SetIcon-unpatched"));
+    setIcon.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Newobj, invalidOpCtor));
+    setIcon.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Throw));
+    winSvc.Methods.Add(setIcon);
+
+    var clip = AddType(mod, "ReLogic.OS.OSX", "Clipboard");
+    AddDefaultCtor(clip, objCtor);
+    var getClip = new MethodDefinition("GetClipboard", Mono.Cecil.MethodAttributes.Public, mod.TypeSystem.String);
+    getClip.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldstr, "bad"));
+    getClip.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    clip.Methods.Add(getClip);
+    var setClip = new MethodDefinition("SetClipboard", Mono.Cecil.MethodAttributes.Public, mod.TypeSystem.Void);
+    setClip.Parameters.Add(new ParameterDefinition("text", Mono.Cecil.ParameterAttributes.None, mod.TypeSystem.String));
+    setClip.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    clip.Methods.Add(setClip);
+
+    var ime = AddType(mod, "ReLogic.Localization.IME", "PlatformIme");
+    AddDefaultCtor(ime, objCtor);
+    var enable = new MethodDefinition("Enable", Mono.Cecil.MethodAttributes.Public, mod.TypeSystem.Void);
+    enable.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    ime.Methods.Add(enable);
+    var disable = new MethodDefinition("Disable", Mono.Cecil.MethodAttributes.Public, mod.TypeSystem.Void);
+    disable.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    ime.Methods.Add(disable);
+
+    asm.Write(outputPath);
+}
+
+static void CreateFixtureRuntimeDetour(string outputPath)
+{
+    var asm = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("MonoMod.RuntimeDetour", new Version(25, 4, 0, 0)), "MonoMod.RuntimeDetour.dll", ModuleKind.Dll);
+    var mod = asm.MainModule;
+    var objCtor = mod.ImportReference(typeof(object).GetConstructor(Type.EmptyTypes)!);
+
+    foreach (string typeName in new[] { "Hook", "ILHook", "NativeHook" })
+    {
+        var type = AddType(mod, "MonoMod.RuntimeDetour", typeName);
+        var finField = new FieldDefinition("FinalizerRan", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Boolean);
+        type.Fields.Add(finField);
+        AddDefaultCtor(type, objCtor);
+
+        var finalize = new MethodDefinition(
+            "Finalize",
+            Mono.Cecil.MethodAttributes.Family | Mono.Cecil.MethodAttributes.Virtual | Mono.Cecil.MethodAttributes.HideBySig,
+            mod.TypeSystem.Void);
+        var il = finalize.Body.GetILProcessor();
+        il.Append(Instruction.Create(OpCodes.Ldc_I4_1));
+        il.Append(Instruction.Create(OpCodes.Stsfld, finField));
+        il.Append(Instruction.Create(OpCodes.Ret));
+        type.Methods.Add(finalize);
+    }
+
+    asm.Write(outputPath);
+}
+
+static TypeDefinition AddType(ModuleDefinition mod, string ns, string name)
+{
+    var t = new TypeDefinition(ns, name, Mono.Cecil.TypeAttributes.Public | Mono.Cecil.TypeAttributes.Class, mod.TypeSystem.Object);
+    mod.Types.Add(t);
+    return t;
+}
+
+static TypeDefinition AddEnum(ModuleDefinition mod, string ns, string name, params (string Label, int Value)[] values)
+{
+    var t = new TypeDefinition(ns, name, Mono.Cecil.TypeAttributes.Public | Mono.Cecil.TypeAttributes.Sealed, mod.ImportReference(typeof(Enum)));
+    t.Fields.Add(new FieldDefinition("value__", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.SpecialName | Mono.Cecil.FieldAttributes.RTSpecialName, mod.TypeSystem.Int32));
+    foreach (var (label, val) in values)
+    {
+        t.Fields.Add(new FieldDefinition(
+            label,
+            Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static | Mono.Cecil.FieldAttributes.Literal | Mono.Cecil.FieldAttributes.HasDefault,
+            t) { Constant = val });
+    }
+    mod.Types.Add(t);
+    return t;
+}
+
+static void AddDefaultCtor(TypeDefinition type, MethodReference objCtor)
+{
+    var ctor = new MethodDefinition(
+        ".ctor",
+        Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.HideBySig | Mono.Cecil.MethodAttributes.SpecialName | Mono.Cecil.MethodAttributes.RTSpecialName,
+        type.Module.TypeSystem.Void);
+    ctor.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldarg_0));
+    ctor.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Call, objCtor));
+    ctor.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    type.Methods.Add(ctor);
+}
+
+delegate int CustomOrig(int x);
+delegate int CustomHook(CustomOrig orig, int x);
+
+static class LazyBinder
+{
+    public static int InitCount;
+    private static Func<int, int>? _chain;
+
+    private static void Initialize()
+    {
+        InitCount++;
+        ManagedHookSlot.For("Test::Compute(System.Int32)").BindPublished(
+            (Func<int, int>)(x => x + 1),
+            static (prev, hook) =>
+            {
+                var p = (Func<int, int>)prev;
+                var h = (Func<Func<int, int>, int, int>)hook;
+                return (Func<int, int>)(x => h(p, x));
+            },
+            static published => Volatile.Write(ref _chain, (Func<int, int>?)published));
+    }
+
+    public static int Call(int x)
+    {
+        var c = Volatile.Read(ref _chain);
+        return c is not null ? c(x) : x + 1;
+    }
+}
+
+sealed class FixtureLoadContext(string dir) : AssemblyLoadContext(isCollectible: true)
+{
+    protected override Assembly? Load(AssemblyName assemblyName)
+    {
+        if (string.Equals(assemblyName.Name, "MobileLauncher.Ios", StringComparison.OrdinalIgnoreCase))
+        {
+            return typeof(ManagedHookSlot).Assembly;
+        }
+        string candidate = Path.Combine(dir, assemblyName.Name + ".dll");
+        return File.Exists(candidate) ? LoadFromAssemblyPath(candidate) : null;
+    }
+}

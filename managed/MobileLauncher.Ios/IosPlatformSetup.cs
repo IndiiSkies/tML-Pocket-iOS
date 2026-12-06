@@ -16,6 +16,12 @@ public static class IosPlatformSetup
 {
     private static int _initialized;
 
+    public static bool IsInterpreterMode()
+    {
+        string? raw = Environment.GetEnvironmentVariable("DOTNET_InterpMode");
+        return !string.IsNullOrWhiteSpace(raw) && raw != "0";
+    }
+
     public static void Initialize()
     {
         if (Interlocked.Exchange(ref _initialized, 1) != 0)
@@ -24,12 +30,24 @@ public static class IosPlatformSetup
         }
 
         AssemblyLoadContext.Default.ResolvingUnmanagedDll += ResolveIosNativeLibrary;
-        ConfigureMonoModForIos();
+        bool noJit = IsInterpreterMode();
+        if (!noJit)
+        {
+            ConfigureMonoModForIos();
+        }
+        else
+        {
+            Console.WriteLine(
+                $"[MobileLauncher.Ios] No-JIT interpreter mode active (DOTNET_InterpMode={Environment.GetEnvironmentVariable("DOTNET_InterpMode")}); " +
+                "skipped MonoMod PlatformTriple setup.");
+        }
+
         Console.WriteLine(
             $"[MobileLauncher.Ios] Platform setup complete: " +
             $"runtime={RuntimeInformation.FrameworkDescription}, " +
             $"arch={RuntimeInformation.ProcessArchitecture}, " +
-            $"jit={(NativeIosMonoMod.IsJitEnabled() != 0 ? "enabled" : "disabled")}");
+            $"jit={(NativeIosMonoMod.IsJitEnabled() != 0 ? "enabled" : "disabled")}, " +
+            $"noJit={noJit}");
     }
 
     private static IntPtr ResolveIosNativeLibrary(Assembly assembly, string libraryName)

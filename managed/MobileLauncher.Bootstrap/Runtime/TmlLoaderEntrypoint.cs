@@ -34,33 +34,92 @@ public sealed class TmlLoaderEntrypoint
 
         try
         {
-            var assemblyDirectory = Path.GetDirectoryName(Path.GetFullPath(assemblyPath))!;
+            var originalAssemblyPath = Path.GetFullPath(assemblyPath);
+            var originalAssemblyDirectory = Path.GetDirectoryName(originalAssemblyPath)!;
             var monoModPath = Path.Combine(AppContext.BaseDirectory, IsIosRuntime() ? "MonoMod.iOS" : "MonoMod.Android");
             if (IsIosRuntime() && !Directory.Exists(monoModPath))
             {
                 monoModPath = AppContext.BaseDirectory;
             }
             Environment.SetEnvironmentVariable("MONOMOD_PATH", monoModPath);
-            using var dependencies = new GameAssemblyResolver(assemblyDirectory, monoModPath);
-            Assembly assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.GetFullPath(assemblyPath));
-            ApplyAndroidCompatibilityPatch(assembly);
-            using var platformServices = AndroidPlatformServiceProxy.TryConfigure(assembly, androidBridge);
-            using var mobilePatches = IsMobileRuntime() ? LoadBundledPatches(assembly, androidBridge) : null;
-            using var gameplay = IsMobileRuntime() ? LoadBundledGameplay() : null;
-            using var importedCompatibility = IsMobileRuntime()
+
+            bool isIos = IsIosRuntime();
+            bool iosNoJit = isIos && IsInterpreterMode();
+            string loadAssemblyPath = originalAssemblyPath;
+            string? overrideDirectory = null;
+            Assembly? iosAssembly = null;
+
+            if (iosNoJit)
+            {
+                iosAssembly = LoadIosSupportAssembly();
+                (loadAssemblyPath, overrideDirectory) = PrepareIosNoJit(
+                    iosAssembly,
+                    originalAssemblyPath,
+                    originalAssemblyDirectory,
+                    monoModPath,
+                    androidBridge);
+            }
+
+            using var dependencies = new GameAssemblyResolver(originalAssemblyDirectory, monoModPath, overrideDirectory);
+            if (iosNoJit && !string.IsNullOrWhiteSpace(overrideDirectory))
+            {
+                string patchedDetour = Path.Combine(overrideDirectory, "MonoMod.RuntimeDetour.dll");
+                if (File.Exists(patchedDetour))
+                {
+                    AssemblyLoadContext.Default.LoadFromAssemblyPath(patchedDetour);
+                }
+            }
+
+            Assembly assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(loadAssemblyPath);
+            if (iosNoJit && iosAssembly is not null)
+            {
+                AttachIosNoJitGameAssembly(iosAssembly, assembly);
+            }
+
+            if (!iosNoJit)
+            {
+                ApplyAndroidCompatibilityPatch(assembly);
+            }
+
+            using var platformServices = iosNoJit ? null : AndroidPlatformServiceProxy.TryConfigure(assembly, androidBridge);
+            using var mobilePatches = (IsMobileRuntime() && !iosNoJit) ? LoadBundledPatches(assembly, androidBridge) : null;
+            using var gameplay = (IsMobileRuntime() && !iosNoJit) ? LoadBundledGameplay() : null;
+            using var importedCompatibility = (IsMobileRuntime() && !iosNoJit)
                 ? new ImportedGameCompatibility(assembly, androidBridge, platformServices is null)
                 : null;
-            LogPlatformConfiguration(androidBridge, platformServices is not null);
+            LogPlatformConfiguration(androidBridge, platformServices is not null, iosNoJit);
             MethodInfo? entryPoint = assembly.EntryPoint;
             if (entryPoint is null)
             {
                 throw new BootstrapStageException(BootstrapStage.Runtime, "tModLoader assembly has no entry point.");
             }
 
-            object? result = entryPoint.GetParameters().Length == 0
-                ? entryPoint.Invoke(null, null)
-                : entryPoint.Invoke(null, new object?[] { arguments });
-            return result is int exitCode ? exitCode : 0;
+            SynchronizationContext? previousSyncContext = isIos ? SynchronizationContext.Current : null;
+            try
+            {
+                // ReLogic dispatches GPU uploads to its own main-thread queue; clear UIKit's
+                // SynchronizationContext so Task.Yield() resumes on the thread pool without stalling.
+                if (isIos)
+                {
+                    SynchronizationContext.SetSynchronizationContext(null);
+                }
+
+                object? result = entryPoint.GetParameters().Length == 0
+                    ? entryPoint.Invoke(null, null)
+                    : entryPoint.Invoke(null, new object?[] { arguments });
+                return result is int exitCode ? exitCode : 0;
+            }
+            finally
+            {
+                if (isIos)
+                {
+                    SynchronizationContext.SetSynchronizationContext(previousSyncContext);
+                }
+                if (iosNoJit && iosAssembly is not null)
+                {
+                    CleanupIosNoJit(iosAssembly);
+                }
+            }
         }
         catch (TargetInvocationException exception) when (exception.InnerException is not null)
         {
@@ -97,15 +156,163 @@ public sealed class TmlLoaderEntrypoint
         return (IDisposable)initialize.Invoke(null, null)!;
     }
 
-    private static void LogPlatformConfiguration(IAndroidBridge bridge, bool servicesConfigured)
+    private static void LogPlatformConfiguration(IAndroidBridge bridge, bool servicesConfigured, bool iosNoJit)
     {
         var platformType = Type.GetType("ReLogic.OS.Platform, ReLogic", throwOnError: false);
         var isAndroid = platformType?.GetProperty("IsAndroid", BindingFlags.Public | BindingFlags.Static)
             ?.GetValue(null) as bool? ?? false;
         Console.WriteLine(
-            $"[MobileLauncher.Bootstrap] PlatformType={(isAndroid ? "Android" : "Other")}; " +
-            $"files={bridge.FilesDirectory}; cache={bridge.CacheDirectory}; " +
+            $"[MobileLauncher.Bootstrap] PlatformType={(IsIosRuntime() ? "iOS" : isAndroid ? "Android" : "Other")}; " +
+            $"iosNoJit={iosNoJit}; files={bridge.FilesDirectory}; cache={bridge.CacheDirectory}; " +
             $"platformServicesConfigured={servicesConfigured}");
+    }
+
+    private static Assembly LoadIosSupportAssembly()
+    {
+        var loaded = AppDomain.CurrentDomain.GetAssemblies()
+            .FirstOrDefault(a => string.Equals(a.GetName().Name, "MobileLauncher.Ios", StringComparison.OrdinalIgnoreCase));
+        if (loaded is not null)
+        {
+            return loaded;
+        }
+
+        string path = Path.Combine(AppContext.BaseDirectory, "MobileLauncher.Ios.dll");
+        if (!File.Exists(path))
+        {
+            throw new BootstrapStageException(
+                BootstrapStage.Runtime,
+                $"MobileLauncher.Ios.dll is required for iOS No-JIT mode but was not found at {path}");
+        }
+
+        return AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
+    }
+
+    private static (string PatchedTmlPath, string CacheDirectory) PrepareIosNoJit(
+        Assembly iosAssembly,
+        string originalAssemblyPath,
+        string originalAssemblyDirectory,
+        string monoModPath,
+        IAndroidBridge bridge)
+    {
+        var contentRoot = Environment.GetEnvironmentVariable("TML_ANDROID_CONTENT")
+            ?? throw new BootstrapStageException(BootstrapStage.Validation, "No Terraria Content directory configured.");
+
+        var patcherType = iosAssembly.GetType("MobileLauncher.Ios.IosNoJitPatcher", throwOnError: true)!;
+        var prepareMethod = patcherType.GetMethod("PrepareCachedAssemblies", BindingFlags.Public | BindingFlags.Static)!;
+        var result = prepareMethod.Invoke(null, new object?[] { originalAssemblyPath, bridge.CacheDirectory, monoModPath, null })!;
+        string patchedTmlPath = (string)result.GetType().GetProperty("PatchedTmlPath")!.GetValue(result)!;
+        string cacheDirectory = (string)result.GetType().GetProperty("CacheDirectory")!.GetValue(result)!;
+        bool cacheHit = (bool)result.GetType().GetProperty("CacheHit")!.GetValue(result)!;
+        int appliedPatches = (int)result.GetType().GetProperty("AppliedPatches")!.GetValue(result)!;
+
+        // Bind static No-JIT bridge callbacks before loading/invoking the patched game assembly.
+        var bridgeType = iosAssembly.GetType("MobileLauncher.Ios.IosNoJitBridge", throwOnError: true)!;
+        var resolverDelegateType = bridgeType.GetNestedType("DisplayModeResolver", BindingFlags.Public)!;
+        var displayResolver = new NoJitDisplayResolver(bridge);
+        var resolverDelegate = Delegate.CreateDelegate(
+            resolverDelegateType,
+            displayResolver,
+            typeof(NoJitDisplayResolver).GetMethod(nameof(NoJitDisplayResolver.Resolve))!);
+
+        var configureMethod = bridgeType.GetMethod("Configure", BindingFlags.Public | BindingFlags.Static)!;
+        configureMethod.Invoke(null, new object?[]
+        {
+            contentRoot,
+            originalAssemblyDirectory,
+            new Action<string>(url => bridge.OpenUrl(url)),
+            new Action<string>(msg => bridge.ShowToast(msg)),
+            new Func<string?>(() => bridge.GetClipboardText()),
+            new Action<string>(text => bridge.SetClipboardText(text)),
+            new Action<bool>(visible => bridge.SetImeVisible(visible)),
+            new Action(() =>
+            {
+                bridge.PumpEvents();
+                while (bridge.Events.TryDequeue(out _)) { }
+            }),
+            resolverDelegate
+        });
+
+        Console.WriteLine(
+            $"[MobileLauncher.Bootstrap] iOS No-JIT mode ready: cacheHit={cacheHit}, patches={appliedPatches}, dir={cacheDirectory}");
+        return (patchedTmlPath, cacheDirectory);
+    }
+
+    private static void AttachIosNoJitGameAssembly(Assembly iosAssembly, Assembly gameAssembly)
+    {
+        var bridgeType = iosAssembly.GetType("MobileLauncher.Ios.IosNoJitBridge", throwOnError: true)!;
+        bridgeType.GetMethod("AttachGameAssembly", BindingFlags.Public | BindingFlags.Static)!
+            .Invoke(null, new object?[] { gameAssembly });
+    }
+
+    private static void CleanupIosNoJit(Assembly iosAssembly)
+    {
+        iosAssembly.GetType("MobileLauncher.Ios.ManagedHookSlot", throwOnError: false)
+            ?.GetMethod("ClearAll", BindingFlags.Public | BindingFlags.Static)
+            ?.Invoke(null, null);
+        iosAssembly.GetType("MobileLauncher.Ios.IosNoJitBridge", throwOnError: false)
+            ?.GetMethod("Reset", BindingFlags.Public | BindingFlags.Static)
+            ?.Invoke(null, null);
+    }
+
+    private sealed class NoJitDisplayResolver
+    {
+        private readonly IAndroidBridge _bridge;
+        private readonly bool _autoScale;
+        private readonly int _renderPercent;
+        private readonly bool _fixed1080p;
+        private int _lastW = -1;
+        private int _lastH = -1;
+        private int _cachedW;
+        private int _cachedH;
+        private bool _fullscreenApplied;
+
+        public NoJitDisplayResolver(IAndroidBridge bridge)
+        {
+            _bridge = bridge;
+            string? env = Environment.GetEnvironmentVariable("TML_RENDER_RESOLUTION_PERCENT");
+            _autoScale = string.Equals(env, "auto", StringComparison.OrdinalIgnoreCase);
+            _ = int.TryParse(env, out _renderPercent);
+            _fixed1080p = Environment.GetEnvironmentVariable("TML_FIXED_2400_1080") == "1";
+        }
+
+        public void Resolve(ref int width, ref int height, ref bool fullscreen)
+        {
+            if (_bridge.TryGetDisplaySize(out int rawW, out int rawH))
+            {
+                if (rawW != _lastW || rawH != _lastH)
+                {
+                    (int normW, int normH) = AndroidDisplayResolution.NormalizeLandscape(rawW, rawH);
+                    int targetPercent = _autoScale
+                        ? AndroidDisplayResolution.RecommendPercentForDisplay(normW, normH)
+                        : _renderPercent;
+                    if (_fixed1080p)
+                    {
+                        (normW, normH) = (2400, 1080);
+                    }
+                    else if (AndroidDisplayResolution.IsValidScalePercent(targetPercent) &&
+                             targetPercent < AndroidDisplayResolution.MaxScalePercent)
+                    {
+                        (normW, normH) = AndroidDisplayResolution.Scale(normW, normH, targetPercent, 800, 720);
+                    }
+
+                    _lastW = rawW;
+                    _lastH = rawH;
+                    _cachedW = normW;
+                    _cachedH = normH;
+                    _fullscreenApplied = false;
+                }
+
+                width = _cachedW;
+                height = _cachedH;
+                fullscreen = true;
+            }
+
+            if (!_fullscreenApplied)
+            {
+                _bridge.SetFullscreen(true);
+                _fullscreenApplied = true;
+            }
+        }
     }
 
     private static void ApplyAndroidCompatibilityPatch(Assembly assembly)
@@ -161,6 +368,12 @@ public sealed class TmlLoaderEntrypoint
 
     private static bool IsIosRuntime() => OperatingSystem.IsIOS() ||
         !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TML_IOS"));
+
+    private static bool IsInterpreterMode()
+    {
+        string? raw = Environment.GetEnvironmentVariable("DOTNET_InterpMode");
+        return !string.IsNullOrWhiteSpace(raw) && raw != "0";
+    }
 
     private static bool IsMobileRuntime() => IsAndroidRuntime() || IsIosRuntime();
 }

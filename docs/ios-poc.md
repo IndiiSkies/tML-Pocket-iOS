@@ -2,9 +2,9 @@
 
 This is the iOS (`arm64`, iOS 15+) port of **tML Pocket Launcher** for running **tModLoader** on iPhone and iPad using:
 
-- **.NET 11.0.0 CoreCLR (`ios-arm64`)** (`libcoreclr.dylib` + `libclrjit.dylib` RyuJIT, with CoreCLR interpreter fallback)
+- **.NET 11.0.0 CoreCLR (`ios-arm64`)** (`libcoreclr.dylib` + `libclrjit.dylib` RyuJIT, plus true standalone on-device No-JIT interpreter mode via `Mono.Cecil` pre-patching)
 - **MonoMod 1.4 (`IosSystem`)** backed by signed W^X-safe native helpers in `libmain.dylib` (no `/tmp` dylib drops)
-- **SDL3 + `sdl2-compat` + FNA3D (native Metal via SDL_GPU + MojoShader MSL) + FAudio (CoreAudio)**
+- **SDL3 + `sdl2-compat` + FNA3D (native Metal via SDL_GPU + MojoShader MSL, with opt-in A15+ lossy Metal texture compression & UIKit keyboard responder fix) + FAudio (CoreAudio)**
 - **Full React `ui/launcher` in `WKWebView`** bridged to `window.LauncherNative` (official GitHub tModLoader release downloader, mod & modpack manager, built-in patch toggles, local file browser, settings) + floating **`iOS JIT ●/○`** pill opening the native Diagnostics, Self-Test, Document Picker ZIP/`.tmod` importer, and 1-tap log export sheet
 
 ---
@@ -62,6 +62,8 @@ This is the iOS (`arm64`, iOS 15+) port of **tML Pocket Launcher** for running *
 ---
 
 ## Known Limits
+- **A15+ Lossy Metal Texture Compression & Jetsam Fixes:** On Apple A15+ GPUs (`MTLGPUFamilyApple8`), `TML_IOS_COMPRESS_TEXTURES=1` enables lossy Metal compression for sampled 2D RGBA8 textures (`>= 16384` px) with automatic lossless fallback; `ios_coreclr.cpp` auto-enables it when available RAM is `< 2500 MiB` or `TML_IOS_PERF_PRESET`/`TML_PERF_PRESET` is `low-end` / `Low-RAM`. UIKit's `SynchronizationContext` is cleared around tML entry to prevent `Task.Yield()` stalls, `MemoryTracking` desktop `Process` probes are guarded/no-oped, and `Main.mapTarget` chunks are disposed on `clearMap` and shrunk at world edges.
+- **Standalone No-JIT Mode (`DOTNET_InterpMode != 0`):** On first launch in interpreter mode, `IosNoJitPatcher` rewrites and caches `tModLoader.dll` (plus `ReLogic.dll` and `MonoMod.RuntimeDetour.dll` if present) under `<cacheRoot>/ios-nojit/<sha256>/` so repeat launches are instant without JIT or MonoMod bootstrap detours. `MonoModHooks.Add` dispatches to `ManagedHookSlot` for prepared targets and rejects unprepared targets cleanly (allowing tML to disable only that mod), `MonoModHooks.Modify` logs a warning and no-ops, `MonoMod.RuntimeDetour` constructors call `GC.SuppressFinalize` before throwing `PlatformNotSupportedException`, and `ModLoader.Unload` clears active slots. Bundled JIT patches (`MobileLauncher.Patches.dll` / `MobileLauncher.Gameplay.dll`) and mods requiring arbitrary runtime detours or IL edits still require JIT mode.
 - Steam/GOG store downloaders and Steam Workshop integration are not yet wired on iOS (supply official tModLoader via the built-in GitHub release downloader or ZIP import, Terraria `Content` via ZIP import / Apple Files, and mods via `.tmod` import / Apple Files).
-- Touch controls & performance/fullscreen patches (`MobileLauncher.Patches.dll` / `MobileLauncher.Gameplay.dll`) are bundled automatically when CI fetches official tML compile-only references; UIKit touch controls render procedurally without requiring Android Terraria APK sprite extraction.
+- Touch controls & performance/fullscreen patches (`MobileLauncher.Patches.dll` / `MobileLauncher.Gameplay.dll`) are bundled automatically when CI fetches official tML compile-only references (JIT mode); UIKit touch controls render procedurally without requiring Android Terraria APK sprite extraction.
 - On devices without `com.apple.developer.kernel.increased-memory-limit` (e.g. free Apple ID sideloading), iOS Jetsam may cap RAM around ~1.4–2.5 GB; use **`Perf: Low-RAM`** and **`Scale: 80%` / `65%`** in the **`iOS JIT`** sheet (or Settings -> Managed Memory / Render Resolution) when testing modded setups.
