@@ -24,8 +24,11 @@ public static class IosNoJitBridge
     private static Action<string>? _setClipboard;
     private static Action<bool>? _setImeVisible;
     private static Action? _pumpEvents;
+    private static Action? _hideStartupStatus;
     private static DisplayModeResolver? _resolveDisplayMode;
     private static bool _warnedMapShrink;
+    private static bool _maxScreenRaised;
+    private static bool _startupHidden;
 
     // Cached reflection handles for Terraria.Main mapTarget Jetsam cleanup.
     private static FieldInfo? _clearMapField;
@@ -67,13 +70,22 @@ public static class IosNoJitBridge
         _setClipboard = setClipboard;
         _setImeVisible = setImeVisible;
         _pumpEvents = pumpEvents;
+        _hideStartupStatus = null;
         _resolveDisplayMode = resolveDisplayMode;
         _warnedMapShrink = false;
+        _maxScreenRaised = false;
+        _startupHidden = false;
         _mapFieldsResolved = false;
         _sceneFieldsResolved = false;
         _pumpFrameCounter = 0;
         _lastTouchScene = -2;
         _lastWritingText = false;
+    }
+
+    public static void SetHideStartupStatus(Action? hideStartupStatus)
+    {
+        _hideStartupStatus = hideStartupStatus;
+        _startupHidden = false;
     }
 
     public static void AttachGameAssembly(Assembly gameAssembly)
@@ -95,7 +107,10 @@ public static class IosNoJitBridge
         _setClipboard = null;
         _setImeVisible = null;
         _pumpEvents = null;
+        _hideStartupStatus = null;
         _resolveDisplayMode = null;
+        _maxScreenRaised = false;
+        _startupHidden = false;
         _mapFieldsResolved = false;
         _sceneFieldsResolved = false;
         _lastTouchScene = -2;
@@ -226,7 +241,49 @@ public static class IosNoJitBridge
 
     public static void ResolveDisplayMode(ref int width, ref int height, ref bool fullscreen)
     {
+        EnsureRetinaMaxScreenBounds();
         _resolveDisplayMode?.Invoke(ref width, ref height, ref fullscreen);
+    }
+
+    private static void EnsureRetinaMaxScreenBounds()
+    {
+        if (_maxScreenRaised)
+        {
+            return;
+        }
+        var mainType = _gameAssembly?.GetType("Terraria.Main", throwOnError: false);
+        if (mainType is null)
+        {
+            return;
+        }
+        var maxW = mainType.GetField("maxScreenW", Flags);
+        var maxH = mainType.GetField("maxScreenH", Flags);
+        if (maxW?.GetValue(null) is int mw && mw < 3840)
+        {
+            maxW.SetValue(null, 3840);
+        }
+        if (maxH?.GetValue(null) is int mh && mh < 2160)
+        {
+            maxH.SetValue(null, 2160);
+        }
+        _maxScreenRaised = true;
+    }
+
+    private static void HideStartupStatusOnce()
+    {
+        if (_startupHidden)
+        {
+            return;
+        }
+        _startupHidden = true;
+        try
+        {
+            _hideStartupStatus?.Invoke();
+        }
+        catch
+        {
+            // Non-fatal UI status dismissal.
+        }
     }
 
     public static void PumpEvents()
@@ -268,16 +325,8 @@ public static class IosNoJitBridge
         }
 
         // Allow mobile Retina display resolutions without clamping below native size.
-        var maxW = mainType.GetField("maxScreenW", Flags);
-        var maxH = mainType.GetField("maxScreenH", Flags);
-        if (maxW?.GetValue(null) is int mw && mw < 3840)
-        {
-            maxW.SetValue(null, 3840);
-        }
-        if (maxH?.GetValue(null) is int mh && mh < 2160)
-        {
-            maxH.SetValue(null, 2160);
-        }
+        EnsureRetinaMaxScreenBounds();
+        HideStartupStatusOnce();
 
         Console.WriteLine("[iOS No-JIT] Applied Main.LoadContent mobile/interpreter defaults.");
     }

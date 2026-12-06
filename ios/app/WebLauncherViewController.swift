@@ -700,6 +700,7 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             guard let self = self else { return }
+            tml_pocket_bridge_set_orientation(1)
             let rc = tml_ios_launch_game(
                 bundlePath,
                 docsPath,
@@ -708,6 +709,8 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
                 contentDir.path,
                 interpMode
             )
+            tml_pocket_bridge_set_orientation(0)
+            self.view.window?.makeKeyAndVisible()
             self.hideStartupOverlay()
             let err = String(cString: tml_ios_last_error())
             self.state.appendLog("[WebLauncher] Game exited with code \(rc). \(err)")

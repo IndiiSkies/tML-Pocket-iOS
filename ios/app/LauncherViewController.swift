@@ -60,7 +60,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
 
     private let jitBadge = UILabel()
     private let infoLabel = UILabel()
-    private let modeControl = UISegmentedControl(items: ["RyuJIT (Fast)", "Interpreter (No JIT)"])
+    private let modeControl = UISegmentedControl(items: ["Auto (JIT)", "RyuJIT", "No-JIT"])
     private let wxControl = UISegmentedControl(items: ["W^X: RWX (0)", "W^X: Dual-Map (1)"])
     private let runtimeLockHint = UILabel()
     private let perfControl = UISegmentedControl(items: ["Perf: Auto", "Perf: Low-RAM", "Perf: Off"])
@@ -288,9 +288,6 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
             jitBadge.text = "JIT: ACTIVE (CS_DEBUGGED)"
             jitBadge.backgroundColor = UIColor.systemGreen.withAlphaComponent(0.2)
             jitBadge.textColor = .systemGreen
-            if !coreClrReady {
-                modeControl.selectedSegmentIndex = 0
-            }
         } else {
             jitBadge.text = "JIT: INACTIVE — attach StikDebug / StikJIT"
             jitBadge.backgroundColor = UIColor.systemOrange.withAlphaComponent(0.2)
@@ -350,13 +347,17 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
 
     private func syncControlsFromState() {
         let prefs = sharedState.readPreferences()
-        let interp = (prefs["iosInterpMode"] as? Int) ?? 0
+        let runtimeMode = (prefs["iosRuntimeMode"] as? String) ?? "auto"
         let wx = (prefs["iosWxMode"] as? Int) ?? 0
         let scale = (prefs["renderResolutionPercent"] as? Int) ?? 100
         let perfPreset = (prefs["iosPerfPreset"] as? String) ?? "recommended"
         let patches = sharedState.enabledPatchIds()
 
-        modeControl.selectedSegmentIndex = (interp == 0) ? 0 : 1
+        switch runtimeMode {
+        case "jit": modeControl.selectedSegmentIndex = 1
+        case "interpreter": modeControl.selectedSegmentIndex = 2
+        default: modeControl.selectedSegmentIndex = 0
+        }
         wxControl.selectedSegmentIndex = (wx == 0) ? 0 : 1
         if !patches.contains("mobile-perf") {
             perfControl.selectedSegmentIndex = 2
@@ -379,7 +380,12 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
     }
 
     private func applyRuntimeToggles() -> Int32 {
-        let interpMode: Int32 = modeControl.selectedSegmentIndex == 0 ? 0 : 3
+        let runtimeMode: String
+        switch modeControl.selectedSegmentIndex {
+        case 1: runtimeMode = "jit"
+        case 2: runtimeMode = "interpreter"
+        default: runtimeMode = "auto"
+        }
         let wxMode = wxControl.selectedSegmentIndex == 0 ? 0 : 1
         let scalePercents = [100, 80, 65]
         let scalePct = scalePercents[min(max(0, scaleControl.selectedSegmentIndex), scalePercents.count - 1)]
@@ -403,7 +409,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         }
 
         sharedState.updatePreferences([
-            "iosInterpMode": Int(interpMode),
+            "iosRuntimeMode": runtimeMode,
             "iosWxMode": wxMode,
             "renderResolutionPercent": scalePct,
             "iosPerfPreset": perfPreset,
@@ -455,6 +461,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         appendLog("[Launcher] Launching \(tmlDll.path) with Content=\(contentDir.path)")
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            tml_pocket_bridge_set_orientation(1)
             let rc = tml_ios_launch_game(
                 bundlePath,
                 docsPath,
@@ -463,6 +470,8 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
                 contentDir.path,
                 interpMode
             )
+            tml_pocket_bridge_set_orientation(0)
+            self.view.window?.makeKeyAndVisible()
             self.hideStartupOverlay()
             let err = String(cString: tml_ios_last_error())
             self.appendLog("[Launcher] Game process exited with code \(rc). \(err)")

@@ -124,7 +124,7 @@ final class IosLauncherState {
             "managedMemoryMode": constrained ? "aggressive" : "balanced",
             "managedHeapLimitMiB": 0,
             "controlTextureSource": "drawn",
-            "iosInterpMode": tml_ios_is_jit_enabled() != 0 ? 0 : 3,
+            "iosRuntimeMode": "auto",
             "iosWxMode": 0,
             "iosPerfPreset": constrained ? "low-end" : "recommended",
             "noticeAccepted": true,
@@ -172,9 +172,9 @@ final class IosLauncherState {
         set { updatePreferences(["noticeAccepted": newValue]) }
     }
 
-    var iosInterpMode: Int32 {
-        get { Int32((readPreferences()["iosInterpMode"] as? Int) ?? 0) }
-        set { updatePreferences(["iosInterpMode": Int(newValue)]) }
+    var iosRuntimeMode: String {
+        get { (readPreferences()["iosRuntimeMode"] as? String) ?? "auto" }
+        set { updatePreferences(["iosRuntimeMode": newValue]) }
     }
 
     var iosWxMode: Int {
@@ -985,9 +985,17 @@ final class IosLauncherState {
     @discardableResult
     func applyRuntimeEnvironment() -> Int32 {
         let prefs = readPreferences()
-        let requestedInterp = Int32((prefs["iosInterpMode"] as? Int) ?? 0)
+        let runtimeMode = (prefs["iosRuntimeMode"] as? String) ?? "auto"
         let jitActive = tml_ios_is_jit_enabled() != 0
-        let interpMode: Int32 = (requestedInterp == 0 && !jitActive) ? 3 : requestedInterp
+        let interpMode: Int32
+        switch runtimeMode {
+        case "interpreter":
+            interpMode = 3
+        case "jit":
+            interpMode = jitActive ? 0 : 3
+        default: // "auto" — automatically use RyuJIT whenever StikDebug/TrollStore JIT is active.
+            interpMode = jitActive ? 0 : 3
+        }
         let wxMode = (prefs["iosWxMode"] as? Int) ?? 0
         let scalePct = (prefs["renderResolutionPercent"] as? Int) ?? 100
         let fixed1080p = (prefs["fixed1080p"] as? Bool) ?? false
@@ -1023,7 +1031,7 @@ final class IosLauncherState {
             unsetenv("TML_PERF_PRESET")
         }
 
-        appendLog("[Launcher] Env: interp=\(interpMode), W^X=\(wxMode), scale=\(scalePct)%, gc=\(gcConserve), patches=[\(patchList)], preset=\(perfPreset), jit=\(tml_ios_is_jit_enabled())")
+        appendLog("[Launcher] Env: mode=\(runtimeMode), interp=\(interpMode), W^X=\(wxMode), scale=\(scalePct)%, gc=\(gcConserve), patches=[\(patchList)], preset=\(perfPreset), jit=\(jitActive ? 1 : 0)")
         return interpMode
     }
 }

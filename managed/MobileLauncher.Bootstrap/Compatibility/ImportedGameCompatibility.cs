@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using MobileLauncher.Bootstrap.Platform;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
@@ -29,6 +30,17 @@ public sealed class ImportedGameCompatibility : IDisposable
             if (string.IsNullOrWhiteSpace(content) || !Directory.Exists(Path.Combine(content, "Images")))
             {
                 throw new InvalidOperationException("The imported Terraria Content directory is incomplete.");
+            }
+
+            // On iOS, InstallVerifier..cctor() rejects OperatingSystem.IsIOS() with UnknownVerificationOS.
+            // Detour its static constructor before touching InstallVerifier.Startup or its static fields.
+            if (IsIosRuntime())
+            {
+                var verifierCctor = game.GetType("Terraria.ModLoader.Engine.InstallVerifier", throwOnError: false)?.TypeInitializer;
+                if (verifierCctor is not null)
+                {
+                    _hooks.Add(new Hook(verifierCctor, (Action<Action>)(_ => { })));
+                }
             }
 
             // Resource-only installs have no desktop Steam client. tML's normal Content
@@ -121,6 +133,8 @@ public sealed class ImportedGameCompatibility : IDisposable
             var mainType = game.GetType("Terraria.Main", throwOnError: true)!;
             var minWidth = mainType.GetField("minScreenW", Flags);
             var minHeight = mainType.GetField("minScreenH", Flags);
+            var maxWidth = mainType.GetField("maxScreenW", Flags);
+            var maxHeight = mainType.GetField("maxScreenH", Flags);
             int cachedMinW = -1;
             int cachedMinH = -1;
             int lastDisplayW = -1;
@@ -140,6 +154,11 @@ public sealed class ImportedGameCompatibility : IDisposable
                             // Read lazily after Terraria.Main..cctor() runs during tML startup.
                             cachedMinW = (int?)minWidth?.GetValue(null) ?? 800;
                             cachedMinH = (int?)minHeight?.GetValue(null) ?? 720;
+                            if (IsIosRuntime())
+                            {
+                                if (maxWidth?.GetValue(null) is int mw && mw < 3840) maxWidth.SetValue(null, 3840);
+                                if (maxHeight?.GetValue(null) is int mh && mh < 2160) maxHeight.SetValue(null, 2160);
+                            }
                         }
 
                         (int normW, int normH) = AndroidDisplayResolution.NormalizeLandscape(rawW, rawH);
@@ -259,6 +278,37 @@ public sealed class ImportedGameCompatibility : IDisposable
 
     private void ApplyIosRuntimeAdapters(Assembly game, Type mainType)
     {
+        // Bypass desktop MonoLaunch OS checks and surface FatalExit cleanly to the launcher log instead of killing the iOS app.
+        Patch("Terraria.MonoLaunch", "get_NativePlatformDir", (_, _) => "OSX");
+        var errorReporting = game.GetType("Terraria.ModLoader.Engine.ErrorReporting", throwOnError: false);
+        if (errorReporting is not null)
+        {
+            foreach (var fatal in errorReporting.GetMethods(Flags).Where(m => m.Name == "FatalExit" && m.IsStatic && !m.ContainsGenericParameters))
+            {
+                int paramCount = fatal.GetParameters().Length;
+                if (paramCount == 1)
+                {
+                    _hooks.Add(new RuntimeMethodHook(fatal, (args, _) =>
+                    {
+                        string? msg = args.Length > 0 ? args[0] as string : null;
+                        throw new InvalidOperationException(string.IsNullOrWhiteSpace(msg) ? "tModLoader fatal exit." : msg);
+                    }));
+                }
+                else if (paramCount == 2)
+                {
+                    _hooks.Add(new RuntimeMethodHook(fatal, (args, _) =>
+                    {
+                        if (args.Length > 1 && args[1] is Exception ex)
+                        {
+                            ExceptionDispatchInfo.Capture(ex).Throw();
+                        }
+                        string? msg = args.Length > 0 ? args[0] as string : null;
+                        throw new InvalidOperationException(string.IsNullOrWhiteSpace(msg) ? "tModLoader fatal exit." : msg);
+                    }));
+                }
+            }
+        }
+
         // iOS does not expose desktop Process working-set/private-memory counters.
         Patch("Terraria.ModLoader.Core.MemoryTracking", "InGameUpdate", (_, _) => null);
         Patch("Terraria.ModLoader.Core.MemoryTracking", "Finish", (_, next) =>
@@ -270,6 +320,18 @@ public sealed class ImportedGameCompatibility : IDisposable
             catch (Exception ex)
             {
                 Console.WriteLine($"[ImportedGame] Ignoring iOS MemoryTracking.Finish desktop probe failure: {ex.Message}");
+                return null;
+            }
+        });
+        Patch("Terraria.ModLoader.UI.UIMemoryBar", "RecalculateMemory", (_, next) =>
+        {
+            try
+            {
+                return next();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[ImportedGame] Ignoring iOS UIMemoryBar.RecalculateMemory desktop probe failure: {ex.Message}");
                 return null;
             }
         });

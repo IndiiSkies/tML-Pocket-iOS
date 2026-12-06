@@ -277,6 +277,8 @@ public sealed class TmlLoaderEntrypoint
             }),
             resolverDelegate
         });
+        bridgeType.GetMethod("SetHideStartupStatus", BindingFlags.Public | BindingFlags.Static)
+            ?.Invoke(null, new object?[] { new Action(() => bridge.HideStartupStatus()) });
 
         Console.WriteLine(
             $"[MobileLauncher.Bootstrap] iOS No-JIT mode ready: cacheHit={cacheHit}, patches={appliedPatches}, dir={cacheDirectory}");

@@ -19,7 +19,7 @@ public sealed record NoJitPatchResult(
 /// </summary>
 public static class IosNoJitPatcher
 {
-    private const string PatcherVersion = "tml-ios-nojit-v3";
+    private const string PatcherVersion = "tml-ios-nojit-v4";
     private const string DetourError =
         "Runtime detours are unavailable on iOS in No-JIT (interpreter) mode. Enable JIT (StikDebug/TrollStore) to use this mod.";
 
@@ -276,10 +276,15 @@ public static class IosNoJitPatcher
             count++;
         }
 
-        // Guard MemoryTracking.Finish against desktop Process working-set/private-memory exceptions.
+        // Guard desktop Process memory probes (working-set / private-memory) that throw on iOS.
         if (TryGetMethod(mod, "Terraria.ModLoader.Core.MemoryTracking", "Finish") is { HasBody: true } finishMemory)
         {
             WrapMethodInTryCatch(finishMemory, "MemoryTracking.Finish");
+            count++;
+        }
+        if (TryGetMethod(mod, "Terraria.ModLoader.UI.UIMemoryBar", "RecalculateMemory") is { HasBody: true } recalcMemory)
+        {
+            WrapMethodInTryCatch(recalcMemory, "UIMemoryBar.RecalculateMemory");
             count++;
         }
 
@@ -296,6 +301,8 @@ public static class IosNoJitPatcher
         }
 
         // 2. Wire offline & iOS static bridge equivalents (zero MonoMod detours).
+        // Skip InstallVerifier..cctor so OperatingSystem.IsIOS() does not trigger UnknownVerificationOS FatalExit.
+        count += RewriteNoOp(mod, "Terraria.ModLoader.Engine.InstallVerifier", ".cctor");
         if (TryGetMethod(mod, "Terraria.ModLoader.Engine.InstallVerifier", "Startup") is { HasBody: true } installStartup)
         {
             Rewrite(

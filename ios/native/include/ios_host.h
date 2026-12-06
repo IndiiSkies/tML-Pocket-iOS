@@ -21,6 +21,7 @@ void tml_ios_set_callbacks(
     TmlIosToastCallback toast_cb);
 
 void tml_ios_set_orientation_callback(TmlIosOrientationCallback orientation_cb);
+int tml_pocket_bridge_set_orientation(int landscape);
 
 // JIT, runtime & memory diagnostics.
 int tml_ios_is_jit_enabled(void);

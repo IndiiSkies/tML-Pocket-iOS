@@ -314,7 +314,11 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     return true;
 }
 
-void configure_common_env(const std::string& docs_dir, const std::string& cache_dir, int interp_mode) {
+void configure_common_env(
+    const std::string& app_bundle_dir,
+    const std::string& docs_dir,
+    const std::string& cache_dir,
+    int interp_mode) {
     std::string userdata = docs_dir + "/userdata";
     std::error_code ec;
     fs::create_directories(userdata, ec);
@@ -335,9 +339,11 @@ void configure_common_env(const std::string& docs_dir, const std::string& cache_
     setenv("FNA3D_FORCE_DRIVER", "Metal", 1);
     setenv("SDL_GPU_DRIVER", "metal", 1);
     setenv("FNA3D_MOJOSHADER_PROFILE", "metal", 1);
-    // In No-JIT mode MobileLauncher.Gameplay is skipped, so enable SDL touch-to-mouse
-    // for direct menu/inventory/world taps alongside our native UIKit touch overlay.
-    setenv("SDL_TOUCH_MOUSE_EVENTS", interp_mode != 0 ? "1" : "0", 1);
+    // Enable SDL touch-to-mouse whenever MobileLauncher.Gameplay is inactive (No-JIT or unbundled)
+    // so direct menu/inventory/world taps always work alongside our native UIKit touch overlay.
+    bool has_gameplay = fs::exists(app_bundle_dir + "/launcher/MobileLauncher.Gameplay.dll", ec);
+    bool use_touch_mouse = (interp_mode != 0) || !has_gameplay;
+    setenv("SDL_TOUCH_MOUSE_EVENTS", use_touch_mouse ? "1" : "0", 1);
     setenv("SDL_MOUSE_TOUCH_EVENTS", "0", 1);
     setenv("SDL_AUDIODRIVER", "coreaudio", 1);
     if (getenv("SDL_AUDIO_DEVICE_SAMPLE_FRAMES") == nullptr) {
@@ -407,7 +413,7 @@ __attribute__((visibility("default"))) int tml_ios_run_selftest(
         unsetenv("TML_IOS_NOJIT");
     }
 
-    configure_common_env(docs_dir, cache_dir, effective_interp);
+    configure_common_env(app_bundle_dir, docs_dir, cache_dir, effective_interp);
     chdir(docs_dir);
 
     std::vector<const char*> args = {"--ios-selftest"};
@@ -435,7 +441,7 @@ __attribute__((visibility("default"))) int tml_ios_launch_game(
         unsetenv("TML_IOS_NOJIT");
     }
 
-    configure_common_env(docs_dir, cache_dir, effective_interp);
+    configure_common_env(app_bundle_dir, docs_dir, cache_dir, effective_interp);
     setenv("TML_TMODLOADER_ASSEMBLY", tml_assembly_path, 1);
     setenv("TML_ANDROID_CONTENT", terraria_content_dir, 1);
     std::string terraria_root = fs::path(terraria_content_dir).parent_path().string();

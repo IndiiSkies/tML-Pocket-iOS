@@ -4,6 +4,7 @@ using System.Runtime.Loader;
 using MobileLauncher.Ios;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
+using MonoMod.RuntimeDetour;
 
 var tempRoot = Path.Combine(Path.GetTempPath(), "tml-ios-nojit-tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(tempRoot);
@@ -11,6 +12,7 @@ Directory.CreateDirectory(tempRoot);
 try
 {
     TestManagedHookSlotBasics();
+    TestMonoModCctorHook();
     TestCecilPatcherEndToEnd(tempRoot);
     Console.WriteLine("ALL iOS NO-JIT TESTS PASSED.");
     return 0;
@@ -79,6 +81,17 @@ static void TestManagedHookSlotBasics()
     Console.WriteLine("[PASS] TestManagedHookSlotBasics");
 }
 
+static void TestMonoModCctorHook()
+{
+    var cctor = typeof(ThrowingInstallVerifierFixture).TypeInitializer!;
+    using (new Hook(cctor, (Action<Action>)(_ => { })))
+    {
+        ThrowingInstallVerifierFixture.DistributionPlatform = 2;
+        Assert(ThrowingInstallVerifierFixture.DistributionPlatform == 2, "Hooked .cctor should not throw on first static access");
+    }
+    Console.WriteLine("[PASS] TestMonoModCctorHook");
+}
+
 static void TestCecilPatcherEndToEnd(string tempRoot)
 {
     string gameDir = Path.Combine(tempRoot, "game");
@@ -116,6 +129,7 @@ static void TestCecilPatcherEndToEnd(string tempRoot)
     string? clipboard = "ios-clip";
     int pumpCount = 0;
     bool imeVisible = false;
+    bool startupHidden = false;
 
     IosNoJitBridge.Configure(
         contentDir,
@@ -132,6 +146,7 @@ static void TestCecilPatcherEndToEnd(string tempRoot)
             h = 1080;
             fs = true;
         });
+    IosNoJitBridge.SetHideStartupStatus(() => startupHidden = true);
 
     ManagedHookSlot.ResetAll();
     var alc = new FixtureLoadContext(first.CacheDirectory);
@@ -173,10 +188,15 @@ static void TestCecilPatcherEndToEnd(string tempRoot)
         catch (TargetInvocationException tie) when (tie.InnerException is NotSupportedException) { fatal2Threw = true; }
         Assert(fatal2Threw, "ErrorReporting.FatalExit(string, Exception) must rethrow inner exception");
 
-        // Main.LoadContent applies mobile/interpreter defaults (CaptureModeDisabled = true, WaveQuality = 0).
+        // Main.LoadContent applies mobile/interpreter defaults (CaptureModeDisabled = true, WaveQuality = 0) and hides startup status.
         InvokeStatic(tmlAsm, "Terraria.Main", "LoadContent");
         Assert((bool)tmlAsm.GetType("Terraria.Main")!.GetField("CaptureModeDisabled")!.GetValue(null)!, "Main.LoadContent must set CaptureModeDisabled = true");
         Assert((int)tmlAsm.GetType("Terraria.Main")!.GetField("WaveQuality")!.GetValue(null)! == 0, "Main.LoadContent must set WaveQuality = 0");
+        Assert(startupHidden, "Main.LoadContent must dismiss the iOS startup overlay");
+
+        // UIMemoryBar.RecalculateMemory swallows desktop Process probe failures cleanly.
+        var memBar = Activator.CreateInstance(tmlAsm.GetType("Terraria.ModLoader.UI.UIMemoryBar")!)!;
+        memBar.GetType().GetMethod("RecalculateMemory")!.Invoke(memBar, null);
 
         // UIFocusInputTextField.Focus triggers software keyboard visibility.
         imeVisible = false;
@@ -223,6 +243,9 @@ static void TestCecilPatcherEndToEnd(string tempRoot)
 
         InvokeStatic(tmlAsm, "Terraria.Main", "SetDisplayMode", 800, 600, false);
         var mainType = tmlAsm.GetType("Terraria.Main")!;
+        Assert((int)mainType.GetField("maxScreenW")!.GetValue(null)! >= 3840 &&
+               (int)mainType.GetField("maxScreenH")!.GetValue(null)! >= 2160,
+            "SetDisplayMode must raise maxScreenW/maxScreenH before clamping");
         Assert((int)mainType.GetField("LastWidth")!.GetValue(null)! == 1920 &&
                (int)mainType.GetField("LastHeight")!.GetValue(null)! == 1080 &&
                (bool)mainType.GetField("LastFullscreen")!.GetValue(null)!,
@@ -448,11 +471,29 @@ static void CreateFixtureTModLoader(string outputPath)
     jil.Append(Instruction.Create(OpCodes.Ret));
     asmMgr.Methods.Add(forceJit);
 
-    // InstallVerifier + DistributionPlatform enum
+    // UIMemoryBar.RecalculateMemory (instance method throwing PlatformNotSupportedException like Process.PrivateMemorySize64)
+    var objCtorRef = mod.ImportReference(typeof(object).GetConstructor(Type.EmptyTypes)!);
+    var uiMemBar = AddType(mod, "Terraria.ModLoader.UI", "UIMemoryBar");
+    AddDefaultCtor(uiMemBar, objCtorRef);
+    var recalcMem = new MethodDefinition("RecalculateMemory", Mono.Cecil.MethodAttributes.Public, mod.TypeSystem.Void);
+    recalcMem.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldstr, "PrivateMemorySize64 unsupported on iOS"));
+    recalcMem.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Newobj, pnsCtor));
+    recalcMem.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Throw));
+    uiMemBar.Methods.Add(recalcMem);
+
+    // InstallVerifier + DistributionPlatform enum (with a throwing .cctor replicating tModLoader.UnknownVerificationOS on iOS)
     var distEnum = AddEnum(mod, "Terraria.ModLoader.Engine", "DistributionPlatform", ("Unknown", 0), ("Steam", 1), ("GoG", 2));
     var installVerifier = AddType(mod, "Terraria.ModLoader.Engine", "InstallVerifier");
     installVerifier.Fields.Add(new FieldDefinition("DistributionPlatform", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, distEnum));
     installVerifier.Fields.Add(new FieldDefinition("vanillaExePath", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.String));
+    var verifierCctor = new MethodDefinition(
+        ".cctor",
+        Mono.Cecil.MethodAttributes.Private | Mono.Cecil.MethodAttributes.Static | Mono.Cecil.MethodAttributes.SpecialName | Mono.Cecil.MethodAttributes.RTSpecialName,
+        mod.TypeSystem.Void);
+    verifierCctor.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ldstr, "tModLoader.UnknownVerificationOS"));
+    verifierCctor.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Call, fatal1));
+    verifierCctor.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    installVerifier.Methods.Add(verifierCctor);
     AddThrowingStatic("Terraria.ModLoader.Engine", "InstallVerifier", "Startup");
 
     // SocialMode + SocialAPI.Initialize(SocialMode? mode)
@@ -505,11 +546,13 @@ static void CreateFixtureTModLoader(string outputPath)
     openUrl.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
     utils.Methods.Add(openUrl);
 
-    // Main: SetDisplayMode, LoadContent, SkipAssemblyLoad, CaptureModeDisabled, WaveQuality, SampleHookable, UnpreparedMethod
+    // Main: SetDisplayMode, LoadContent, SkipAssemblyLoad, CaptureModeDisabled, WaveQuality, maxScreenW/H, SampleHookable, UnpreparedMethod
     var main = AddType(mod, "Terraria", "Main");
     main.Fields.Add(new FieldDefinition("SkipAssemblyLoad", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Boolean));
     main.Fields.Add(new FieldDefinition("CaptureModeDisabled", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Boolean));
     main.Fields.Add(new FieldDefinition("WaveQuality", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Int32));
+    main.Fields.Add(new FieldDefinition("maxScreenW", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Int32));
+    main.Fields.Add(new FieldDefinition("maxScreenH", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, mod.TypeSystem.Int32));
     var loadContent = new MethodDefinition("LoadContent", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, mod.TypeSystem.Void);
     loadContent.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
     main.Methods.Add(loadContent);
@@ -675,6 +718,16 @@ static void AddDefaultCtor(TypeDefinition type, MethodReference objCtor)
 
 delegate int CustomOrig(int x);
 delegate int CustomHook(CustomOrig orig, int x);
+
+static class ThrowingInstallVerifierFixture
+{
+    public static int DistributionPlatform;
+
+    static ThrowingInstallVerifierFixture()
+    {
+        throw new InvalidOperationException("tModLoader.UnknownVerificationOS");
+    }
+}
 
 static class LazyBinder
 {
