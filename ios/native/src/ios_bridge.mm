@@ -229,7 +229,7 @@ __attribute__((visibility("default"))) int tml_pocket_bridge_set_orientation(int
     if (cb) {
         cb(landscape);
     }
-    dispatch_async(dispatch_get_main_queue(), ^{
+    auto apply = ^{
         if (@available(iOS 16.0, *)) {
             UIInterfaceOrientationMask mask = landscape
                 ? UIInterfaceOrientationMaskLandscape
@@ -242,7 +242,12 @@ __attribute__((visibility("default"))) int tml_pocket_bridge_set_orientation(int
                 }
             }
         }
-    });
+    };
+    if ([NSThread isMainThread]) {
+        apply();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), apply);
+    }
     return 0;
 }
 
@@ -278,13 +283,20 @@ __attribute__((visibility("default"))) int tml_pocket_bridge_set_ime_visible(int
             return;
         }
         if (visible) {
+            // Ensure SDL text events are enabled even if sdl2-compat's SDL_StopTextInput disabled them.
+            SDL_SetEventEnabled(SDL_EVENT_TEXT_INPUT, true);
+            SDL_SetEventEnabled(SDL_EVENT_TEXT_EDITING, true);
             SDL_PropertiesID props = SDL_GetWindowProperties(win);
             UIWindow* uiWindow = (__bridge UIWindow*)SDL_GetPointerProperty(
                 props, SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, nullptr);
             if (uiWindow && !uiWindow.isKeyWindow) {
-                [uiWindow makeKeyWindow];
+                [uiWindow makeKeyAndVisible];
             }
-            SDL_StartTextInput(win);
+            bool started = SDL_StartTextInput(win);
+            if (!started) {
+                const char* err = SDL_GetError();
+                tml_pocket_managed_log(4, (std::string("[iOS IME] SDL_StartTextInput returned false: ") + (err ? err : "unknown")).c_str());
+            }
         } else {
             SDL_StopTextInput(win);
         }

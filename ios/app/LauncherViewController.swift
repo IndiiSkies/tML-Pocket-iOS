@@ -431,8 +431,10 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         let cachePath = cacheDir.path
 
         appendLog("[Launcher] Starting Runtime & Metal Self-Test on main thread...")
-        // Run after current UI tick so log text updates visibly before CoreCLR init.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        // Use a RunLoop timer (not DispatchQueue.main.asyncAfter) so the serial main GCD queue
+        // is never held while CoreCLR / SDL3 runs its blocking main-thread loop.
+        Timer.scheduledTimer(withTimeInterval: 0.05, repeats: false) { [weak self] _ in
+            guard let self = self else { return }
             let rc = tml_ios_run_selftest(bundlePath, docsPath, cachePath, interpMode)
             if rc == 0 {
                 self.appendLog("[Launcher] Self-Test exited 0 (SUCCESS).")
@@ -460,7 +462,8 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         updateStartupOverlay(title: "Launching tModLoader", detail: "Initializing CoreCLR & Metal...", progress: -1)
         appendLog("[Launcher] Launching \(tmlDll.path) with Content=\(contentDir.path)")
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { [weak self] _ in
+            guard let self = self else { return }
             tml_pocket_bridge_set_orientation(1)
             let rc = tml_ios_launch_game(
                 bundlePath,

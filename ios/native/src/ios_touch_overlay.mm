@@ -24,7 +24,7 @@ constexpr int kKeyEscape = 41;
 constexpr int kKeySpace = 44;
 constexpr int kKeyLCtrl = 224;
 
-UIWindow* find_sdl_uiwindow() {
+SDL_Window* find_sdl_window() {
     SDL_Window* win = SDL_GetKeyboardFocus();
     if (!win) {
         win = SDL_GetMouseFocus();
@@ -39,6 +39,11 @@ UIWindow* find_sdl_uiwindow() {
             SDL_free(windows);
         }
     }
+    return win;
+}
+
+UIWindow* find_sdl_uiwindow() {
+    SDL_Window* win = find_sdl_window();
     if (!win) {
         return nil;
     }
@@ -309,10 +314,9 @@ UIWindow* find_sdl_uiwindow() {
         _kbBtn = [[TmlTouchButtonView alloc] initWithFrame:CGRectMake(0, 0, 40, 32) title:@"KB" scancode:0];
         _kbBtn.layer.cornerRadius = 10;
         _kbBtn.onTap = ^{
-            TmlNoJitTouchOverlay* strongSelf = weakSelf;
-            if (!strongSelf) return;
-            strongSelf.keyboardOpen = !strongSelf.keyboardOpen;
-            tml_pocket_bridge_set_ime_visible(strongSelf.keyboardOpen ? 1 : 0);
+            SDL_Window* win = find_sdl_window();
+            BOOL active = win != nullptr && SDL_TextInputActive(win);
+            tml_pocket_bridge_set_ime_visible(active ? 0 : 1);
         };
 
         _padToggleBtn = [[TmlTouchButtonView alloc] initWithFrame:CGRectMake(0, 0, 46, 32) title:@"Pad" scancode:0];
@@ -406,34 +410,46 @@ UIWindow* find_sdl_uiwindow() {
 
 static TmlNoJitTouchOverlay* g_overlay = nil;
 
+static int apply_touch_scene_on_main(int scene) {
+    if (scene < 0) {
+        if (g_overlay) {
+            [g_overlay releaseAllControls];
+            [g_overlay removeFromSuperview];
+            g_overlay = nil;
+        }
+        return 1;
+    }
+
+    UIWindow* win = find_sdl_uiwindow();
+    if (!win) {
+        return 0;
+    }
+    if (!g_overlay) {
+        g_overlay = [[TmlNoJitTouchOverlay alloc] initWithFrame:win.bounds];
+        [win addSubview:g_overlay];
+    } else if (g_overlay.superview != win) {
+        [g_overlay removeFromSuperview];
+        g_overlay.frame = win.bounds;
+        [win addSubview:g_overlay];
+    } else if (!CGRectEqualToRect(g_overlay.frame, win.bounds)) {
+        g_overlay.frame = win.bounds;
+        [g_overlay setNeedsLayout];
+    }
+    [win bringSubviewToFront:g_overlay];
+    [g_overlay applyScene:scene];
+    return 1;
+}
+
 extern "C" {
 
-__attribute__((visibility("default"))) void tml_ios_set_nojit_touch_scene(int scene) {
+__attribute__((visibility("default"))) int tml_ios_set_nojit_touch_scene(int scene) {
+    if ([NSThread isMainThread]) {
+        return apply_touch_scene_on_main(scene);
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (scene < 0) {
-            if (g_overlay) {
-                [g_overlay releaseAllControls];
-                [g_overlay removeFromSuperview];
-                g_overlay = nil;
-            }
-            return;
-        }
-
-        UIWindow* win = find_sdl_uiwindow();
-        if (!win) {
-            return;
-        }
-        if (!g_overlay) {
-            g_overlay = [[TmlNoJitTouchOverlay alloc] initWithFrame:win.bounds];
-            [win addSubview:g_overlay];
-        } else if (g_overlay.superview != win) {
-            [g_overlay removeFromSuperview];
-            g_overlay.frame = win.bounds;
-            [win addSubview:g_overlay];
-        }
-        [win bringSubviewToFront:g_overlay];
-        [g_overlay applyScene:scene];
+        apply_touch_scene_on_main(scene);
     });
+    return 1;
 }
 
 } // extern "C"

@@ -52,7 +52,8 @@ const char* tml_ios_last_error(void);
 void tml_pocket_managed_log(int priority, const char* message);
 
 // Native UIKit virtual touch controls overlay for No-JIT mode (-1=detach, 0=menu, 1=inventory, 2=gameplay).
-void tml_ios_set_nojit_touch_scene(int scene);
+// Returns 1 when attached/applied, 0 when the SDL window is not ready yet.
+int tml_ios_set_nojit_touch_scene(int scene);
 
 #ifdef __cplusplus
 }

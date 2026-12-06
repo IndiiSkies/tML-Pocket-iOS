@@ -44,7 +44,11 @@ public static class IosNoJitBridge
     private static FieldInfo? _gameMenuField;
     private static FieldInfo? _inFancyUiField;
     private static FieldInfo? _playerInventoryField;
+    private static FieldInfo? _drawingPlayerChatField;
+    private static FieldInfo? _editSignField;
+    private static FieldInfo? _editChestField;
     private static FieldInfo? _writingTextField;
+    private static PropertyInfo? _writingTextProp;
     private static bool _sceneFieldsResolved;
     private static int _pumpFrameCounter;
     private static int _lastTouchScene = -2;
@@ -125,7 +129,11 @@ public static class IosNoJitBridge
         _gameMenuField = null;
         _inFancyUiField = null;
         _playerInventoryField = null;
+        _drawingPlayerChatField = null;
+        _editSignField = null;
+        _editChestField = null;
         _writingTextField = null;
+        _writingTextProp = null;
     }
 
     public static void InstallVerifierStartup()
@@ -463,12 +471,21 @@ public static class IosNoJitBridge
             _gameMenuField = mainType?.GetField("gameMenu", Flags);
             _inFancyUiField = mainType?.GetField("inFancyUI", Flags);
             _playerInventoryField = mainType?.GetField("playerInventory", Flags);
-            _writingTextField = game.GetType("Terraria.GameInput.PlayerInput", throwOnError: false)
-                ?.GetField("WritingText", Flags);
+            _drawingPlayerChatField = mainType?.GetField("drawingPlayerChat", Flags);
+            _editSignField = mainType?.GetField("editSign", Flags);
+            _editChestField = mainType?.GetField("editChest", Flags);
+            var playerInputType = game.GetType("Terraria.GameInput.PlayerInput", throwOnError: false);
+            _writingTextField = playerInputType?.GetField("WritingText", Flags);
+            _writingTextProp = playerInputType?.GetProperty("WritingText", Flags);
             _sceneFieldsResolved = true;
         }
 
-        bool writingText = _writingTextField?.GetValue(null) is true;
+        bool writingText =
+            (_writingTextField?.GetValue(null) is true) ||
+            (_writingTextProp?.GetValue(null) is true) ||
+            (_drawingPlayerChatField?.GetValue(null) is true) ||
+            (_editSignField?.GetValue(null) is true) ||
+            (_editChestField?.GetValue(null) is true);
         if (writingText != _lastWritingText)
         {
             _lastWritingText = writingText;
@@ -483,35 +500,36 @@ public static class IosNoJitBridge
         bool inMenu = (_gameMenuField.GetValue(null) is true) || (_inFancyUiField?.GetValue(null) is true);
         bool inInventory = !inMenu && (_playerInventoryField?.GetValue(null) is true);
         int scene = inMenu ? 0 : (inInventory ? 1 : 2);
-        if (scene != _lastTouchScene)
+        if (scene != _lastTouchScene && TrySetNativeTouchScene(scene))
         {
             _lastTouchScene = scene;
-            TrySetNativeTouchScene(scene);
         }
     }
 
-    private static void TrySetNativeTouchScene(int scene)
+    private static bool TrySetNativeTouchScene(int scene)
     {
         if (_nativeOverlayUnavailable)
         {
-            return;
+            return false;
         }
         try
         {
-            NativeSetNoJitTouchScene(scene);
+            return NativeSetNoJitTouchScene(scene) != 0;
         }
         catch (DllNotFoundException)
         {
             _nativeOverlayUnavailable = true;
+            return false;
         }
         catch (EntryPointNotFoundException)
         {
             _nativeOverlayUnavailable = true;
+            return false;
         }
     }
 
     [DllImport("main", EntryPoint = "tml_ios_set_nojit_touch_scene")]
-    private static extern void NativeSetNoJitTouchScene(int scene);
+    private static extern int NativeSetNoJitTouchScene(int scene);
 
     private static void EnsureMapFields(Type mainType)
     {

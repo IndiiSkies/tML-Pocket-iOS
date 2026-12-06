@@ -698,7 +698,7 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
         updateStartupOverlay(title: "Launching tModLoader", detail: "Initializing CoreCLR & Metal...", progress: -1)
         state.appendLog("[WebLauncher] Launching \(tmlDll.path) with Content=\(contentDir.path)")
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+        Timer.scheduledTimer(withTimeInterval: 0.15, repeats: false) { [weak self] _ in
             guard let self = self else { return }
             tml_pocket_bridge_set_orientation(1)
             let rc = tml_ios_launch_game(

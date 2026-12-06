@@ -345,6 +345,7 @@ void configure_common_env(
     bool use_touch_mouse = (interp_mode != 0) || !has_gameplay;
     setenv("SDL_TOUCH_MOUSE_EVENTS", use_touch_mouse ? "1" : "0", 1);
     setenv("SDL_MOUSE_TOUCH_EVENTS", "0", 1);
+    setenv("SDL_RETURN_KEY_HIDES_IME", "1", 1);
     setenv("SDL_AUDIODRIVER", "coreaudio", 1);
     if (getenv("SDL_AUDIO_DEVICE_SAMPLE_FRAMES") == nullptr) {
         setenv("SDL_AUDIO_DEVICE_SAMPLE_FRAMES", "1024", 1);
