@@ -55,6 +55,15 @@ export interface NativePreferences extends Partial<Preferences> {
   textureMemorySaving?: boolean;
   textureOriginalsOnDisk?: boolean;
   managedMemoryMode?: 'default' | 'balanced' | 'aggressive';
+  managedHeapLimitMiB?: number;
+  discordPresence?: boolean;
+}
+export interface NativeSystemMemory {
+  totalMiB: number;
+  availableMiB: number;
+  usedMiB: number;
+  defaultLimitMiB?: number;
+  maxLimitMiB?: number;
 }
 export interface NativeRenderer {
   identity: string;
@@ -117,7 +126,9 @@ export interface NativeSnapshot {
   patches: NativePatch[];
   renderers?: NativeRenderer[];
   preferences: NativePreferences;
+  systemMemory?: NativeSystemMemory;
   appVersion: string;
+  discordPresenceAvailable?: boolean;
 }
 export interface NativeRelease {
   id: string;

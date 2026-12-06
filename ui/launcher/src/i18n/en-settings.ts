@@ -277,6 +277,20 @@ const settings: Record<string, string> = {
     'The selected renderer is unavailable. Refresh the renderer list.',
   'Android 操作失败': 'The Android operation failed',
   '操作等待超时，请查看任务或重试': 'The operation timed out. Check your tasks or try again',
+  'Discord 游戏状态': 'Discord Rich Presence',
+  '游玩时通过本机 Discord 应用显示正在游玩的模组状态。下次启动游戏时生效。':
+    'Show your active mods on Discord via the installed Discord app while playing. Applies on the next launch.',
+  内存分配: 'Memory Allocation',
+  '调整 tModLoader 的 .NET 托管堆上限。原生纹理与 GPU 显存另行占用，游戏内总 RAM 会高于此值。':
+    "Adjust tModLoader's .NET managed heap limit. Native textures and GPU buffers use separate memory, so total in-game RAM will be higher.",
+  自动: 'Auto',
+  减少内存分配: 'Decrease memory allocation',
+  增加内存分配: 'Increase memory allocation',
+  已用: 'Used',
+  已分配: 'Allocated',
+  自动分配: 'Auto',
+  '当前分配已超过设备可用内存，过高设置可能导致系统强制结束游戏进程。':
+    'Allocation exceeds currently available memory and may cause the OS to terminate the game.',
 };
 
 export default settings;

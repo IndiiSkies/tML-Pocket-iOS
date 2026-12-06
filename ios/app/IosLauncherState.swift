@@ -122,6 +122,7 @@ final class IosLauncherState {
             "renderResolutionPercent": constrained ? 80 : 100,
             "fixed1080p": false,
             "managedMemoryMode": constrained ? "aggressive" : "balanced",
+            "managedHeapLimitMiB": 0,
             "controlTextureSource": "drawn",
             "iosInterpMode": tml_ios_is_jit_enabled() != 0 ? 0 : 3,
             "iosWxMode": 0,
@@ -446,6 +447,24 @@ final class IosLauncherState {
 
     // MARK: - Snapshot for React ui/launcher
 
+    func systemMemoryInfo() -> [String: Any] {
+        let mib: UInt64 = 1024 * 1024
+        let totalBytes = tml_ios_physical_memory_bytes()
+        let availBytes = tml_ios_available_memory_bytes()
+        let totalMiB = max(1024, Int(totalBytes / mib))
+        let availableMiB = availBytes > 0 ? min(totalMiB, Int(availBytes / mib)) : totalMiB / 2
+        let usedMiB = max(0, totalMiB - availableMiB)
+        let maxLimitMiB = max(1024, min(totalMiB - 512, 8192))
+        let defaultLimitMiB = min(maxLimitMiB, max(512, (availableMiB * 55) / 100))
+        return [
+            "totalMiB": totalMiB,
+            "availableMiB": availableMiB,
+            "usedMiB": usedMiB,
+            "defaultLimitMiB": defaultLimitMiB,
+            "maxLimitMiB": maxLimitMiB
+        ]
+    }
+
     func buildSnapshot() -> [String: Any] {
         let tmlVer = installedTmlVersion()
         let hasContent = findTerrariaContent() != nil
@@ -523,6 +542,7 @@ final class IosLauncherState {
                 "backend": "metal"
             ]],
             "preferences": readPreferences(),
+            "systemMemory": systemMemoryInfo(),
             "appVersion": "0.1.0-ios",
             "discordPresenceAvailable": false
         ]
@@ -933,33 +953,6 @@ final class IosLauncherState {
         notifySnapshotChanged()
     }
 
-    // MARK: - Mobile Controls Layout (MobileControls.json)
-
-    func readMobileControls() -> [String: Any] {
-        let primary = userdataDir.appendingPathComponent("MobileControls.json")
-        let legacy = userdataDir.appendingPathComponent("ModConfigs/MobileJoystick_MobileJoystickConfig.json")
-        let source = FileManager.default.fileExists(atPath: primary.path) ? primary : legacy
-        guard let data = try? Data(contentsOf: source),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return [:]
-        }
-        return obj
-    }
-
-    func saveMobileControls(params: [String: Any]) throws -> [String: Any] {
-        var current = readMobileControls()
-        if let settings = params["settings"] as? [String: Any] {
-            for (key, value) in settings {
-                current[key] = value
-            }
-        }
-        let target = userdataDir.appendingPathComponent("MobileControls.json")
-        try FileManager.default.createDirectory(at: userdataDir, withIntermediateDirectories: true)
-        let data = try JSONSerialization.data(withJSONObject: current, options: [.prettyPrinted, .sortedKeys])
-        try data.write(to: target, options: .atomic)
-        return current
-    }
-
     // MARK: - CoreCLR Runtime Env & Launch
 
     @discardableResult
@@ -986,6 +979,14 @@ final class IosLauncherState {
         default: gcConserve = "5"
         }
         setenv("DOTNET_GCConserveMemory", gcConserve, 1)
+
+        let heapLimitMiB = (prefs["managedHeapLimitMiB"] as? Int) ?? 0
+        if heapLimitMiB >= 256 {
+            let limitHex = String(UInt64(heapLimitMiB) * 1024 * 1024, radix: 16)
+            setenv("DOTNET_GCHeapHardLimit", limitHex, 1)
+        } else {
+            unsetenv("DOTNET_GCHeapHardLimit")
+        }
 
         let patchList = Array(patches).sorted().joined(separator: ",")
         setenv("TML_MOBILE_PATCHES", patchList, 1)

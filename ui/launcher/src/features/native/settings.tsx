@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Badge, Button, SettingRow, Switch } from '../../components/ui';
 import { Select } from '../../components/form-controls';
+import { MemoryAllocationSetting } from './memory-allocation';
 import { useGameActions } from '../game-actions';
 import { nativeRequest } from '../../native/bridge';
 import type { NativePreferences } from '../../native/models';
@@ -54,6 +55,19 @@ export function NativeRuntimeSettings() {
               .catch((error: Error) => notify(t(error.message)))}>
               {t('打开开发者选项')}
             </Button>
+          </SettingRow>
+        )}
+        {nativeState?.discordPresenceAvailable && (
+          <SettingRow
+            title={t('Discord 游戏状态')}
+            description={t('游玩时通过本机 Discord 应用显示正在游玩的模组状态。下次启动游戏时生效。')}
+          >
+            <Switch
+              label={t('Discord 游戏状态')}
+              checked={nativeState?.preferences.discordPresence !== false}
+              onChange={(discordPresence) => void nativeRequest('settings.save', { preferences: { discordPresence } })
+                .catch((error: Error) => notify(t(error.message)))}
+            />
           </SettingRow>
         )}
         <SettingRow title={t('启动参数')} description={t('每行一个参数，在下一次启动生效。')}>
@@ -173,6 +187,7 @@ export function NativeRenderingSettings() {
       </div>
       <div className="panel settings-glass-group">
         <h2>{t('低配性能设置')}</h2>
+        <MemoryAllocationSetting />
         <SettingRow title={t('.NET 内存回收')} description={t('提高内存回收频率，减少游戏和模组的内存占用。回收更频繁时可能出现短暂停顿。')}>
           <Select label={t('.NET 内存回收')} value={preferences?.managedMemoryMode ?? 'default'}
             options={[[ 'default', t('系统默认') ], [ 'balanced', t('均衡') ], [ 'aggressive', t('更省内存') ]]}
