@@ -24,6 +24,8 @@ def _authorize(process, base, length):
     if not base or base % 16384 or length <= 0 or length > 128 * 1024 * 1024:
         raise RuntimeError("invalid RX allocation request")
     started = time.monotonic()
+    if length >= 65536:
+        print(f"RAL CoreCLR: authorizing {length / (1024 * 1024):.1f} MiB of executable memory", flush=True)
     step = 1024 * 1024 if length >= 65536 else 16384
     for offset in range(0, length, step):
         count = min(step, length - offset) if length >= 65536 else 1
@@ -31,6 +33,8 @@ def _authorize(process, base, length):
     authorization_stats["requests"] += 1
     authorization_stats["pages"] += (length + 16383) // 16384
     authorization_stats["seconds"] += time.monotonic() - started
+    if length >= 65536:
+        print(f"RAL CoreCLR: authorization finished in {time.monotonic() - started:.1f}s", flush=True)
 
 
 def exception_probe(frame, location, internal_dict):

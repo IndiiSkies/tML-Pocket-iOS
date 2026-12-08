@@ -208,6 +208,8 @@ The CoreCLR host also corrects two invalid IL sequences in the pinned prepared
 Legacy image in memory: the archive-cache stack merge and the sound hook's
 missing `SlotId` boxing. The sound hook and its original fallback remain active.
 The image on disk, streaming implementation and Mono/JITless path are unchanged.
+The device self-test compiles both corrected methods against the real imported
+game without opening archives or modifying saves.
 Other Legacy hooks and individual mods still require device compatibility checks.
 
 The experimental Controls screen offers `Runtime: JITless` (default) or `JIT`
@@ -222,4 +224,9 @@ Wait for the attachment stop at dyld, then enter `continue`. CoreDevice attachme
 is asynchronous; automatically continuing from startup commands can race it.
 Add `--mode self-test` or `--mode game-test` for the development checks above.
 
-Device validation and game routing are still in progress. This is not a JIT release.
+On the iPhone 13, the experimental backend loads the Legacy mod pack and enters
+a world. After the in-memory IL corrections, the user verified movement, hotbar
+selection, all six action buttons and the pause menu. The JITless backend remains
+the default. Cold startup still includes debugger authorization (about 55 seconds
+over the tested USB connection), and the helper must remain attached. Broader
+gameplay and mod compatibility testing remains open. This is not a JIT release.
