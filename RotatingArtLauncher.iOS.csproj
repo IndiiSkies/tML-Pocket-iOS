@@ -54,4 +54,5 @@
           Condition="'$(AppBundleDir)' != '' And Exists('$(AppBundleDir)')">
     <Exec Command="/usr/bin/xattr -dr com.apple.FinderInfo &quot;$(AppBundleDir)&quot; 2&gt;/dev/null || true" />
   </Target>
+  <Import Project="scripts/MonoJit.experimental.targets" />
 </Project>

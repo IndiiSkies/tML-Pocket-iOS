@@ -167,3 +167,35 @@ font-only or eager vanilla loading. [Project guidance](AGENTS.md) and the
 [baseline manifest](scripts/legacy-baseline.json) define the required binaries.
 Private IPAs must pass `python3 scripts/verify-legacy-baseline.py <ipa>` and stay
 at or below 300,000,000 bytes. Graphics and compressed audio remain unchanged.
+
+## Experimental Mono JIT build
+
+**Status:** JITless startup passed on an iPhone 13 running iOS 18.3.1. JIT
+startup currently fails on an executable-page permission fault before managed
+startup. Neither debugger attachment nor debugger writes fixed Mono's writable
+code mappings. This is a diagnostic experiment, not a working JIT release.
+
+Ordinary builds still use the installed .NET 10 iOS interpreter runtime. The
+opt-in experiment builds a matching upstream Mono runtime with both the native
+JIT compiler and interpreter. It does not import tmlpocket2 code, replace SDK
+packs, or alter the pinned game binaries and streaming behavior.
+
+```sh
+bash scripts/build-mono-jit-runtime.sh
+dotnet build RotatingArtLauncher.iOS.csproj -c Debug -r ios-arm64 \
+  --artifacts-path .artifacts/jit-app \
+  -p:RALMonoJitLibrary="$PWD/.artifacts/jit/runtime-6aa72daa24f66c01c3d7b6a32519e9d21396deec/artifacts/obj/mono/ios.arm64.Release/out/lib/libmonosgen-2.0.a" \
+  -p:EnableCodeSigning=false
+```
+
+The experimental app defaults to JITless. For a Mac-assisted JIT test, launch
+with `RAL_ENABLE_JIT=1` and `devicectl --start-stopped`. Create an LLDB target
+using the matching local executable, import `scripts/mono_ios_jit.py`, select
+the device, attach to the suspended process, then continue. The helper tests
+debugger writes after instruction-cache flushes; that approach has not resolved
+the device's write/execute restriction.
+Runtime selection occurs before Mono initializes. Without an attached debugger
+the app selects the interpreter. A debugger flag is only an eligibility check;
+the emitted-code self-test must log `42=JIT` with a result of 42 to establish JIT
+execution. A result of -1 identifies interpreter execution. On-device JIT
+activation and game behavior under JIT still require verification.
