@@ -21,6 +21,9 @@ try
 }
 catch (TargetInvocationException error) when (error.InnerException is InvalidOperationException) { }
 GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+CoreClrGameHost.InitializeInterop();
+var heapBudget = CoreClrMemoryMonitor.HeapBudget();
+if (heapBudget == 0 || (ulong)GC.GetGCMemoryInfo().TotalAvailableMemoryBytes > heapBudget) return -50;
 
 var method = new DynamicMethod("CoreClrJitProof", typeof(int), [typeof(int), typeof(int)]);
 var il = method.GetILGenerator();

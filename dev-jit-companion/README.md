@@ -7,7 +7,7 @@ Requires macOS 13+, full Xcode selected with `xcode-select`, and a trusted iPhon
 1. Open **Preview Dev JIT.app** and select the device.
 2. Click **Enable Dev JIT**. It opens Preview without terminating an existing game, attaches, and continues after attachment has actually completed.
 3. Wait for **JIT enabled**. Select **JIT** in the iPhone launcher and play.
-4. Keep the Mac companion open and connected. First game launch currently needs about 55 seconds of executable-memory authorization over USB.
+4. Keep the Mac companion open and connected. First game launch currently needs about 22 seconds of executable-memory authorization over USB.
 
 The bundle contains matching symbols for the development build used to create it. For a different build, choose its matching `.app` or `.ipa`; this does not install that build. The phone must already have the development app installed with debugger attachment allowed. Public release apps are intentionally rejected.
 

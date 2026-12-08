@@ -9,6 +9,9 @@ namespace RotatingArtLauncher;
 
 internal static class GameRuntime
 {
+#if RAL_CORECLR_EXPERIMENT
+    private static readonly GameSessionPolicy sessions = new();
+#endif
     [DllImport("__Internal", EntryPoint = "SDL_SetMainReady")]
     private static extern void SetMainReady();
 
@@ -32,6 +35,10 @@ internal static class GameRuntime
     {
         if (!Foundation.NSThread.IsMain)
             throw new InvalidOperationException("SDL games must start on the iOS main thread.");
+#if RAL_CORECLR_EXPERIMENT
+        var wantsJit = profile.Get("Runtime", "JITless") == "JIT" || CoreClrRuntime.GameTestRequested;
+        sessions.Validate(wantsJit);
+#endif
 
         var directory = Path.GetDirectoryName(game.AssemblyPath)!;
         var previousDirectory = Directory.GetCurrentDirectory();
@@ -95,8 +102,8 @@ internal static class GameRuntime
             using var controls = new GameControls(profile);
             Directory.SetCurrentDirectory(directory);
 #if RAL_CORECLR_EXPERIMENT
-            if (profile.Get("Runtime", "JITless") == "JIT" || CoreClrRuntime.GameTestRequested)
-                return CoreClrRuntime.Run(game, controls, preferPerformance, hdr);
+            if (wantsJit)
+                return CoreClrRuntime.Run(game, controls, preferPerformance, hdr, sessions);
 #endif
             using var patchedImage = terrariaImage is not null && terrariaAotPath is null
                 ? new MemoryStream(terrariaImage, writable: false) : null;
@@ -139,6 +146,9 @@ internal static class GameRuntime
             var synchronization = SynchronizationContext.Current;
             try
             {
+#if RAL_CORECLR_EXPERIMENT
+                sessions.RecordStart(jit: false);
+#endif
                 // ReLogic queues GPU work through its own main-thread dispatcher.
                 // Task.Yield must resume on the pool, as it does on desktop.
                 if (tModLoader)

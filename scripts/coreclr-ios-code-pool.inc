@@ -3,7 +3,7 @@
 #ifdef TARGET_IOS
 #include <pthread.h>
 extern "C" void ral_coreclr_code_ready(void*, size_t, volatile int*);
-static constexpr size_t RalCodePoolSize = 128 * 1024 * 1024;
+static constexpr size_t RalCodePoolSize = 64 * 1024 * 1024;
 static constexpr size_t RalCodeReserveUnit = 65536;
 static constexpr size_t RalCodeUnitCount = RalCodePoolSize / RalCodeReserveUnit;
 static uint8_t* ral_code_pool_rx;

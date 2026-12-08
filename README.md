@@ -208,10 +208,21 @@ Mono's managed debugger or using a Debug launcher build.
 Staging precompiles the matching iOS CoreLib with checksum-pinned Crossgen2
 10.0.14 on Apple Silicon. Its executable sections use 16 KB alignment and are
 authorized after relocation; the game, mods and emitted methods retain JIT.
-The runtime reuses a 128 MiB executable address pool authorized once at startup,
+The runtime reuses a 64 MiB executable address pool authorized once at startup,
 so ordinary method compilation does not pause the process for each allocation.
 The authorization adds a noticeable cold-start cost. Use USB for the debugger:
 Wi-Fi round trips can make cold startup take many minutes.
+
+CoreCLR's managed heap has a hard limit derived from the current iOS process
+memory budget, leaving space for Metal, Mono/UIKit, native JIT allocations and
+code mappings. Quick native compilation remains enabled; background tier
+promotion, PGO and on-stack replacement are disabled to avoid large compiler
+allocation spikes during world loading. The host writes bounded per-session
+telemetry to `Logs/ral-coreclr-memory.log` beside the game's client log.
+After a JIT game has started, restart Preview before playing again or switching
+runtimes. Switching to JIT after a JITless game also requires a fresh process;
+otherwise retained game assemblies and event handlers can multiply memory use
+and bind mods to stale state. Repeated JITless play retains its baseline behavior.
 
 For the device self-test, launch the experimental app suspended with
 `--ral-coreclr-self-test`, create an LLDB target using its local executable,
@@ -241,7 +252,7 @@ reports whether the Mac helper can currently authorize executable memory;
 selecting JIT alone does not enable it. For an unattended development launch, use the same suspended launch
 and debugger procedure with `--ral-coreclr-game-test`; this selects Legacy for
 that process without changing its saved runtime preference. Pass
-`process handle -p true -s false -n false SIGSEGV SIGBUS SIGPIPE SIGUSR1 SIGUSR2` before continuing.
+`process handle -p true -s false -n false SIGSEGV SIGBUS SIGPIPE SIGUSR1 SIGUSR2 SIGKILL` before continuing.
 The helper must remain attached while the game allocates executable pages.
 `python3 scripts/run-coreclr-ios-jit.py --device <CoreDevice-ID> --app <signed.app>`
 automates suspended launch and attachment for an already installed matching app.
@@ -252,6 +263,6 @@ Add `--mode self-test` or `--mode game-test` for the development checks above.
 On the iPhone 13, the experimental backend loads the Legacy mod pack and enters
 a world. After the in-memory IL corrections, the user verified movement, hotbar
 selection, all six action buttons and the pause menu. The JITless backend remains
-the default. Cold startup still includes debugger authorization (about 55 seconds
+the default. Cold startup still includes debugger authorization (about 22 seconds
 over the tested USB connection), and the helper must remain attached. Broader
 gameplay and mod compatibility testing remains open. This is not a JIT release.

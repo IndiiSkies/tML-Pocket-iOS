@@ -7,6 +7,8 @@
 #include <unistd.h>
 #include <sys/mman.h>
 #include <mach/mach.h>
+#include <os/proc.h>
+#include "CoreClrMemoryBudget.h"
 
 // Change only validated IL data in a private COW mapping; never alter its file
 // or writable/executable native code. The JIT has not compiled this method yet.
@@ -52,6 +54,20 @@ static void* host;
 static unsigned int domain;
 static Execute execute;
 static GameCallbacks callbacks;
+static uint64_t heapBudget;
+
+uint64_t RAL_CoreClrHeapBudget(void);
+uint64_t RAL_CoreClrHeapBudget(void) { return heapBudget; }
+
+void RAL_CoreClrMemorySnapshot(uint64_t* footprint, uint64_t* headroom);
+void RAL_CoreClrMemorySnapshot(uint64_t* footprint, uint64_t* headroom)
+{
+    task_vm_info_data_t vm = {0};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    *footprint = task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count) == KERN_SUCCESS
+        ? vm.phys_footprint : 0;
+    *headroom = os_proc_available_memory();
+}
 void RAL_CoreClrLog(const char* message);
 void RAL_CoreClrLog(const char* message) { fprintf(stderr, "RAL CoreCLR route: %s\n", message); }
 
@@ -83,6 +99,16 @@ static int initialize_runtime(const char* executable, const char* runtime, const
 {
     if (host) return 0;
     if (!RAL_CoreClrCanStart()) return -100;
+    uint64_t footprint, headroom;
+    RAL_CoreClrMemorySnapshot(&footprint, &headroom);
+    heapBudget = RAL_CoreClrChooseHeapBudget(footprint, headroom);
+    char budget[32];
+    // CoreCLR's environment settings use hexadecimal byte counts.
+    snprintf(budget, sizeof(budget), "%llx", (unsigned long long)heapBudget);
+    setenv("DOTNET_GCHeapHardLimit", budget, 1);
+    setenv("DOTNET_GCConserveMemory", "7", 1);
+    fprintf(stderr, "RAL CoreCLR: managed heap budget=%llu MiB, process headroom=%llu MiB\n",
+        (unsigned long long)(heapBudget >> 20), (unsigned long long)(headroom >> 20));
     char library[4096];
     snprintf(library, sizeof(library), "%s/libcoreclr.dylib", runtime);
     void* module = dlopen(library, RTLD_NOW | RTLD_LOCAL);
@@ -118,6 +144,11 @@ static int initialize_runtime(const char* executable, const char* runtime, const
     setenv("DOTNET_TieredCompilation", "1", 1);
     setenv("DOTNET_TC_QuickJit", "1", 1);
     setenv("DOTNET_TC_QuickJitForLoops", "1", 1);
+    // Keep quick native code rather than starting large background optimizing
+    // compilations alongside a world load on memory-constrained iOS devices.
+    setenv("DOTNET_TieredPGO", "0", 1);
+    setenv("DOTNET_TC_CallCounting", "0", 1);
+    setenv("DOTNET_TC_OnStackReplacement", "0", 1);
     setenv("DOTNET_ReadyToRun", "1", 1);
     setenv("DOTNET_PELoader_DisableMapping", "1", 1);
     int status = initialize(executable, "RAL.GameJit", 5, keys, values, &host, &domain);

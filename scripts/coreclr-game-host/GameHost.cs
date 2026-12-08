@@ -55,6 +55,7 @@ public static unsafe class CoreClrGameHost
             if (request.ProtocolVersion != 1) throw new NotSupportedException("Unsupported game-host protocol.");
             if (!Path.GetFileName(request.AssemblyPath).Equals("tModLoader.Legacy.exe", StringComparison.OrdinalIgnoreCase))
                 throw new NotSupportedException("The JIT backend currently supports the prepared Legacy game.");
+            using var memory = new CoreClrMemoryMonitor(request.SaveDirectory);
             CoreClrGamePlatform.PhysicalMemory = request.PhysicalMemory;
             context = new GameLoadContext(Path.GetDirectoryName(request.AssemblyPath)!, false, null, true);
             AppDomain.CurrentDomain.AssemblyResolve += context.ResolveEmbeddedDependency;

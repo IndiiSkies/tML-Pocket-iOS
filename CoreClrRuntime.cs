@@ -27,13 +27,14 @@ internal static class CoreClrRuntime
     // Checks the debugger's executable-memory authorization without starting CoreCLR.
     internal static bool IsJitEnabled => CanStart() == 1;
 
-    internal static int Run(GameEntry game, GameControls controls, bool performance, bool hdr)
+    internal static int Run(GameEntry game, GameControls controls, bool performance, bool hdr, GameSessionPolicy sessions)
     {
         Trace("entering JIT route for " + game.AssemblyPath);
         if (!TModLoaderCompatibility.IsLegacy(game.AssemblyPath))
             throw new NotSupportedException("JIT currently supports the prepared Legacy game. Select JITless for this game.");
         if (CanStart() != 1)
             throw new InvalidOperationException("Connect the JIT debugger helper before playing with JIT, or select JITless in Controls.");
+        sessions.RecordStart(jit: true);
         controls.UpdateDisplay = Update;
         controls.ReadTouchScene = () => (TouchScene)Scene();
         controls.ReadTextInput = () => Text() != 0;
