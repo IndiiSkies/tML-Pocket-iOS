@@ -1,9 +1,11 @@
 import importlib.util
 import pathlib
 import plistlib
+import queue
 import tempfile
 import unittest
 from unittest.mock import patch
+from unittest.mock import Mock
 import zipfile
 
 spec = importlib.util.spec_from_file_location('bridge', pathlib.Path(__file__).with_name('bridge.py'))
@@ -77,6 +79,38 @@ class BuildValidationTests(unittest.TestCase):
                 with self.assertRaises(OSError):
                     bridge.session('test-phone', str(app))
         self.assertTrue(any('resume' in call and '123' in call for call in calls))
+        self.assertFalse(any('terminate' in call for call in calls))
+
+    def run_command(self, command):
+        calls = []
+        commands = queue.Queue()
+        commands.put(command)
+        debugger = Mock()
+        debugger.poll.side_effect = [None, 0, 0]
+        def device(arguments):
+            calls.append(arguments)
+            return {'process': {'processIdentifier': 123}} if 'launch' in arguments else {}
+        with tempfile.TemporaryDirectory() as folder:
+            app = pathlib.Path(folder) / 'Preview.app'
+            (app / 'Frameworks/CoreCLR').mkdir(parents=True)
+            (app / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleIdentifier': bridge.BUNDLE, 'CFBundleExecutable': 'Preview'}))
+            (app / 'Preview').touch()
+            (app / 'Frameworks/CoreCLR/libcoreclr.dylib').touch()
+            with patch.object(bridge, 'coredevice', side_effect=device), patch.object(bridge.queue, 'Queue', return_value=commands), patch.object(bridge.subprocess, 'Popen', return_value=debugger), patch.object(bridge.threading.Thread, 'start'), patch.object(bridge.select, 'select', return_value=([], [], [])), patch.object(bridge.os, 'write', return_value=5), patch.object(bridge, 'emit'):
+                if command == 'disconnect':
+                    with self.assertRaises(RuntimeError): bridge.session('test-phone', str(app))
+                else:
+                    bridge.session('test-phone', str(app))
+        return calls
+
+    def test_explicit_stop_terminates_only_selected_process(self):
+        calls = self.run_command('stop')
+        self.assertIn(['device', 'process', 'terminate', '--device', 'test-phone', '--pid', '123', '--kill'], calls)
+        self.assertFalse(any('resume' in call for call in calls))
+
+    def test_unexpected_disconnect_preserves_and_resumes_app(self):
+        calls = self.run_command('disconnect')
+        self.assertTrue(any('resume' in call for call in calls))
         self.assertFalse(any('terminate' in call for call in calls))
 
 
