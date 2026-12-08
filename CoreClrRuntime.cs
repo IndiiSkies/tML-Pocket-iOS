@@ -24,6 +24,8 @@ internal static class CoreClrRuntime
     [DllImport("__Internal", EntryPoint = "RAL_CoreClrHud")] private static extern void Hud(double top, double left, double bottom, double right, double width, double height);
 
     internal static bool GameTestRequested => NSProcessInfo.ProcessInfo.Arguments.Contains("--ral-coreclr-game-test", StringComparer.Ordinal);
+    // Checks the debugger's executable-memory authorization without starting CoreCLR.
+    internal static bool IsJitEnabled => CanStart() == 1;
 
     internal static int Run(GameEntry game, GameControls controls, bool performance, bool hdr)
     {

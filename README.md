@@ -213,7 +213,10 @@ game without opening archives or modifying saves.
 Other Legacy hooks and individual mods still require device compatibility checks.
 
 The experimental Controls screen offers `Runtime: JITless` (default) or `JIT`
-for Legacy. For an unattended development launch, use the same suspended launch
+for Legacy. The launcher also has **JIT** and **JITless** buttons at the top,
+which update those same settings for the imported Legacy games. A separate pill
+reports whether the Mac helper can currently authorize executable memory;
+selecting JIT alone does not enable it. For an unattended development launch, use the same suspended launch
 and debugger procedure with `--ral-coreclr-game-test`; this selects Legacy for
 that process without changing its saved runtime preference. Pass
 `process handle -p true -s false -n false SIGSEGV SIGBUS SIGPIPE SIGUSR1 SIGUSR2` before continuing.
