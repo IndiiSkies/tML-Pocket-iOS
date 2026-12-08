@@ -170,6 +170,12 @@ at or below 300,000,000 bytes. Graphics and compressed audio remain unchanged.
 
 ## Experimental CoreCLR JIT backend
 
+For the macOS development companion, see
+[Preview Dev JIT](dev-jit-companion/README.md). It provides a device picker,
+automatic debugger attachment and JIT status without using Terminal. It is
+separate from the released desktop companion and the planned AltServer release
+activation path.
+
 The launcher UI and existing JITless game path retain the installed .NET 10 Mono
 runtime. An opt-in, separate CoreCLR game backend is being developed against
 upstream .NET 10.0.14. It uses distinct RX and writable Mach mappings; a C-only

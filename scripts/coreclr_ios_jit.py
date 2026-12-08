@@ -2,6 +2,7 @@
 import lldb
 import struct
 import time
+import os
 
 authorization_stats = {"requests": 0, "pages": 0, "seconds": 0.0}
 
@@ -81,6 +82,8 @@ def code_ready(frame, location, internal_dict):
     try:
         _authorize(process, base, length)
         _write(process, acknowledgement, b"\x01\x00\x00\x00")
+        if os.environ.get("RAL_JIT_COMPANION") == "1" and frame.GetFunctionName() == "RAL_CoreClrProbeReady":
+            print("RAL_COMPANION_PROBE_OK", flush=True)
     except Exception as error:
         print("RAL CoreCLR: authorization failed:", error)
         return True
@@ -90,7 +93,7 @@ def code_ready(frame, location, internal_dict):
 def __lldb_init_module(debugger, internal_dict):
     debugger.HandleCommand("settings set target.process.disable-memory-cache true")
     debugger.HandleCommand("settings set platform.plugin.darwin.ignored-exceptions EXC_BAD_ACCESS")
-    debugger.HandleCommand("process handle -p true -s false -n false SIGSEGV SIGBUS SIGPIPE SIGUSR1 SIGUSR2")
+    debugger.HandleCommand("process handle -p true -s false -n false SIGSEGV SIGBUS SIGPIPE SIGUSR1 SIGUSR2 SIGKILL")
     target = debugger.GetSelectedTarget()
     breakpoint = target.BreakpointCreateByName("ral_coreclr_code_ready")
     breakpoint.SetScriptCallbackFunction(__name__ + ".code_ready")
