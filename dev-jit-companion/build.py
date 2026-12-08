@@ -7,7 +7,7 @@ import subprocess
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--app', type=Path, default=root / '.artifacts/coreclr-app/bin/RotatingArtLauncher.iOS/debug_ios-arm64/RotatingArtLauncher.iOS.app')
+parser.add_argument('--app', type=Path, default=root / '.artifacts/coreclr-release/bin/RotatingArtLauncher.iOS/release_ios-arm64/RotatingArtLauncher.iOS.app')
 parser.add_argument('--output', type=Path, default=root / '.artifacts/dev-jit-companion')
 args = parser.parse_args()
 source = args.app.resolve()

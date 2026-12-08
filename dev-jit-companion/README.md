@@ -21,6 +21,6 @@ Build from the repository root:
 python3 dev-jit-companion/build.py
 ```
 
-This produces an ad-hoc-signed universal Apple Silicon/Intel app and ZIP under `.artifacts/dev-jit-companion`. It is a private development artifact, not a notarized release. The default build bundles symbols from `.artifacts/coreclr-app/bin/RotatingArtLauncher.iOS/debug_ios-arm64/RotatingArtLauncher.iOS.app`; override with `--app /path/to/matching.app`.
+This produces an ad-hoc-signed universal Apple Silicon/Intel app and ZIP under `.artifacts/dev-jit-companion`. It is a private development artifact, not a notarized release. The default build bundles symbols from `.artifacts/coreclr-release/bin/RotatingArtLauncher.iOS/release_ios-arm64/RotatingArtLauncher.iOS.app`; override with `--app /path/to/matching.app`. Use Release configuration for the iOS launcher so Mono/JITless does not inherit managed-debugger overhead. Development JIT uses native LLDB attachment and a development provisioning profile; it does not require a Debug configuration of the Mono launcher.
 
 Run bridge checks with `python3 -m unittest discover -s dev-jit-companion -p 'test_*.py'`.

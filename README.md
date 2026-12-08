@@ -191,6 +191,20 @@ backend with `bash scripts/stage-coreclr-experiment.sh`. Pass an absolute
 and a separate `--artifacts-path` when building the iOS launcher. The experiment
 requires signing nested native libraries as well as the app.
 
+Use **Release configuration** for the private launcher, including development
+JIT builds, to preserve the optimized Mono/JITless configuration:
+
+```sh
+dotnet build RotatingArtLauncher.iOS.csproj -c Release -r ios-arm64 \
+  --artifacts-path .artifacts/coreclr-release \
+  -p:RALCoreClrExperimentDirectory="$PWD/.artifacts/coreclr-experiment" \
+  -p:EnableCodeSigning=false
+```
+
+Sign the resulting app with the development provisioning profile before using
+the companion. Native debugger attachment for CoreCLR does not require enabling
+Mono's managed debugger or using a Debug launcher build.
+
 Staging precompiles the matching iOS CoreLib with checksum-pinned Crossgen2
 10.0.14 on Apple Silicon. Its executable sections use 16 KB alignment and are
 authorized after relocation; the game, mods and emitted methods retain JIT.
