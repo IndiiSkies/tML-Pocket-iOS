@@ -3,10 +3,21 @@ using UIKit;
 
 namespace RotatingArtLauncher;
 
-internal sealed class ControlsViewController(InputProfile profile, bool terraria, bool tModLoader) : UITableViewController(UITableViewStyle.InsetGrouped)
+internal sealed class ControlsViewController(InputProfile profile, bool terraria, bool tModLoader
+#if RAL_CORECLR_EXPERIMENT
+    , bool jitSupported = false
+#endif
+    ) : UITableViewController(UITableViewStyle.InsetGrouped)
 {
+#if RAL_CORECLR_EXPERIMENT
+    private static readonly string[] ModeLabels = ["On-screen controls", "Touch pointer", "Controller right stick", "Render scale", "Graphics backend", "tModLoader performance mode", "Texture memory", "HDR lighting", "Game runtime"];
+    private static readonly string[] ModeIds = ["Touch", "Pointer", "Stick", "RenderScale", "Renderer", "Performance", "TextureMemory", "HDR", "Runtime"];
+    private int TModModeCount => jitSupported ? ModeIds.Length : ModeIds.Length - 1;
+#else
     private static readonly string[] ModeLabels = ["On-screen controls", "Touch pointer", "Controller right stick", "Render scale", "Graphics backend", "tModLoader performance mode", "Texture memory", "HDR lighting"];
     private static readonly string[] ModeIds = ["Touch", "Pointer", "Stick", "RenderScale", "Renderer", "Performance", "TextureMemory", "HDR"];
+    private int TModModeCount => ModeIds.Length;
+#endif
 
     public override void ViewDidLoad()
     {
@@ -18,7 +29,7 @@ internal sealed class ControlsViewController(InputProfile profile, bool terraria
 
     public override nint RowsInSection(UITableView tableView, nint section) => section switch
     {
-        0 => tModLoader ? ModeIds.Length : terraria ? 5 : 3,
+        0 => tModLoader ? TModModeCount : terraria ? 5 : 3,
         1 => InputProfile.TouchBindings.Length,
         _ => InputProfile.ControllerButtons.Length
     };
@@ -64,6 +75,8 @@ internal sealed class ControlsViewController(InputProfile profile, bool terraria
                 alert.Message = "Compress reduces graphics memory on supported Metal devices and may slightly change texture colors. Automatic enables it on supported devices with 4 GB of RAM or less.";
             if (id == "HDR")
                 alert.Message = "Automatic preserves brighter world lighting on HDR-capable displays using Metal. The HUD stays at normal brightness. Other displays use SDR. Takes effect next launch.";
+            if (id == "Runtime")
+                alert.Message = "JIT requires the Mac JIT debugger helper to stay connected. JITless works without a debugger. Takes effect next game launch.";
             string[] options = id switch
             {
                 "Pointer" => ["Tap and drag", "Aim only", "Trackpad"],
@@ -72,6 +85,7 @@ internal sealed class ControlsViewController(InputProfile profile, bool terraria
                 "Renderer" => ["Automatic", "OpenGL ES"],
                 "TextureMemory" => ["Automatic", "Compress", "Full precision"],
                 "HDR" => ["Automatic", "Off"],
+                "Runtime" => ["JITless", "JIT"],
                 _ => ["On", "Off"]
             };
             foreach (var option in options)
@@ -131,6 +145,7 @@ internal sealed class ControlsViewController(InputProfile profile, bool terraria
                 "Stick" => "In-game binding",
                 "RenderScale" or "Renderer" or "TextureMemory" or "HDR" => "Automatic",
                 "Performance" => "On",
+                "Runtime" => "JITless",
                 _ => "On"
             });
         }

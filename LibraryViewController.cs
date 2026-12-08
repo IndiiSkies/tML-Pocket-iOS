@@ -9,6 +9,9 @@ internal sealed class LibraryViewController : UITableViewController
     private IReadOnlyList<GameEntry> games = [];
     private UIDocumentPickerViewController? picker;
     private bool busy;
+#if RAL_CORECLR_EXPERIMENT
+    private bool jitTestLaunched;
+#endif
     private static string LauncherTitle => NSBundle.MainBundle.InfoDictionary?["CFBundleDisplayName"]?.ToString() ?? "Ather2D";
 
     public LibraryViewController() : base(UITableViewStyle.InsetGrouped) { }
@@ -46,8 +49,21 @@ internal sealed class LibraryViewController : UITableViewController
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
+#if RAL_CORECLR_EXPERIMENT
+        if (CoreClrRuntime.GameTestRequested)
+            CoreClrRuntime.Trace($"library ready: {games.Count} games; pending bundled install={GameLibrary.HasBundledGamesToInstall()}");
+#endif
         if (GameLibrary.HasBundledGamesToInstall())
             RefreshLibrary();
+#if RAL_CORECLR_EXPERIMENT
+        else if (!jitTestLaunched && CoreClrRuntime.GameTestRequested)
+        {
+            jitTestLaunched = true;
+            var legacy = games.FirstOrDefault(game => TModLoaderCompatibility.IsLegacy(game.AssemblyPath));
+            if (legacy is not null) BeginLaunch(legacy);
+            else CoreClrRuntime.Trace("No prepared Legacy game was found for the JIT launch test.");
+        }
+#endif
     }
 
     private async void RefreshLibrary()
@@ -116,7 +132,11 @@ internal sealed class LibraryViewController : UITableViewController
             try
             {
                 NavigationController?.PushViewController(new ControlsViewController(InputProfile.Load(game), game.UsesTerrariaDisplaySettings,
-                    TModLoaderCompatibility.IsLauncherGame(game.AssemblyPath)), true);
+                    TModLoaderCompatibility.IsLauncherGame(game.AssemblyPath)
+#if RAL_CORECLR_EXPERIMENT
+                    , jitSupported: TModLoaderCompatibility.IsLegacy(game.AssemblyPath)
+#endif
+                    ), true);
             }
             catch (IOException error)
             {
@@ -125,15 +145,20 @@ internal sealed class LibraryViewController : UITableViewController
         }));
         sheet.AddAction(UIAlertAction.Create("Play", UIAlertActionStyle.Default, _ =>
         {
-            SetBusy(true);
-            if (game.UsesTerrariaDisplaySettings)
-                View?.Window?.WindowScene?.RequestGeometryUpdate(
-                    new UIWindowSceneGeometryPreferencesIOS(UIInterfaceOrientationMask.Landscape),
-                    error => Console.Error.WriteLine(error.LocalizedDescription));
-            // Let UIKit dismiss the confirmation before SDL takes over the main thread.
-            NSTimer.CreateScheduledTimer(TimeSpan.FromMilliseconds(400), _ => Launch(game));
+            BeginLaunch(game);
         }));
         PresentViewController(sheet, true, null);
+    }
+
+    private void BeginLaunch(GameEntry game)
+    {
+        SetBusy(true);
+        if (game.UsesTerrariaDisplaySettings)
+            View?.Window?.WindowScene?.RequestGeometryUpdate(
+                new UIWindowSceneGeometryPreferencesIOS(UIInterfaceOrientationMask.Landscape),
+                error => Console.Error.WriteLine(error.LocalizedDescription));
+        // Let UIKit dismiss the confirmation before SDL takes over the main thread.
+        NSTimer.CreateScheduledTimer(TimeSpan.FromMilliseconds(400), _ => Launch(game));
     }
 
     private void Launch(GameEntry game)
@@ -154,6 +179,9 @@ internal sealed class LibraryViewController : UITableViewController
         }
         catch (Exception error)
         {
+#if RAL_CORECLR_EXPERIMENT
+            if (CoreClrRuntime.GameTestRequested) CoreClrRuntime.Trace(error.ToString());
+#endif
             Console.Error.WriteLine(error);
             messageTitle = $"{game.Title} stopped";
             message = error.GetBaseException().Message;

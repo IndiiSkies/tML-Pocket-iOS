@@ -7,8 +7,8 @@ public static class Program
 {
     public static void Main(string[] args)
     {
-#if RAL_MONO_JIT_EXPERIMENT
-        JitSelfTest.Run();
+#if RAL_CORECLR_EXPERIMENT
+        CoreClrRuntime.TestIfRequested(args);
 #endif
         UIApplication.Main(args, null, typeof(AppDelegate));
     }

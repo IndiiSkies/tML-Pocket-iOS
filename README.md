@@ -168,34 +168,58 @@ font-only or eager vanilla loading. [Project guidance](AGENTS.md) and the
 Private IPAs must pass `python3 scripts/verify-legacy-baseline.py <ipa>` and stay
 at or below 300,000,000 bytes. Graphics and compressed audio remain unchanged.
 
-## Experimental Mono JIT build
+## Experimental CoreCLR JIT backend
 
-**Status:** JITless startup passed on an iPhone 13 running iOS 18.3.1. JIT
-startup currently fails on an executable-page permission fault before managed
-startup. Neither debugger attachment nor debugger writes fixed Mono's writable
-code mappings. This is a diagnostic experiment, not a working JIT release.
+The launcher UI and existing JITless game path retain the installed .NET 10 Mono
+runtime. An opt-in, separate CoreCLR game backend is being developed against
+upstream .NET 10.0.14. It uses distinct RX and writable Mach mappings; a C-only
+hosting boundary prevents managed objects from crossing between garbage
+collectors. No tmlpocket2 code is imported. The pinned game binaries and streaming
+behavior remain unchanged.
 
-Ordinary builds still use the installed .NET 10 iOS interpreter runtime. The
-opt-in experiment builds a matching upstream Mono runtime with both the native
-JIT compiler and interpreter. It does not import tmlpocket2 code, replace SDK
-packs, or alter the pinned game binaries and streaming behavior.
+Build the runtime with `bash scripts/build-coreclr-ios-jit.sh`, then stage the
+backend with `bash scripts/stage-coreclr-experiment.sh`. Pass an absolute
+`RALCoreClrExperimentDirectory` pointing to `.artifacts/coreclr-experiment`
+and a separate `--artifacts-path` when building the iOS launcher. The experiment
+requires signing nested native libraries as well as the app.
 
-```sh
-bash scripts/build-mono-jit-runtime.sh
-dotnet build RotatingArtLauncher.iOS.csproj -c Debug -r ios-arm64 \
-  --artifacts-path .artifacts/jit-app \
-  -p:RALMonoJitLibrary="$PWD/.artifacts/jit/runtime-6aa72daa24f66c01c3d7b6a32519e9d21396deec/artifacts/obj/mono/ios.arm64.Release/out/lib/libmonosgen-2.0.a" \
-  -p:EnableCodeSigning=false
-```
+Staging precompiles the matching iOS CoreLib with checksum-pinned Crossgen2
+10.0.14 on Apple Silicon. Its executable sections use 16 KB alignment and are
+authorized after relocation; the game, mods and emitted methods retain JIT.
+The runtime reuses a 128 MiB executable address pool authorized once at startup,
+so ordinary method compilation does not pause the process for each allocation.
+The authorization adds a noticeable cold-start cost. Use USB for the debugger:
+Wi-Fi round trips can make cold startup take many minutes.
 
-The experimental app defaults to JITless. For a Mac-assisted JIT test, launch
-with `RAL_ENABLE_JIT=1` and `devicectl --start-stopped`. Create an LLDB target
-using the matching local executable, import `scripts/mono_ios_jit.py`, select
-the device, attach to the suspended process, then continue. The helper tests
-debugger writes after instruction-cache flushes; that approach has not resolved
-the device's write/execute restriction.
-Runtime selection occurs before Mono initializes. Without an attached debugger
-the app selects the interpreter. A debugger flag is only an eligibility check;
-the emitted-code self-test must log `42=JIT` with a result of 42 to establish JIT
-execution. A result of -1 identifies interpreter execution. On-device JIT
-activation and game behavior under JIT still require verification.
+For the device self-test, launch the experimental app suspended with
+`--ral-coreclr-self-test`, create an LLDB target using its local executable,
+import `scripts/coreclr_ios_jit.py`, attach, then continue. Keep LLDB attached.
+The backend fails closed if its RX allocations are not acknowledged by the
+helper. The self-test must return 42 from freshly emitted, compiled managed code.
+A debugger flag or successful interpreter execution alone does not establish JIT.
+
+The iPhone 13 capability test passes compiled dynamic code, named cultures,
+direct and reflected exception handling, and a forced compacting collection.
+The iOS runtime patch also strips PAC from unwound instruction pointers using
+the hardware's address layout. The desktop mask leaves PAC bits on this device.
+These checks validate the runtime, not game compatibility or rendering.
+
+The CoreCLR host also corrects two invalid IL sequences in the pinned prepared
+Legacy image in memory: the archive-cache stack merge and the sound hook's
+missing `SlotId` boxing. The sound hook and its original fallback remain active.
+The image on disk, streaming implementation and Mono/JITless path are unchanged.
+Other Legacy hooks and individual mods still require device compatibility checks.
+
+The experimental Controls screen offers `Runtime: JITless` (default) or `JIT`
+for Legacy. For an unattended development launch, use the same suspended launch
+and debugger procedure with `--ral-coreclr-game-test`; this selects Legacy for
+that process without changing its saved runtime preference. Pass
+`process handle -p true -s false -n false SIGSEGV SIGBUS SIGPIPE SIGUSR1 SIGUSR2` before continuing.
+The helper must remain attached while the game allocates executable pages.
+`python3 scripts/run-coreclr-ios-jit.py --device <CoreDevice-ID> --app <signed.app>`
+automates suspended launch and attachment for an already installed matching app.
+Wait for the attachment stop at dyld, then enter `continue`. CoreDevice attachment
+is asynchronous; automatically continuing from startup commands can race it.
+Add `--mode self-test` or `--mode game-test` for the development checks above.
+
+Device validation and game routing are still in progress. This is not a JIT release.
