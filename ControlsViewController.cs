@@ -57,7 +57,7 @@ internal sealed class ControlsViewController(InputProfile profile, bool terraria
         using var content = UIListContentConfiguration.ValueCellConfiguration;
         content.Text = label;
         var value = profile.Get(id, fallback);
-        content.SecondaryText = value.Length == 0 ? "Unassigned" : value;
+        content.SecondaryText = value.Length == 0 ? "Unassigned" : id == "RenderScale" ? RenderScaleSettings.Display(value) : value;
         cell.ContentConfiguration = content;
         cell.Accessory = UITableViewCellAccessory.DisclosureIndicator;
         return cell;
@@ -77,6 +77,8 @@ internal sealed class ControlsViewController(InputProfile profile, bool terraria
                 alert.Message = "Automatic preserves brighter world lighting on HDR-capable displays using Metal. The HUD stays at normal brightness. Other displays use SDR. Takes effect next launch.";
             if (id == "Runtime")
                 alert.Message = "JIT requires the Mac JIT debugger helper to stay connected. JITless works without a debugger. Takes effect next game launch.";
+            if (id == "RenderScale")
+                alert.Message = "Percentages use the screen's current scale. Custom sets an exact number of pixels per point, independent of Automatic or performance mode. Takes effect next game launch.";
             string[] options = id switch
             {
                 "Pointer" => ["Tap and drag", "Aim only", "Trackpad"],
@@ -90,6 +92,9 @@ internal sealed class ControlsViewController(InputProfile profile, bool terraria
             };
             foreach (var option in options)
                 alert.AddAction(UIAlertAction.Create(option, UIAlertActionStyle.Default, _ => Save(id, option)));
+            if (id == "RenderScale")
+                alert.AddAction(UIAlertAction.Create("Custom…", UIAlertActionStyle.Default, _ =>
+                    NSTimer.CreateScheduledTimer(TimeSpan.FromMilliseconds(350), _ => EditRenderScale())));
         }
         else
         {
@@ -110,6 +115,31 @@ internal sealed class ControlsViewController(InputProfile profile, bool terraria
                     Save(id, value);
             }));
         }
+        PresentViewController(alert, true, null);
+    }
+
+    private void EditRenderScale()
+    {
+        var nativeScale = (double)(View?.Window?.Screen.Scale ?? UIScreen.MainScreen.Scale);
+        var alert = UIAlertController.Create("Custom render scale",
+            $"Enter 0.5–3.0 pixels per point. 1× renders one pixel per point; this screen's native scale is {nativeScale:0.##}×. Higher values use more graphics memory. Applies next game launch.", UIAlertControllerStyle.Alert);
+        alert.AddTextField(field =>
+        {
+            field.KeyboardType = UIKeyboardType.DecimalPad;
+            field.Placeholder = "For example, 0.5, 1, 1.5 or 3";
+            field.Text = RenderScaleSettings.TryRead(profile.Get("RenderScale"), out var scale)
+                ? scale.ToString(System.Globalization.CultureInfo.CurrentCulture) : "1";
+            field.AccessibilityLabel = "Pixels per point, from 0.5 to 3";
+        });
+        alert.AddAction(UIAlertAction.Create("Cancel", UIAlertActionStyle.Cancel, null));
+        alert.AddAction(UIAlertAction.Create("Save", UIAlertActionStyle.Default, _ =>
+        {
+            if (RenderScaleSettings.TryParseInput(alert.TextFields![0].Text ?? "", out var scale))
+                Save("RenderScale", RenderScaleSettings.Store(scale));
+            else
+                NSTimer.CreateScheduledTimer(TimeSpan.FromMilliseconds(350), _ =>
+                    Report("Invalid scale", "Enter a decimal number from 0.5 to 3, such as 0.75 or 1.5."));
+        }));
         PresentViewController(alert, true, null);
     }
 

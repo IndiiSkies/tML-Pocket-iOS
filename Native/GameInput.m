@@ -223,6 +223,14 @@ double RAL_UIKitRenderScale(void)
     return value ? SDL_clamp(SDL_atof(value), 0.5, 1.0) : 1.0;
 }
 
+double RAL_UIKitEffectiveScale(double screenScale)
+{
+    const char *value = SDL_GetHint("RAL_RENDER_SCALE_ABSOLUTE");
+    double absolute = value ? SDL_atof(value) : 0;
+    if (absolute >= 0.5 && absolute <= 3.0) return absolute;
+    return screenScale * RAL_UIKitRenderScale();
+}
+
 static Uint32 frameSerial;
 
 SDL_DECLSPEC Uint32 RAL_FrameSerial(void)

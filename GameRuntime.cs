@@ -68,9 +68,11 @@ internal static class GameRuntime
             _ => preferPerformance ? 50 : SdlInput.AutomaticRenderPercent(useMetal)
         };
         var renderer = useMetal ? "Metal" : "OpenGL";
+        var customScale = RenderScaleSettings.TryRead(profile.Get("RenderScale"), out var pixelsPerPoint);
         SetHint("FNA3D_FORCE_DRIVER", renderer);
         SetHint("RAL_RENDER_SCALE", (renderPercent / 100.0).ToString(CultureInfo.InvariantCulture));
-        Console.WriteLine($"RAL: {renderer} at {renderPercent}% render scale");
+        SetHint("RAL_RENDER_SCALE_ABSOLUTE", customScale ? pixelsPerPoint.ToString(CultureInfo.InvariantCulture) : "0");
+        Console.WriteLine(customScale ? $"RAL: {renderer} at {pixelsPerPoint:0.###} pixels per point" : $"RAL: {renderer} at {renderPercent}% render scale");
         SetHint("FNA3D_OPENGL_FORCE_ES3", "1");
         SetHint("RAL_GAME_ROOT", Path.EndsInDirectorySeparator(directory) ? directory : directory + "/");
         AppDomain.CurrentDomain.AssemblyResolve += context.ResolveEmbeddedDependency;
@@ -162,6 +164,7 @@ internal static class GameRuntime
                 Environment.SetEnvironmentVariable("FNA_GRAPHICS_ENABLE_HIGHDPI", previousHighDpi);
             SetHint("RAL_GAME_ROOT", "");
             SetHint("RAL_RENDER_SCALE", "1");
+            SetHint("RAL_RENDER_SCALE_ABSOLUTE", "0");
             SetHint("RAL_HDR_LIGHTING", "0");
             SetHint("FNA3D_ENABLE_HDR_COLORSPACE", "0");
             SetEventPump(false);
