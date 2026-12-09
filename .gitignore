@@ -1,43 +1,13 @@
-# Generated output and local IDE state
-.gradle/
-.idea/
-.worktrees/
-/.superpowers/
-/build/
-**/build/
-!/scripts/build/
-!/scripts/build/**
-**/.cxx/
-**/.externalNativeBuild/
-**/bin/
-**/obj/
-android/app/src/main/assets/game/
-android/app/src/main/assets/launcher/
-android/app/src/main/assets/ui/
+.artifacts/
+bin/
+/dist/
+obj/
+*.user
 
-# Imported packages and private local data
-local-content/
-*.refresh-token
-*.steam-credentials.json
-
-# Local tooling, generated diagnostics and imported games
-local.properties
-**/.kotlin/
-hs_err_*.log
-replay_*.log
-*.7z
-*.apk
-android/app/release/
-
-# Python tooling and local credentials
-__pycache__/
-*.py[cod]
-.env
-.env.*
-!.env.example
-*.jks
-*.keystore
-*.p12
-*.pfx
-*.pem
-*.credentials.json
+# Local Netlify folder
+.netlify
+helper/native/target/
+helper/native/build/
+helper/native/dist/
+website/node_modules/
+website

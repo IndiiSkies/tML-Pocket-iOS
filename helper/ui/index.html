@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Ather2D</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<header><img class="brandIcon" src="../assets/icon.png" alt=""><span class="eyebrow">ATHER2D · DESKTOP COMPANION</span><h1>Your games. Your iPhone.</h1><p>Ather2D prepares an iPhone launcher for tModLoader using your own Terraria files, then signs, installs and transfers them over USB.</p></header>
+<section><div class="content"><h2>Verify your purchase</h2><p>Enter the Ather2D key from your Gumroad receipt. Your key is sent directly to Gumroad, never included in analytics or saved on disk. Verification lasts one hour in this session.</p><form id="purchaseForm"><label for="licenseKey">Gumroad license key</label><input id="licenseKey" type="password" autocomplete="off" maxlength="128" required><button id="verify" type="submit">Verify purchase</button></form><p id="purchaseStatus" role="status">Purchase verification required before preparation and installation.</p></div></section>
+<section><div class="number">01</div><div class="content"><h2>Get your game files</h2><p>Sign in inside the official Steam app. Steam handles authentication, ownership and downloads.</p>
+<div class="buttons"><button id="steam">Open Steam</button><button id="getSteam" class="secondary">Get Steam</button></div>
+<label class="check"><input type="checkbox" id="authenticated"> I have signed into Steam with the account that owns Terraria.</label>
+<div class="buttons"><button id="download" disabled>Install Terraria in Steam</button><button id="check" class="secondary">Check installed files</button></div>
+<div class="buttons"><button id="depot" class="secondary" disabled>Get compatible files in Steam</button><button id="resources" class="text">Choose downloaded Terraria resources</button></div>
+<p class="detail">Windows/Linux: use Get compatible files, paste the copied command into Steam’s console and wait for its download-complete message. This gets the macOS game files needed by the iPhone runtime through your own signed-in Steam account.</p>
+<p id="games" class="detail">Waiting for Terraria to finish installing in Steam.</p><button id="steamFolder" class="text">Choose Steam folder</button><p id="steamPath" class="path"></p></div></section>
+<section><div class="number">02</div><div class="content"><h2>Prepare your launcher</h2><p id="platformHelp">Checking this computer…</p><p>Platform releases include a game-free IPA built on macOS. Your game files are prepared and signed locally; no Mac or Apple credentials are sent to a build server.</p>
+<label id="sourceModeLabel" class="check"><input type="checkbox" id="sourceMode"> Compile from local source instead (macOS developer tools required)</label>
+<button id="sourceFolder" class="text" hidden>Choose launcher source folder</button><p id="sourcePath" class="path" hidden></p>
+<label for="version">tModLoader version</label><select id="version" aria-label="tModLoader version"></select>
+<p class="detail">The selected official GitHub release downloads to the system temporary folder. Terraria is copied there from Steam. Only clean game runtime and Content files are copied into staging. Players, worlds, mods, resource packs and personal settings are excluded; originals stay unchanged.</p>
+<button id="build" disabled>Prepare launcher + game files</button><button id="reveal" class="text" hidden>Show game-free IPA</button><button id="discard" class="text" hidden>Discard build files</button>
+<p class="detail">Modern requires the pinned macOS Terraria 1.4.5.6 executable. Legacy validates the required FNA library and Content instead, and uses its own game and save folders.</p></div></section>
+<section><div class="number">03</div><div class="content"><h2>Install, then transfer</h2><p>Connect and trust your iPhone over USB. After Apple sign-in and installation, game files are transferred directly to the app's Documents folder and verified. Keep the launcher closed until transfer completes. Existing game folders and saves stay unchanged.</p>
+<label class="check"><input type="checkbox" id="anisette"> Use isideload's default remote anisette provider for Apple authentication.</label>
+<p class="detail">This authentication service receives anisette requests. Your Apple password is passed to the local signer over a pipe, never a command-line argument or saved by this helper. Free-account signing limits and expiration apply.</p>
+<p id="installReason" class="detail" role="status">Complete step 2 to create the game-free IPA first.</p>
+<button id="install" disabled aria-describedby="installReason">Sign in, install & transfer</button><button id="iloader" class="text">About the iLoader signing stack</button>
+<p class="detail">Build intermediates are removed after compilation. IPA and staged games are deleted after installation succeeds, fails, is cancelled, or the helper closes. A failed attempt requires rebuilding.</p></div></section>
+<aside><div class="buttons"><strong id="status" role="status">Ready</strong><button id="cancel" class="text" hidden>Cancel operation</button></div><pre id="log" aria-label="Build log"></pre></aside>
+<footer>The IPA contains no game payload. Prepared game folders remain personal files; keep them local. Ather2D is independent of Valve, Re-Logic, Apple and iLoader.<div class="buttons"><button class="text" id="licenses">Third-party licenses</button><button class="text" id="terms">Terms</button><button class="text" id="privacy">Privacy</button></div><label class="check"><input type="checkbox" id="analytics"> Share basic usage events with Google Analytics (optional). No keys, Apple/Steam accounts, paths, game files or saves.</label></footer>
+</main>
+<button id="about" class="floatingInfo" aria-label="About Ather2D" title="About Ather2D">i</button>
+<dialog id="prompt"><form id="promptForm"><h2 id="promptTitle"></h2><p id="promptMessage"></p><input id="promptValue" autocomplete="off" required><div class="buttons"><button type="submit">Continue</button><button type="button" id="promptCancel" class="secondary">Cancel</button></div></form></dialog>
+<script src="renderer.js"></script></body></html>

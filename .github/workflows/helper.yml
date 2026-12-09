@@ -1,0 +1,36 @@
+name: Native Rust desktop helper
+on:
+  push:
+    paths: ['helper/native/**', 'helper/sideload/**', 'scripts/prepare-tmodloader/**', 'scripts/legacy-texture-streaming/**', '.github/workflows/helper.yml']
+  pull_request:
+    paths: ['helper/native/**', 'helper/sideload/**', 'scripts/prepare-tmodloader/**', 'scripts/legacy-texture-streaming/**', '.github/workflows/helper.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Linux desktop build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev libx11-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev
+      - name: Test the native helper
+        run: cargo test --release --locked --manifest-path helper/native/Cargo.toml
+      - name: Build the native helper
+        run: cargo build --release --locked --manifest-path helper/native/Cargo.toml
+      - name: Test Legacy mod loading
+        run: dotnet run --project scripts/test-legacy-mod-loading/TestLegacyModLoading.csproj -c Release
+      - name: Build the game preparation tool
+        run: dotnet build scripts/prepare-tmodloader/PrepareTModLoader.csproj -c Release
+      # Distribution additionally requires the game-free IPA, per-platform
+      # self-contained runtime, signing bridge and release signatures. This job
+      # deliberately does not publish an incomplete executable as a release.
