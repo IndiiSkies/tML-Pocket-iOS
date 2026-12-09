@@ -4,4 +4,5 @@ Vendored SVG source: Native/Launcher/PocketControlArtwork.svg and PocketControlA
 Unmodified vector shapes exported as individual PDF layers by scripts/export-pocket-control-art.py.
 Upstream project license: UPSTREAM-LICENSE.txt (GPL-3.0).
 Selected icons derived from Pixelarticons: pixelarticons-license.txt (MIT).
+The joystick pad uses a native translucent filled disc, following the Android runtime presentation.
 Swift/UIKit/Core Graphics supplies the decoration; the existing launcher owns all input and layout.

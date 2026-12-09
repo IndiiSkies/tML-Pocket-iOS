@@ -166,8 +166,64 @@ and gameplay use the same decoration, including button press highlights. Origina
 controls keep their original appearance. Each Pocket control's appearance sheet
 selects Pocket skin or Custom colors; both choices are persisted per control.
 
-The SVG sources are vendored beside the Swift renderer. Regenerate the 19 PDF
+The SVG sources are vendored beside the Swift renderer. Regenerate the 32 PDF
 layers with `python3 scripts/export-pocket-control-art.py` (requires librsvg's
 `rsvg-convert`). Source: Pocket commit `95b4588`, `touch-icons.svg` and selected
 `interface-art.svg` groups. Notices are bundled in `Assets/PocketControls`.
 No Pocket game assembly or game patch is required to draw these controls.
+
+### Scene visibility and conditional layers
+
+The title screen (Play, Multiplayer, character/world selection and other game-menu
+screens) hides the custom buttons and utility toolbar as well as the standard
+sticks/action controls. The transparent pointer surface stays active so menu
+buttons remain tappable. The keyboard may appear only for an actual text-input
+request. Controls are shown again when the existing game-state bridge reports
+an in-game scene; leaving a scene clears held touches/keys. Initial Terraria
+surfaces start in Menu so startup never flashes gameplay controls.
+
+The Swift layer plan keeps each surface and glyph separate. Aim-only versus
+Aim+use switches both the aim thumb and toggle glyph, including while the stick
+is stationary. Pressing a button replaces its base while keeping its action
+glyph. The joystick pad remains stationary while only its thumb moves. Live
+held-item, interaction-target and smart-cursor state artwork remain explicitly
+unimplemented without game-state readback across both runtimes; the smart-cursor
+button uses a neutral glyph instead of claiming it is enabled.
+
+## Android in-game UI audit and native port
+
+Reviewed the Android source beyond the supplied screenshots: `MobileMenuSystem`,
+`MobilePauseMenu`, `MobileJoystickLayout`, `NativeControlTheme`,
+`MobileControlArtwork`, the interface/inventory editors, and mod-keybind input.
+The Android menus live in its gameplay patch; copying the launcher's React UI
+alone cannot provide them to the pinned Terraria 1.3 runtime.
+
+Pocket mode now uses `PocketNativeEditor.swift` for its editor in both the
+launcher and game. The native panels include Simple/Advanced/Custom presets,
+Apply/Discard, defaults, undo/redo, drag/select, background dimming, restore,
+per-control size/inventory visibility, action selection, keyboard keys and
+appearance fields. It replaces the UIKit action sheets and white property form
+for Pocket mode. Original controls retain their archived editor and layout.
+
+`PocketControlActions` is the shared allowlist for the native action browser,
+artwork identity, save validation and runtime actions. Added mana, buff, chat,
+minimap, keyboard and editor buttons to the defaults. Recognizable older layouts
+gain only the previously omitted controls; existing positions, bindings and
+explicitly hidden controls stay intact. Duplicating/rebinding a button retains
+its actual action/artwork rather than falling back to a label-only circle.
+
+The joystick pad is now a native filled translucent circular disc under a
+separate thumb, matching the Android presentation; it is no longer a hollow PDF
+ring. The thumb moves independently and respects aim-only / aim+use mode.
+
+The native Pocket pause panel uses the existing game pause hook and a snapshot
+of the world. Resume and Game controls close the game's pause state; Settings
+opens the existing game settings. Achievements, Bestiary and direct Save & exit
+remain disabled `[not implemented]` until matching backend hooks exist across
+both runtimes. Terraria 1.3 has no Bestiary/loadouts/Journey mode. Interface/HUD
+and inventory replacement, radial components, arbitrary extra joysticks,
+touchpad components, live item/target artwork and mod-keybind registry readback
+also remain explicitly unavailable. A mod's already configured key can be
+assigned through Full keyboard. No Android game patch/runtime is bundled.
+
+Combined Heal/Mana/Buff sprites are split into glyph-only PDFs before layering; the native renderer selects exactly one idle/pressed background.

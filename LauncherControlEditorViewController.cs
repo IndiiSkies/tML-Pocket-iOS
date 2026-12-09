@@ -5,7 +5,7 @@ namespace RotatingArtLauncher;
 
 internal sealed class LauncherControlEditorViewController(GameEntry game, Action updated) : UIViewController
 {
-    private ControlEditor? editor;
+    private UIView? editor;
 
     public override void ViewDidLoad()
     {
@@ -22,7 +22,7 @@ internal sealed class LauncherControlEditorViewController(GameEntry game, Action
         {
             var profile = InputProfile.Load(game);
             var snapshot = GameControls.LauncherEditorSnapshot(View!, profile, game.UsesTerrariaDisplaySettings);
-            editor = new ControlEditor(View!.Bounds, snapshot, () => this, text => Hotkey.Parse(text, SdlInput.Parse), items =>
+            bool Save(List<ControlPlacement> items)
             {
                 try
                 {
@@ -32,7 +32,11 @@ internal sealed class LauncherControlEditorViewController(GameEntry game, Action
                     return true;
                 }
                 catch (Exception error) { Report(error.Message); return false; }
-            }, CustomControls.IsPocket(profile.Get("ControlStyle")));
+            }
+            void Cancel() => DismissViewController(true, () => { editor?.RemoveFromSuperview(); editor?.Dispose(); editor = null; });
+            editor = CustomControls.IsPocket(profile.Get("ControlStyle"))
+                ? PocketNativePanel.Editor(View!.Bounds, snapshot, this, Save, Cancel)
+                : new ControlEditor(View!.Bounds, snapshot, () => this, text => Hotkey.Parse(text, SdlInput.Parse), Save);
             View.AddSubview(editor);
         }
         catch (Exception error) { Report(error.Message); }

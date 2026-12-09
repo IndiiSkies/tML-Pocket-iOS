@@ -440,6 +440,7 @@ struct PocketLauncherView: View {
             panel { VStack(spacing: 0) {
                 unavailable("Control-pack library", detail: "Save, apply, copy and delete layouts")
                 supported("Control artwork", detail: "Existing native sticks, buttons and editable hotkeys")
+                unavailable("Live item / target artwork", detail: "Held-item sprites, interaction targets and smart-cursor state readback")
                 unavailable("Pocket radial menus & game-patch actions", detail: "Radial menus, target lock, custom polygons and game HUD editing")
                 unavailable("PE control texture packs", detail: "Additional artwork packs")
             } }

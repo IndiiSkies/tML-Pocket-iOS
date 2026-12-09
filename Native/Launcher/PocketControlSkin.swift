@@ -10,6 +10,7 @@ final class PocketControlSkin: UIView {
     var label = ""
     var direction = CGPoint.zero
     var pressed = false
+    var aimAndUse = true
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -24,6 +25,15 @@ final class PocketControlSkin: UIView {
     required init?(coder: NSCoder) { fatalError("Not supported") }
 
     private func artwork(_ name: String, in rect: CGRect, context: CGContext) {
+        if name == "pad" {
+            // Android's base is a filled, translucent disc, not a hollow ring.
+            context.setFillColor(UIColor(white: 0.34, alpha: 0.76).cgColor)
+            context.fillEllipse(in: rect.insetBy(dx: 0.5, dy: 0.5))
+            context.setStrokeColor(UIColor(white: 0.68, alpha: 0.35).cgColor)
+            context.setLineWidth(max(0.5, rect.width / 160))
+            context.strokeEllipse(in: rect.insetBy(dx: 0.5, dy: 0.5))
+            return
+        }
         let page: CGPDFPage
         if let cached = Self.pages[name] { page = cached }
         else {
@@ -45,42 +55,22 @@ final class PocketControlSkin: UIView {
         guard let context = UIGraphicsGetCurrentContext() else { return }
         let side = min(bounds.width, bounds.height)
         let face = CGRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
-        if controlID == "Move stick" || controlID == "Aim stick" {
-            artwork("pad", in: face, context: context)
-            let knob = CGRect(x: face.midX - side / 4 + direction.x * side * 0.23,
-                              y: face.midY - side / 4 + direction.y * side * 0.23,
-                              width: side / 2, height: side / 2)
-            artwork(controlID == "Move stick" ? "knob" : "aim-only-knob", in: knob, context: context)
-            return
-        }
-        let skin: (String, String?)
-        switch controlID {
-        case "Jump": skin = ("ocean", "jump")
-        case "Use": skin = ("navy", "use")
-        case "Interact": skin = ("navy", "interact")
-        case "Aim mode": skin = ("ocean", "aim-mode")
-        case "Inventory": skin = ("", "satchel")
-        case "Pause": skin = ("", "settings")
-        case "Heal": skin = ("navy", "heal")
-        case "Map": skin = ("", "map")
-        case "custom:grapple": skin = ("pine", "hook")
-        case "custom:mount": skin = ("pine", "mount")
-        case "custom:smart-cursor": skin = ("ocean", "smart-on")
-        default: skin = ("navy", nil)
-        }
-        if pressed { artwork("pressed", in: face, context: context) }
-        else if !skin.0.isEmpty { artwork(skin.0, in: face, context: context) }
-        if let glyph = skin.1 {
-            let scale: CGFloat = skin.0.isEmpty ? 0.8 : 0.675
-            artwork(glyph, in: face.insetBy(dx: side * (1 - scale) / 2, dy: side * (1 - scale) / 2), context: context)
-        } else {
+        for layer in PocketControlLayers.layers(for: controlID, pressed: pressed, aimAndUse: aimAndUse) {
+            let size = side * layer.scale
+            let dx = layer.followsStick ? direction.x * side * 0.23 : 0
+            let dy = layer.followsStick ? direction.y * side * 0.23 : 0
+            let target = CGRect(x: face.midX - size / 2 + dx, y: face.midY - size / 2 + dy, width: size, height: size)
+            if layer.name != "$label" {
+                artwork(layer.name, in: target, context: context)
+                continue
+            }
             let style = NSMutableParagraphStyle(); style.alignment = .center
             let font = UIFont.systemFont(ofSize: max(8, min(15, side * 0.2)), weight: .semibold)
             let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.white, .paragraphStyle: style]
             let text = label as NSString
             let box = face.insetBy(dx: side * 0.12, dy: side * 0.15)
-            let size = text.boundingRect(with: box.size, options: [.usesLineFragmentOrigin], attributes: attributes, context: nil).size
-            text.draw(in: CGRect(x: box.minX, y: face.midY - size.height / 2, width: box.width, height: size.height), withAttributes: attributes)
+            let textSize = text.boundingRect(with: box.size, options: [.usesLineFragmentOrigin], attributes: attributes, context: nil).size
+            text.draw(in: CGRect(x: box.minX, y: face.midY - textSize.height / 2, width: box.width, height: textSize.height), withAttributes: attributes)
         }
     }
 }
@@ -105,8 +95,9 @@ public func controlSkinState(_ pointer: UnsafeMutableRawPointer, _ x: Double, _ 
         let host = Unmanaged<UIView>.fromOpaque(pointer).takeUnretainedValue()
         guard let skin = host.viewWithTag(PocketControlSkin.viewTag) as? PocketControlSkin else { return }
         let point = CGPoint(x: x, y: y)
-        let active = pressed != 0
-        guard skin.direction != point || skin.pressed != active else { return }
-        skin.direction = point; skin.pressed = active; skin.setNeedsDisplay()
+        let active = pressed & 1 != 0
+        let aimAndUse = pressed & 2 != 0
+        guard skin.direction != point || skin.pressed != active || skin.aimAndUse != aimAndUse else { return }
+        skin.direction = point; skin.pressed = active; skin.aimAndUse = aimAndUse; skin.setNeedsDisplay()
     }
 }

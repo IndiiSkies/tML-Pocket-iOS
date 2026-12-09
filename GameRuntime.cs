@@ -43,6 +43,7 @@ internal static class GameRuntime
         var directory = Path.GetDirectoryName(game.AssemblyPath)!;
         var previousDirectory = Directory.GetCurrentDirectory();
         var tModLoader = TModLoaderCompatibility.Validate(game.AssemblyPath);
+        PocketGameBridge.Prepare(game.AssemblyPath, profile);
         var terrariaImage = TerrariaCompatibility.PrepareExecutable(game.AssemblyPath);
         var terrariaAotPath = terrariaImage is not null ? BundledTerrariaAssembly() : null;
         var context = new GameLoadContext(directory, terrariaImage is not null, terrariaAotPath, tModLoader);

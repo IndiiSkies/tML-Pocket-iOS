@@ -58,7 +58,7 @@
   </ItemGroup>
   <Target Name="BuildSwiftLauncher" BeforeTargets="ResolveNativeReferences"
           Condition="'$(RuntimeIdentifier)' != ''"
-          Inputs="Native/Launcher/PocketControlSkin.swift;Native/Launcher/LauncherModels.swift;Native/Launcher/LauncherBridge.swift;Native/Launcher/CampfireSplash.swift;Native/Launcher/PocketLauncherView.swift;scripts/build-swift-launcher.sh"
+          Inputs="Native/Launcher/PocketNativeEditor.swift;Native/Launcher/PocketControlLayers.swift;Native/Launcher/PocketControlSkin.swift;Native/Launcher/LauncherModels.swift;Native/Launcher/LauncherBridge.swift;Native/Launcher/CampfireSplash.swift;Native/Launcher/PocketLauncherView.swift;scripts/build-swift-launcher.sh"
           Outputs="$(NativeBuildDir)/PocketLauncher.framework/PocketLauncher">
     <Exec Command="bash &quot;$(MSBuildProjectDirectory)/scripts/build-swift-launcher.sh&quot; &quot;$(RuntimeIdentifier)&quot; &quot;$(NativeBuildDir)/PocketLauncher.framework&quot;" />
   </Target>

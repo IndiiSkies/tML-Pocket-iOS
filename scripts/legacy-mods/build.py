@@ -23,10 +23,13 @@ def string(value):
     return bytes(prefix) + encoded
 
 
-def write_mod(destination, name, display_name, assembly):
+def write_mod(destination, name, display_name, assembly, side=None):
     fields = ("version", MOD_VERSION, "displayName", display_name,
               "buildVersion", LOADER_VERSION, "")
-    info = b"".join(map(string, fields))
+    info = b"".join(map(string, fields[:-1]))
+    if side is not None:
+        info += string("side") + bytes([side])
+    info += string("")
     entries = {"Info": info, name + ".All.dll": assembly}
     table = b"".join(string(path) + struct.pack("<ii", len(data), len(data))
                      for path, data in entries.items())

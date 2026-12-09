@@ -25,7 +25,10 @@ internal sealed class GameControls : IDisposable
     private UIButton? keyboardButton;
     private readonly List<UIButton> utilityButtons = [];
     private readonly HashSet<int> queuedPulses = [];
-    private ControlEditor? controlEditor;
+    private UIView? controlEditor;
+    private UIView? pausePanel;
+    private UIView? pauseSnapshot;
+    private string? requestedUtility;
     private NSLayoutConstraint? keyboardLeading;
     private bool keyboardOpenedManually;
     private bool keyboardDismissed;
@@ -41,6 +44,7 @@ internal sealed class GameControls : IDisposable
     public Action? TogglePauseMenu { get; set; }
     public Action<UIEdgeInsets, CGSize>? ApplyHudInsets { get; set; }
     private bool pauseRequested;
+    private TouchScene activeScene = TouchScene.Menu;
 
     public GameControls(InputProfile profile)
     {
@@ -73,6 +77,10 @@ internal sealed class GameControls : IDisposable
         if (window is null || view is null)
             return;
 
+        if (view.Bounds.Width > 0 && view.Bounds.Height > 0)
+            PocketGameBridge.UpdateInsets((double)(view.SafeAreaInsets.Left / view.Bounds.Width),
+                (double)(view.SafeAreaInsets.Top / view.Bounds.Height), (double)(view.SafeAreaInsets.Right / view.Bounds.Width),
+                (double)(view.SafeAreaInsets.Bottom / view.Bounds.Height));
         if (view != gameView)
         {
             Release();
@@ -87,7 +95,7 @@ internal sealed class GameControls : IDisposable
                 surface = new TouchSurface(view.Bounds, view, bindings,
                     profile.Get("Pointer", ReadTouchScene is null ? "Tap and drag" : "Aim only"),
                     ReadTouchScene is not null, ReadAimOrigin, Sync, RestoreTouchControls,
-                    TogglePauseMenu is null ? null : () => pauseRequested = true, profile);
+                    TogglePauseMenu is null ? null : () => pauseRequested = true, profile, action => requestedUtility = action);
                 view.AddSubview(surface);
             }
             AddKeyboardButton(view);
@@ -98,10 +106,20 @@ internal sealed class GameControls : IDisposable
         if (pauseRequested)
         {
             pauseRequested = false;
-            TogglePauseMenu?.Invoke();
+            if (CustomControls.IsPocket(profile.Get("ControlStyle")) && activeScene is TouchScene.Gameplay or TouchScene.Inventory) OpenPocketPause();
+            else TogglePauseMenu?.Invoke();
+        }
+        if (requestedUtility is { } request)
+        {
+            requestedUtility = null;
+            if (request == "ShowKeyboard") ToggleKeyboard(null, EventArgs.Empty);
+            else if (request == "EditControls") OpenControlEditor();
+            else if (request == "Pause") pauseRequested = true;
         }
 
-        surface?.SetScene(ReadTouchScene?.Invoke() ?? TouchScene.Gameplay);
+        activeScene = ReadTouchScene?.Invoke() ?? TouchScene.Gameplay;
+        surface?.SetScene(activeScene);
+        if (pausePanel is not null && activeScene != TouchScene.Options) ClosePocketPause(resume: false);
         var observed = SdlInput.DesktopInputSerial();
         if (surface is { } overlay && desktopInputSerial != observed)
         {
@@ -110,6 +128,7 @@ internal sealed class GameControls : IDisposable
                 overlay.SetControlsVisible(false);
         }
         if (controlEditor is null) UpdateTextInput();
+        UpdateUtilityVisibility();
         if (keyboardLeading is { } leading)
         {
             // The left cutout can cover the icon once it rises above the keyboard.
@@ -119,6 +138,15 @@ internal sealed class GameControls : IDisposable
                 leading.Constant = (nfloat)inset;
         }
         Sync();
+    }
+
+    private void UpdateUtilityVisibility()
+    {
+        var editing = controlEditor is not null || pausePanel is not null;
+        // Keep menu pointer input alive, but draw no game controls over the
+        // title/character/world menus. A real text field can still use its IME.
+        if (keyboardButton is not null) keyboardButton.Hidden = editing || ((activeScene == TouchScene.Menu || CustomControls.IsPocket(profile.Get("ControlStyle"))) && !textInputActive);
+        foreach (var utility in utilityButtons) utility.Hidden = editing || activeScene == TouchScene.Menu || CustomControls.IsPocket(profile.Get("ControlStyle"));
     }
 
     private void AddKeyboardButton(UIView view)
@@ -276,6 +304,35 @@ internal sealed class GameControls : IDisposable
         return snapshot;
     }
 
+    private void OpenPocketPause()
+    {
+        if (gameView is not { } view || pausePanel is not null || TogglePauseMenu is null) return;
+        Release(); StopTextInput();
+        surface?.SetControlsVisible(false);
+        if (keyboardButton is not null) keyboardButton.Hidden = true;
+        foreach (var utility in utilityButtons) utility.Hidden = true;
+        // Snapshot the rendered world, not the engine's options widgets.
+        pauseSnapshot = view.SnapshotView(afterScreenUpdates: true);
+        if (pauseSnapshot is not null) { pauseSnapshot.Frame = view.Bounds; pauseSnapshot.AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight; view.AddSubview(pauseSnapshot); }
+        TogglePauseMenu();
+        pausePanel = PocketNativePanel.Pause(view.Bounds, view.Window?.RootViewController, command =>
+        {
+            if (command == "resume") { ClosePocketPause(resume: true); return true; }
+            if (command == "controls") { ClosePocketPause(resume: true); OpenControlEditor(); return true; }
+            if (command == "settings") { ClosePocketPause(resume: false); return true; }
+            return false;
+        });
+        view.AddSubview(pausePanel);
+    }
+
+    private void ClosePocketPause(bool resume)
+    {
+        pausePanel?.RemoveFromSuperview(); pausePanel?.Dispose(); pausePanel = null;
+        pauseSnapshot?.RemoveFromSuperview(); pauseSnapshot?.Dispose(); pauseSnapshot = null;
+        if (resume) TogglePauseMenu?.Invoke();
+        surface?.SetControlsVisible(true); UpdateUtilityVisibility();
+    }
+
     private void OpenControlEditor()
     {
         if (gameView is not { } view || controlEditor is not null) return;
@@ -285,26 +342,32 @@ internal sealed class GameControls : IDisposable
             surface = new TouchSurface(view.Bounds, view, bindings,
                 profile.Get("Pointer", ReadTouchScene is null ? "Tap and drag" : "Aim only"),
                 ReadTouchScene is not null, ReadAimOrigin, Sync, RestoreTouchControls,
-                TogglePauseMenu is null ? null : () => pauseRequested = true, profile);
+                TogglePauseMenu is null ? null : () => pauseRequested = true, profile, action => requestedUtility = action);
             view.AddSubview(surface);
         }
         surface.LayoutIfNeeded();
-        controlEditor = new ControlEditor(view.Bounds, surface.EditorSnapshot(),
-            () => view.Window?.RootViewController, text => Hotkey.Parse(text, SdlInput.Parse), items =>
+        void Close()
+        {
+            controlEditor?.RemoveFromSuperview(); controlEditor?.Dispose(); controlEditor = null;
+            surface.ReloadLayout(); surface.Hidden = false; surface.SetControlsVisible(true);
+            if (keyboardButton is not null) view.BringSubviewToFront(keyboardButton);
+            foreach (var utility in utilityButtons) view.BringSubviewToFront(utility);
+            UpdateUtilityVisibility();
+        }
+        bool Save(List<ControlPlacement> items)
+        {
+            try
             {
-                try
-                {
-                    profile.Save(CustomControls.StorageKey(profile.Get("ControlStyle")), CustomControls.Write(items));
-                    if (profile.Get("Touch", "On") == "Off") profile.Save("Touch", "On");
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                { ShowControlToast("Couldn't save controls: " + error.Message); return false; }
-                controlEditor?.RemoveFromSuperview(); controlEditor?.Dispose(); controlEditor = null;
-                surface.ReloadLayout(); surface.Hidden = false; surface.SetControlsVisible(true);
-                if (keyboardButton is not null) { keyboardButton.Hidden = false; view.BringSubviewToFront(keyboardButton); }
-                foreach (var utility in utilityButtons) { utility.Hidden = false; view.BringSubviewToFront(utility); }
-                ShowControlToast("Custom keybinds saved"); return true;
-            }, CustomControls.IsPocket(profile.Get("ControlStyle")));
+                profile.Save(CustomControls.StorageKey(profile.Get("ControlStyle")), CustomControls.Write(items));
+                if (profile.Get("Touch", "On") == "Off") profile.Save("Touch", "On");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            { ShowControlToast("Couldn't save controls: " + error.Message); return false; }
+            Close(); ShowControlToast("Custom keybinds saved"); return true;
+        }
+        controlEditor = CustomControls.IsPocket(profile.Get("ControlStyle"))
+            ? PocketNativePanel.Editor(view.Bounds, surface.EditorSnapshot(), view.Window?.RootViewController, Save, Close)
+            : new ControlEditor(view.Bounds, surface.EditorSnapshot(), () => view.Window?.RootViewController, text => Hotkey.Parse(text, SdlInput.Parse), Save);
         surface.Hidden = true;
         if (keyboardButton is not null) keyboardButton.Hidden = true;
         foreach (var utility in utilityButtons) utility.Hidden = true;
@@ -410,6 +473,8 @@ internal sealed class GameControls : IDisposable
         StopTextInput();
         RemoveSurface();
         RemoveKeyboardButton();
+        pausePanel?.RemoveFromSuperview(); pausePanel?.Dispose(); pausePanel = null;
+        pauseSnapshot?.RemoveFromSuperview(); pauseSnapshot?.Dispose(); pauseSnapshot = null;
     }
 
     private sealed class TouchSurface : UIView
@@ -441,6 +506,7 @@ internal sealed class GameControls : IDisposable
         private readonly UILabel aimMode;
         private readonly UILabel pause;
         private readonly Action? requestPause;
+        private readonly Action<string>? requestUtility;
         private readonly UILabel[] buttons;
         private TouchScene scene = TouchScene.Gameplay;
         private bool Gameplay => scene == TouchScene.Gameplay;
@@ -453,17 +519,18 @@ internal sealed class GameControls : IDisposable
 
         public TouchSurface(CGRect frame, UIView renderView, IReadOnlyDictionary<string, int> bindings, string pointerMode,
             bool twinStick, Func<(double X, double Y)>? readAimOrigin, Action changed,
-            Action restoreTouchControls, Action? requestPause, InputProfile inputProfile) : base(frame)
+            Action restoreTouchControls, Action? requestPause, InputProfile inputProfile, Action<string>? requestUtility = null) : base(frame)
         {
             this.bindings = bindings;
             this.inputProfile = inputProfile;
             this.renderView = renderView;
             this.pointerMode = pointerMode;
             this.twinStick = twinStick;
+            scene = twinStick ? TouchScene.Menu : TouchScene.Gameplay;
             this.readAimOrigin = readAimOrigin;
             this.changed = changed;
             this.restoreTouchControls = restoreTouchControls;
-            this.requestPause = requestPause;
+            this.requestPause = requestPause; this.requestUtility = requestUtility;
             BackgroundColor = UIColor.Clear;
             MultipleTouchEnabled = true;
             AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight;
@@ -568,19 +635,25 @@ internal sealed class GameControls : IDisposable
 
         private void UpdateVisibility()
         {
-            movement.Hidden = !controlsVisible || !Gameplay || Removed(MoveStick);
-            aim.Hidden = !controlsVisible || !Gameplay || !twinStick || Removed(AimStick);
-            aimMode.Hidden = aim.Hidden || Removed(AimMode);
+            movement.Hidden = !controlsVisible || (!Gameplay && !InventoryEnabled(MoveStick)) || Removed(MoveStick);
+            aim.Hidden = !controlsVisible || (!Gameplay && !InventoryEnabled(AimStick)) || !twinStick || Removed(AimStick);
+            aimMode.Hidden = !controlsVisible || !twinStick || Removed(AimMode) || (!Gameplay && !InventoryEnabled(AimMode));
             pause.Hidden = !controlsVisible || Removed(Pause) || requestPause is null ||
-                scene is not (TouchScene.Gameplay or TouchScene.Inventory or TouchScene.Options);
+                !(Gameplay || scene == TouchScene.Options || InventoryEnabled(Pause));
             pause.Text = scene == TouchScene.Options ? "Back" : "Pause";
             foreach (var (id, button) in customButtons)
-                button.Hidden = !controlsVisible || Removed(id);
+                button.Hidden = !controlsVisible || scene == TouchScene.Menu || Removed(id) ||
+                    (CustomControls.IsPocket(inputProfile.Get("ControlStyle")) && scene == TouchScene.Inventory && placements.FirstOrDefault(x => x.Id == id)?.ShowWhenInventory == false);
             for (var index = 0; index < buttons.Length; index++)
                 buttons[index].Hidden = !controlsVisible || Removed(ActionIds[index]) ||
                     (!customBindings.ContainsKey(ActionIds[index]) && bindings[ActionIds[index]] == 0) ||
-                    (!Gameplay && (scene != TouchScene.Inventory || ActionIds[index] != "Inventory"));
+                    (!Gameplay && !InventoryEnabled(ActionIds[index]));
         }
+
+        private bool InventoryEnabled(string id) => scene == TouchScene.Inventory &&
+            (CustomControls.IsPocket(inputProfile.Get("ControlStyle"))
+                ? placements.FirstOrDefault(x => x.Id == id)?.ShowWhenInventory == true
+                : id is "Inventory" or "Pause");
 
         private bool Removed(string id) => placements.Any(x => x.Id == id && x.Hidden);
 
@@ -597,9 +670,10 @@ internal sealed class GameControls : IDisposable
             customButtons.Clear(); customBindings.Clear();
             var pocket = CustomControls.IsPocket(inputProfile.Get("ControlStyle"));
             var stored = inputProfile.Get(CustomControls.StorageKey(inputProfile.Get("ControlStyle")));
-            placements = pocket && stored.Length == 0 ? CustomControls.PocketDefaults() : CustomControls.Read(stored);
+            placements = pocket ? CustomControls.PocketLayout(stored) : CustomControls.Read(stored);
             foreach (var item in placements)
             {
+                if (item.Binding.Length == 0 && item.Action.Length > 0) customBindings[item.Id] = [];
                 if (item.Binding.Length > 0)
                 {
                     try { customBindings[item.Id] = Hotkey.Parse(item.Binding, SdlInput.Parse); }
@@ -696,7 +770,9 @@ internal sealed class GameControls : IDisposable
             if (!bounds.Contains(location))
                 return null;
             // Keep the hotbar and top-row HUD tappable in Aim only mode.
-            return twinStick && Gameplay && location.Y - bounds.Y < bounds.Height * 0.14
+            return twinStick && Gameplay && (location.Y - bounds.Y < bounds.Height * 0.14 ||
+                (CustomControls.IsPocket(inputProfile.Get("ControlStyle")) && PocketGameBridge.HitHotbar(
+                    (double)((location.X - bounds.X) / bounds.Width), (double)((location.Y - bounds.Y) / bounds.Height))))
                 ? HudPointer : Pointer;
         }
 
@@ -758,9 +834,15 @@ internal sealed class GameControls : IDisposable
                         pendingInventoryRightTap |= press.RightClick;
                     }
                 }
-                if (contact.Target == Pause && pause.Frame.Contains(point))
+                var releasedControl = placements.FirstOrDefault(x => x.Id == contact.Target);
+                if (releasedControl is not null && Widget(contact.Target)?.Frame.Contains(point) == true)
+                {
+                    if (releasedControl.Action is "ShowKeyboard" or "EditControls" or "Pause") requestUtility?.Invoke(releasedControl.Action);
+                    if (releasedControl.Action == "AimMode") { aimAndUse = !aimAndUse; aimMode.Text = aimAndUse ? "Aim + use" : "Aim only"; }
+                }
+                if (contact.Target == Pause && string.IsNullOrEmpty(releasedControl?.Action) && pause.Frame.Contains(point))
                     requestPause?.Invoke();
-                if (contact.Target == AimMode && aimMode.Frame.Contains(point))
+                if (contact.Target == AimMode && string.IsNullOrEmpty(releasedControl?.Action) && aimMode.Frame.Contains(point))
                 {
                     aimAndUse = !aimAndUse;
                     aimMode.Text = aimAndUse ? "Aim + use" : "Aim only";
@@ -784,9 +866,9 @@ internal sealed class GameControls : IDisposable
         {
             if (CustomControls.IsPocket(inputProfile.Get("ControlStyle")))
                 foreach (var item in placements.Where(x => x.UseArtwork && x.Id != MoveStick && x.Id != AimStick))
-                    if (Widget(item.Id) is { } widget) ControlAppearance.UpdateState(widget, CGPoint.Empty, contacts.Values.Any(x => x.Target == item.Id));
-            movement.SetDirection(Direction(MoveStick, movement));
-            aim.SetDirection(Direction(AimStick, aim));
+                    if (Widget(item.Id) is { } widget) ControlAppearance.UpdateState(widget, CGPoint.Empty, contacts.Values.Any(x => x.Target == item.Id), aimAndUse);
+            movement.SetDirection(Direction(MoveStick, movement), aimAndUse);
+            aim.SetDirection(Direction(AimStick, aim), aimAndUse);
         }
 
         private CGPoint Direction(string target, Stick stick)
@@ -905,6 +987,7 @@ internal sealed class GameControls : IDisposable
             private readonly UIView thumb;
             private readonly UILabel caption;
             private CGPoint direction;
+            private bool aimAndUse = true;
 
             public Stick(string text)
             {
@@ -939,11 +1022,11 @@ internal sealed class GameControls : IDisposable
                 return new CGPoint(x / reach, y / reach);
             }
 
-            public void SetDirection(CGPoint value)
+            public void SetDirection(CGPoint value, bool use)
             {
-                if (direction == value)
+                if (direction == value && aimAndUse == use)
                     return;
-                direction = value;
+                direction = value; aimAndUse = use;
                 PositionThumb();
             }
 
@@ -959,7 +1042,7 @@ internal sealed class GameControls : IDisposable
 
             private void PositionThumb()
             {
-                if (ControlStyle?.UseArtwork == true) ControlAppearance.UpdateState(this, direction, direction != CGPoint.Empty);
+                if (ControlStyle?.UseArtwork == true) ControlAppearance.UpdateState(this, direction, direction != CGPoint.Empty, aimAndUse);
                 var diameter = Bounds.Width * 0.37f;
                 var travel = (Bounds.Width - diameter) * 0.46f;
                 thumb.Frame = new CGRect(Bounds.GetMidX() - diameter / 2 + direction.X * travel,

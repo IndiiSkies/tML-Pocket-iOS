@@ -8,6 +8,8 @@ internal sealed record ControlPlacement
     public string Id { get; set; } = "";
     public string Label { get; set; } = "";
     public string Binding { get; set; } = "";
+    public string Action { get; set; } = "";
+    public bool ShowWhenInventory { get; set; } = true;
     public double X { get; set; } = .5;
     public double Y { get; set; } = .5;
     public bool Hidden { get; set; }
@@ -31,7 +33,7 @@ internal static class CustomControls
 
     // Native port of Pocket controls-editor.tsx defaultControls / controlBounds.
     // Only actions supplied by our existing SDL input path are included.
-    public static List<ControlPlacement> PocketDefaults()
+    public static List<ControlPlacement> PocketDefaults(bool simple = false)
     {
         const double width = 1920, height = 1080, scale = 1.8;
         var left = Math.Max(width * .19, 166 * scale + 9 * scale);
@@ -51,13 +53,38 @@ internal static class CustomControls
         Add("custom:grapple", "Grapple", "E", right - 106 * scale, stickY - 84 * scale, 64 * scale, true);
         Add("custom:mount", "Mount", "R", right + 126 * scale, stickY + 7 * scale, 48 * scale, true);
         Add("custom:smart-cursor", "Smart cursor", "Left Ctrl", right + 104 * scale, stickY + 80 * scale, 48 * scale, true);
+        if (!simple)
+        {
+            Add("custom:mana", "Mana", "J", left + 128 * scale, stickY + 7 * scale, 48 * scale, true);
+            Add("custom:buff", "Buff", "B", left + 106 * scale, stickY + 80 * scale, 48 * scale, true);
+        }
+        Add("custom:keyboard", "Keyboard", "", 75, 245, 64, true);
+        items[^1].Action = "ShowKeyboard"; items[^1].ShowWhenInventory = true;
+        Add("custom:editor", "Controls", "", 75, 330, 64, true);
+        items[^1].Action = "EditControls"; items[^1].ShowWhenInventory = true;
+        Add("custom:chat", "Chat", "Return", width - 215, 60, 64, true);
+        Add("custom:minimap", "Map style", "Tab", width - 138, 60, 64, true);
         return items;
         void Add(string id, string label, string binding, double x, double y, double size, bool custom = false)
         {
             var normalized = Normalize(x, y, 0, 0, width, height, size, size);
             items.Add(new ControlPlacement { Id = id, Label = label, Binding = binding, Custom = custom,
-                X = normalized.X, Y = normalized.Y, Width = size / height, Height = size / height });
+                X = normalized.X, Y = normalized.Y, Width = size / height, Height = size / height, ShowWhenInventory = id is "Inventory" or "Pause" });
         }
+    }
+
+    public static List<ControlPlacement> PocketLayout(string json)
+    {
+        if (json.Length == 0) return PocketDefaults();
+        var saved = Read(json);
+        if (!json.Contains("\"ShowWhenInventory\"", StringComparison.Ordinal))
+            foreach (var item in saved.Where(x => !x.Custom)) item.ShowWhenInventory = item.Id is "Inventory" or "Pause";
+        // Add the previously omitted toolbar/actions to recognizable old defaults.
+        // Never replace positions, bindings or explicitly hidden controls.
+        if (new[] { "Move stick", "Aim stick", "Jump", "custom:grapple" }.All(id => saved.Any(x => x.Id == id)))
+            foreach (var item in PocketDefaults().Where(x => new[] { "custom:mana", "custom:buff", "custom:keyboard", "custom:editor", "custom:chat", "custom:minimap" }.Contains(x.Id)))
+                if (!saved.Any(x => x.Id == item.Id)) saved.Add(item);
+        return saved;
     }
 
     public static List<ControlPlacement> Read(string json)
@@ -66,7 +93,7 @@ internal static class CustomControls
         {
             var items = JsonSerializer.Deserialize(json, CustomControlsJsonContext.Default.ListControlPlacement);
             return (items ?? []).Where(x => x is not null && !string.IsNullOrWhiteSpace(x.Id))
-                .Select(x => x with { X = Clamp(x.X), Y = Clamp(x.Y), Label = x.Label ?? x.Id, Binding = x.Binding ?? "",
+                .Select(x => x with { X = Clamp(x.X), Y = Clamp(x.Y), Label = x.Label ?? x.Id, Binding = x.Binding ?? "", Action = x.Action ?? "",
                     Width = Dimension(x.Width), Height = Dimension(x.Height), Opacity = double.IsFinite(x.Opacity) ? Math.Clamp(x.Opacity, .05, 1) : .35,
                     Shape = x.Shape == "RECTANGLE" ? "RECTANGLE" : "CIRCLE", Background = Color(x.Background, "2A2A2A"), Foreground = Color(x.Foreground, "FFFFFF") })
                 .GroupBy(x => x.Id, StringComparer.Ordinal).Select(x => x.Last()).ToList();
@@ -128,5 +155,6 @@ internal static class Hotkey
 }
 
 [JsonSerializable(typeof(List<ControlPlacement>))]
+[JsonSerializable(typeof(PocketEditorPayload))]
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
 internal partial class CustomControlsJsonContext : JsonSerializerContext { }

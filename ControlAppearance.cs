@@ -10,7 +10,7 @@ internal static class ControlAppearance
     private static extern void ApplyArtwork(IntPtr view, [MarshalAs(UnmanagedType.LPUTF8Str)] string id, [MarshalAs(UnmanagedType.LPUTF8Str)] string label);
     [DllImport("__Internal", EntryPoint = "ral_control_skin_state")]
     private static extern void State(IntPtr view, double x, double y, int pressed);
-    public static void UpdateState(UIView view, CGPoint direction, bool pressed) => State(view.Handle, (double)direction.X, (double)direction.Y, pressed ? 1 : 0);
+    public static void UpdateState(UIView view, CGPoint direction, bool pressed, bool aimAndUse = true) => State(view.Handle, (double)direction.X, (double)direction.Y, (pressed ? 1 : 0) | (aimAndUse ? 2 : 0));
 
     public static CGSize Size(ControlPlacement item, CGSize fallback, CGSize viewport)
     {
@@ -25,7 +25,7 @@ internal static class ControlAppearance
         {
             view.BackgroundColor = UIColor.Clear; view.Layer.BorderWidth = 0; view.Layer.CornerRadius = 0;
             foreach (var label in view.Subviews.OfType<UILabel>().Concat(view is UILabel ownLabel ? [ownLabel] : Array.Empty<UILabel>())) label.TextColor = UIColor.Clear;
-            ApplyArtwork(view.Handle, item.Id, item.Label);
+            ApplyArtwork(view.Handle, PocketControlActions.Artwork(item), item.Label);
             return;
         }
         view.ViewWithTag(0x504353)?.RemoveFromSuperview();

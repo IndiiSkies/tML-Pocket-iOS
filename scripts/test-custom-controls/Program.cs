@@ -26,11 +26,23 @@ Console.WriteLine("PASS: hotkey chords, special keys, invalid input, persistence
 Check(CustomControls.StorageKey("Original controls") == "CustomControls", "original storage key changed");
 Check(CustomControls.StorageKey("Pocket controls") != CustomControls.StorageKey("Original controls"), "layouts must have independent storage");
 var pocket = CustomControls.PocketDefaults();
-Check(pocket.Count == 13 && pocket.Select(x => x.Id).Distinct().Count() == pocket.Count, "Pocket defaults incomplete or duplicate");
-Check(pocket.Where(x => x.Custom).All(x => x.Binding.Length > 0), "Pocket custom buttons need real bindings");
+Check(pocket.Count == 19 && pocket.Select(x => x.Id).Distinct().Count() == pocket.Count, "Pocket defaults incomplete or duplicate");
+Check(pocket.Where(x => x.Custom).All(x => (x.Binding.Length > 0 || x.Action is "ShowKeyboard" or "EditControls")), "Pocket custom buttons need real bindings or supported native actions");
 Check(pocket.All(x => x.UseArtwork), "Pocket skin should be enabled by default");
 var styled = pocket[0] with { UseArtwork = false, Width = .2, Height = .3, Shape = "RECTANGLE", Opacity = .7, Background = "112233", Foreground = "ABCDEF" };
 Check(CustomControls.Read(CustomControls.Write([styled])).Single() == styled, "Pocket appearance did not round-trip");
 var repaired = CustomControls.Read("[{\"Id\":\"a\",\"Width\":99,\"Height\":-2,\"Opacity\":2,\"Background\":\"invalid\",\"Foreground\":null,\"Shape\":\"bad\"}]").Single();
 Check(repaired.Width == .6 && repaired.Height == 0 && repaired.Opacity == 1 && repaired.Background == "2A2A2A" && repaired.Foreground == "FFFFFF" && repaired.Shape == "CIRCLE", "invalid appearance was not normalized");
 Console.WriteLine("PASS: independent Original/Pocket layouts, Pocket defaults and appearance persistence/validation");
+
+var oldLayout = pocket.Take(13).Select(x => x with { X = .123, Binding = x.Binding }).ToList();
+var migrated = CustomControls.PocketLayout(CustomControls.Write(oldLayout));
+Check(migrated.Count == 19 && migrated[0].X == .123, "new actions must not reset old positions");
+var hiddenKeyboard = migrated.Single(x => x.Action == "ShowKeyboard"); hiddenKeyboard.Hidden = true;
+Check(CustomControls.PocketLayout(CustomControls.Write(migrated)).Count == 19 && CustomControls.PocketLayout(CustomControls.Write(migrated)).Single(x => x.Action == "ShowKeyboard").Hidden, "migration must preserve hidden controls");
+Check(PocketControlActions.All.Select(x => x.Id).Distinct().Count() == PocketControlActions.All.Length, "duplicate action IDs");
+Check(!PocketControlActions.All.Single(x => x.Id == "Loadout1").Supported, "1.3 must not expose loadout hooks");
+Console.WriteLine("PASS: additive layout migration, native actions and unsupported-action gating");
+
+if (args.Length > 0)
+    File.WriteAllText(args[0], System.Text.Json.JsonSerializer.Serialize(new PocketEditorPayload(CustomControls.PocketDefaults(), CustomControls.PocketDefaults(true), CustomControls.PocketDefaults(), PocketControlActions.All), CustomControlsJsonContext.Default.PocketEditorPayload));
