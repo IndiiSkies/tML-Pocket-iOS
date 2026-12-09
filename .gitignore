@@ -1,7 +1,18 @@
+# Private debug inputs, staged game copies, backups and build output
 .artifacts/
 bin/
 /dist/
 obj/
+
+# Keep copied debug packages/game payloads local even outside the build folders
+*.ipa
+*.ipa.pending
+*debug*.zip
+preview-base*.zip
+/BundledGames/
+/Payload/
+reference/**/node_modules/
+reference/**/dist/
 *.user
 
 # Local Netlify folder
@@ -11,3 +22,6 @@ helper/native/build/
 helper/native/dist/
 website/node_modules/
 website
+
+# Generated Python bytecode
+__pycache__/

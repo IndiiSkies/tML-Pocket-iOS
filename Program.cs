@@ -41,7 +41,7 @@ public sealed class LauncherSceneDelegate : UIResponder, IUIWindowSceneDelegate
 
         Window = new UIWindow(windowScene)
         {
-            RootViewController = new UINavigationController(new LibraryViewController())
+            RootViewController = new UINavigationController(new PocketLauncherViewController())
         };
         Window.MakeKeyAndVisible();
     }

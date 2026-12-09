@@ -51,6 +51,8 @@ def sign_for_sideloading(app):
         shutil.rmtree(signature)
     for library in sorted(app.rglob('*.dylib')):
         subprocess.run(['codesign', '--force', '--sign', '-', '--timestamp=none', str(library)], check=True)
+    for framework in sorted(app.rglob('*.framework'), key=lambda path: len(path.parts), reverse=True):
+        subprocess.run(['codesign', '--force', '--sign', '-', '--timestamp=none', str(framework)], check=True)
     entitlements = app.parent.parent / 'sideload.entitlements'
     entitlements.write_bytes(plistlib.dumps({
         'get-task-allow': True,
@@ -81,9 +83,38 @@ def main():
     parser.add_argument('--app', type=Path)
     parser.add_argument('--game-source', type=Path)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--debug-bundled', action='store_true', help='Package an app already containing the pinned local Terraria 1.3 debug payload (JITless or dual runtime)')
     args = parser.parse_args()
     if args.verify_input:
         verify_input(args.verify_input)
+        return
+    if args.debug_bundled:
+        if not args.app or not args.output:
+            parser.error('--debug-bundled requires --app and --output')
+        channels = json.loads((ROOT / 'scripts/launcher-channels.json').read_text())['preview']
+        info = plistlib.loads((args.app / 'Info.plist').read_bytes())
+        if info['CFBundleIdentifier'] != channels['bundle_id'] or info['CFBundleDisplayName'] != channels['name']:
+            raise ValueError('Debug packages must retain the private Preview identity')
+        if not (args.app / 'BundledGames/tModLoader-1.3/tModLoader.Legacy.exe').is_file():
+            raise ValueError('Build with the pinned local debug game payload first')
+        args.output.mkdir(parents=True, exist_ok=True)
+        output = args.output / f"tModLoader-Preview-{info['CFBundleShortVersionString']}-{info['CFBundleVersion']}-swiftui-debug-bundled.ipa"
+        if output.exists():
+            raise FileExistsError(f'Refusing to overwrite an existing debug artifact: {output}')
+        with tempfile.TemporaryDirectory(prefix='ral-debug-preview-') as temporary:
+            app = Path(temporary) / 'Payload' / args.app.name
+            app.parent.mkdir()
+            shutil.copytree(args.app, app)
+            pending = output.with_suffix('.ipa.pending')
+            if pending.exists():
+                raise FileExistsError(pending)
+            try:
+                package(app, pending)
+                subprocess.run([sys.executable, str(ROOT / 'scripts/verify-legacy-baseline.py'), str(pending)], check=True)
+                pending.replace(output)
+            finally:
+                pending.unlink(missing_ok=True)
+        print('Packaged private bundled debug Preview:', output)
         return
     if not all((args.app, args.game_source, args.output)):
         parser.error('Provide --app, --game-source and --output')

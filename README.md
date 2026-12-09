@@ -1,4 +1,4 @@
-> **Replace-parent integration:** This branch uses RotatingartLauncher as the active iOS app. Pocket launcher sources are retained for future porting only. See [integration notes](docs/replace-parent-integration.md).
+> **Replace-parent integration:** RotatingartLauncher remains the active runtime, with a native SwiftUI recreation of Pocket's launcher. Supported actions use our existing backend; missing features display `[not implemented]`. See [native launcher notes](docs/swiftui-launcher.md) and [merge provenance](docs/replace-parent-integration.md).
 
 # Ather2D for iOS
 

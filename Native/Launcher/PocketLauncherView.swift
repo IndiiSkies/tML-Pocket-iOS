@@ -1,0 +1,700 @@
+import SwiftUI
+
+private extension Color {
+    init(hex: UInt32) {
+        self.init(red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
+    }
+}
+
+// Values mirror reference/pocket-launcher/ui/launcher/src/styles/tml-theme.css.
+private struct PocketPalette {
+    let light: Bool
+    var bg: Color { Color(hex: light ? 0xe4ecf8 : 0x131b37) }
+    var surface: Color { Color(hex: light ? 0xf6f9ff : 0x212b4f) }
+    var nav: Color { Color(hex: light ? 0xeef4fd : 0x171f3e) }
+    var text: Color { Color(hex: light ? 0x1d2a47 : 0xe9edff) }
+    var muted: Color { Color(hex: light ? 0x53648a : 0xbec9ee) }
+    var line: Color { Color(hex: light ? 0xb7c5df : 0x465889) }
+    var edge: Color { Color(hex: light ? 0x8b9bb6 : 0x090e21) }
+    var control: Color { Color(hex: light ? 0xe3ebf9 : 0x354881) }
+    var accent: Color { Color(hex: light ? 0x4369a6 : 0xa9c6ff) }
+    var launch: Color { Color(hex: light ? 0xa8c4ed : 0x495eab) }
+}
+
+private enum Destination: String, CaseIterable {
+    case home = "Home", games = "Games", mods = "Mods", controls = "Controls", settings = "Settings"
+    var icon: String {
+        switch self {
+        case .home: return "line.3.horizontal"
+        case .games: return "gamecontroller"
+        case .mods: return "rectangle.split.1x2"
+        case .controls: return "slider.horizontal.3"
+        case .settings: return "gearshape"
+        }
+    }
+}
+
+struct PocketLauncherView: View {
+    @ObservedObject var model: LauncherModel
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("PocketLauncher.theme") private var theme = "System"
+    @AppStorage("PocketLauncher.motion") private var motion = true
+    @State private var page: Destination = .home
+    @State private var homeTab = "Dashboard"
+    @State private var gameTab = "Terraria"
+    @State private var modTab = "Installed"
+    @State private var settingTab = "Appearance"
+    @State private var query = ""
+    @State private var sheet: String?
+    @State private var binding: LauncherSetting?
+    @State private var bindingText = ""
+    @Namespace private var navigation
+
+    private var palette: PocketPalette { PocketPalette(light: theme == "Light" || (theme == "System" && scheme == .light)) }
+    private var selected: LauncherGame? { model.selected }
+    private var hasBundledPreview: Bool { !model.state.bundledPreviewID.isEmpty }
+    private var hasTerraria: Bool { hasBundledPreview || model.state.games.contains(where: { !$0.prepared && $0.terraria }) }
+    private var readyCount: Int {
+        (hasTerraria ? 1 : 0) +
+        (model.state.games.contains(where: { $0.prepared }) ? 1 : 0) + 1
+    }
+    private var settingsTabs: [String] { ["Appearance", "Game & runtime", "Rendering", "Touch & input", "Patches", "Storage & downloads", "About"] }
+
+    var body: some View {
+        GeometryReader { size in
+            let portrait = size.size.width <= 480
+            ZStack {
+                background
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        if !portrait { navigationBar(portrait: false).frame(width: 76) }
+                        VStack(spacing: 0) {
+                            header(inlineTabs: !portrait)
+                            if portrait { tabs }
+                            ScrollView {
+                                pageContent(wide: size.size.width > 640)
+                                    .padding(.horizontal, portrait ? 12 : 20)
+                                    .padding(.vertical, 10)
+                                    .frame(maxWidth: 1280)
+                                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                            }
+                            .id(page)
+                            if page == .home { launchDock(portrait: portrait) }
+                        }
+                    }
+                    if portrait { navigationBar(portrait: true) }
+                }
+                if model.state.launching {
+                    CampfireSplash(profile: selected?.title ?? "tModLoader preview", message: model.state.message, motion: motion)
+                        .transition(.opacity)
+                } else if model.state.busy {
+                    palette.bg.opacity(0.75).ignoresSafeArea()
+                    VStack(spacing: 14) {
+                        ProgressView().tint(palette.accent)
+                        Text(model.state.message.isEmpty ? "Please wait…" : model.state.message)
+                            .font(.callout)
+                    }.padding(28).background(palette.surface, in: RoundedRectangle(cornerRadius: 6))
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+            }
+            .foregroundStyle(palette.text)
+            .font(.system(size: 13))
+            .tint(palette.accent)
+            .animation(motion && !reduceMotion ? .easeInOut(duration: 0.2) : nil, value: page)
+            .animation(motion && !reduceMotion ? .easeInOut(duration: 0.2) : nil, value: model.state.launching)
+        }
+        .preferredColorScheme(model.state.launching ? .dark : theme == "System" ? nil : theme == "Light" ? .light : .dark)
+        .sheet(isPresented: Binding(get: { sheet != nil }, set: { if !$0 { sheet = nil } })) { sheetContent }
+        .alert("Edit \(binding?.title ?? "binding")", isPresented: Binding(get: { binding != nil }, set: { if !$0 { binding = nil } })) {
+            TextField("Key name or mouse button", text: $bindingText)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Cancel", role: .cancel) { binding = nil }
+            Button("Save") {
+                if let setting = binding { model.send("setting", id: setting.id, value: bindingText) }
+                binding = nil
+            }
+        } message: {
+            Text(binding?.id == "RenderScale" ? "Enter 0.5–3.0 pixels per point." : "Use an SDL key name such as Space or Mouse Left. Clear to unassign.")
+        }
+        .alert("Launcher", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+            Button("OK") { model.error = nil }
+        } message: { Text(model.error ?? "") }
+    }
+
+    private var background: some View {
+        ZStack {
+            LinearGradient(colors: [palette.bg, palette.bg, palette.control.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            Canvas { context, size in
+                let stars: [(CGFloat, CGFloat, CGFloat)] = [(17,31,2),(85,104,2),(163,49,2),(132,12,1),(42,79,1),(170,115,1)]
+                for x in stride(from: CGFloat(0), to: size.width, by: 188) {
+                    for y in stride(from: CGFloat(0), to: size.height, by: 132) {
+                        for (dx,dy,w) in stars {
+                            context.fill(Path(CGRect(x: x+dx, y: y+dy, width: w, height: w)), with: .color(palette.accent.opacity(0.26)))
+                        }
+                    }
+                }
+            }.accessibilityHidden(true)
+        }.ignoresSafeArea()
+    }
+
+    private func navigationBar(portrait: Bool) -> some View {
+        Group {
+            if portrait {
+                HStack(spacing: 3) { ForEach(Destination.allCases, id: \.self) { destination in navigationItem(destination) } }
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+            } else {
+                VStack(spacing: 8) {
+                    asset("pocket-launcher.png").frame(width: 34, height: 34).padding(.bottom, 16).padding(.top, 16)
+                    ForEach(Destination.allCases, id: \.self) { destination in navigationItem(destination) }
+                    Spacer(minLength: 8)
+                }.padding(.horizontal, 8)
+            }
+        }.background(palette.nav)
+    }
+
+    private func navigationItem(_ destination: Destination) -> some View {
+        Button {
+            page = destination
+            query = ""
+        } label: {
+            VStack(spacing: 5) {
+                asset("nav-\(destination.rawValue.lowercased()).png").renderingMode(.template).frame(width: 21, height: 21)
+                Text(destination.rawValue).font(.system(size: 11, weight: .medium)).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity).frame(minHeight: 54)
+            .background {
+                if page == destination {
+                    RoundedRectangle(cornerRadius: 6).fill(palette.control)
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.accent, lineWidth: 1))
+                        .matchedGeometryEffect(id: "navigation", in: navigation)
+                }
+            }
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityIdentifier("nav.\(destination.rawValue.lowercased())")
+            .accessibilityAddTraits(page == destination ? [.isSelected] : [])
+    }
+
+    private func header(inlineTabs: Bool) -> some View {
+        HStack(spacing: 12) {
+            Text(page == .controls ? "Control management" : page.rawValue).font(.system(size: 19, weight: .bold))
+            if page == .home { asset("wordmark.png").scaledToFit().frame(width: inlineTabs ? 174 : 100, height: 28).accessibilityLabel("tML Pocket") }
+            if inlineTabs && page != .controls { tabs } else { Spacer(minLength: 0) }
+            if page == .mods {
+                Button { model.send("importMods") } label: { Label("Import", systemImage: "square.and.arrow.down") }
+                    .disabled(selected?.prepared != true || model.state.busy)
+                    .accessibilityIdentifier("mods.import")
+            }
+            Button { sheet = "Help" } label: { Image(systemName: "info.circle").font(.system(size: 19)) }
+                .frame(width: 44, height: 44).accessibilityLabel("Page help")
+            VStack(spacing: 3) {
+                Image(systemName: "arrow.down.to.line").font(.system(size: 19))
+                Text("[not implemented]").font(.system(size: 7))
+            }.frame(width: 66, height: 44).foregroundStyle(palette.muted)
+                .accessibilityElement(children: .ignore).accessibilityLabel("Downloads [not implemented]")
+        }.padding(.horizontal, 20).frame(minHeight: 48)
+            .overlay(alignment: .bottom) { palette.edge.frame(height: 1) }
+    }
+
+    @ViewBuilder private var tabs: some View {
+        switch page {
+        case .home: tabStrip(["Dashboard", "Profile overview"], selection: $homeTab, trailing: "Updates")
+        case .games: tabStrip(["Terraria", "tModLoader"], selection: $gameTab)
+        case .mods: tabStrip(["Installed", "Download", "Mod packs"], selection: $modTab)
+        case .settings: tabStrip(settingsTabs, selection: $settingTab)
+        case .controls: EmptyView()
+        }
+    }
+
+    private func tabStrip(_ items: [String], selection: Binding<String>, trailing: String? = nil) -> some View {
+        HStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 20) {
+                    ForEach(items, id: \.self) { item in
+                        Button { selection.wrappedValue = item } label: {
+                            Text(item).font(.system(size: 13, weight: selection.wrappedValue == item ? .semibold : .regular))
+                                .foregroundStyle(selection.wrappedValue == item ? palette.accent : palette.muted)
+                                .padding(.vertical, 14)
+                                .overlay(alignment: .bottom) {
+                                    if selection.wrappedValue == item { palette.accent.frame(height: 2) }
+                                }
+                        }.buttonStyle(.plain).accessibilityAddTraits(selection.wrappedValue == item ? [.isSelected] : [])
+                    }
+                }.padding(.horizontal, 20)
+            }
+            if let trailing {
+                Text("\(trailing)\n[not implemented]").font(.system(size: 9)).foregroundStyle(palette.muted)
+                    .padding(.trailing, 12).fixedSize(horizontal: true, vertical: false)
+            }
+        }.overlay(alignment: .bottom) { palette.line.opacity(0.5).frame(height: 1) }
+    }
+
+    @ViewBuilder private func pageContent(wide: Bool) -> some View {
+        switch page {
+        case .home:
+            if homeTab == "Profile overview" { overview } else { dashboard(wide: wide) }
+        case .games: gamesPage(wide: wide)
+        case .mods: modsPage
+        case .controls: controlsPage
+        case .settings: settingsPage
+        }
+    }
+
+    private func dashboard(wide: Bool) -> some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: wide ? 2 : 1)
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+            panel {
+                VStack(spacing: 0) {
+                    ZStack(alignment: .bottomLeading) {
+                        GeometryReader { cover in
+                            asset("forest.webp").scaledToFill()
+                                .frame(width: cover.size.width, height: cover.size.height).clipped()
+                        }.frame(height: wide ? 180 : 140)
+                        LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom)
+                        HStack(alignment: .bottom) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Game setup").font(.system(size: 12))
+                                Text("tModLoader").font(.system(size: 34, weight: .semibold)).tracking(-1.2)
+                            }
+                            Spacer()
+                            Text("\(readyCount) / 3 ready")
+                                .font(.system(size: 11)).padding(6).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 4))
+                        }.foregroundStyle(.white).padding(16)
+                    }.frame(height: wide ? 180 : 140)
+                    setupRow("Terraria", detail: hasBundledPreview ? "Terraria 1.3 · bundled for debugging" : hasTerraria ? "Imported game folder" : "Add your own game folder", image: "terraria.png", ready: hasTerraria) { page = .games; gameTab = "Terraria" }
+                    setupRow("tModLoader", detail: model.state.games.first(where: { $0.prepared })?.title ?? "Import a prepared game folder", image: "tmodloader.png", ready: model.state.games.contains(where: { $0.prepared })) { page = .games; gameTab = "tModLoader" }
+                    setupRow("Runtime", detail: model.state.jitAvailable ? "\(model.state.runtime) · JIT \(model.state.jitEnabled ? "enabled" : "disabled")" : "JITless runtime", symbol: "cpu", ready: true) { page = .settings; settingTab = "Game & runtime" }
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Shortcuts").font(.system(size: 14, weight: .semibold))
+                    Spacer()
+                    Text("Customize [not implemented]").font(.system(size: 10)).foregroundStyle(palette.muted)
+                }.frame(minHeight: 28)
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                    tool("Mod management", detail: "Import local mod files", icon: "puzzlepiece.extension") { page = .mods; modTab = "Installed" }
+                    tool("Get mods", detail: "[not implemented]", icon: "arrow.down.to.line", available: false)
+                    tool("Control management", detail: "Bindings & input", icon: "slider.horizontal.3") { page = .controls }
+                    tool("Game directory", detail: "Resources & saves", icon: "folder") { page = .settings; settingTab = "Storage & downloads" }
+                }
+            }
+        }
+    }
+
+    private var overview: some View {
+        panel {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Configuration overview").font(.headline)
+                        Text(selected?.title ?? "No game version installed").foregroundStyle(palette.muted)
+                    }
+                    Spacer()
+                    Button("Manage ›") { page = .games }
+                }
+                HStack(spacing: 24) {
+                    VStack(alignment: .leading, spacing: 8) { Text("[not implemented]"); Text("Enabled mods").foregroundStyle(palette.muted) }
+                    Button { page = .controls } label: { VStack(spacing: 8) { Image(systemName: "slider.horizontal.3"); Text("Control management") } }
+                    VStack(alignment: .leading, spacing: 8) { Text("[not implemented]"); Text("Download tasks").foregroundStyle(palette.muted) }
+                }.font(.system(size: 12))
+            }.padding(20)
+        }
+    }
+
+    private func gamesPage(wide: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Text(gameTab == "Terraria" ? "Terraria game management" : "tModLoader versions").font(.headline)
+                Spacer()
+                Button { model.send("refresh") } label: { Image(systemName: "arrow.clockwise") }.frame(width: 44, height: 44).accessibilityLabel("Refresh library")
+                action("Import folder", icon: "plus", type: "importFolder")
+            }
+            if gameTab == "Terraria" {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: wide ? 3 : 1), spacing: 12) {
+                    ForEach(["Steam", "GOG", "Terraria PE"], id: \.self) { edition in
+                        panel {
+                            VStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 16) {
+                                    HStack(spacing: 10) {
+                                        asset(edition == "Steam" ? "steam.png" : edition == "GOG" ? "gog.png" : "terraria.png").scaledToFit().frame(width: 38, height: 38)
+                                        Text(edition).font(.system(size: 25, weight: .bold))
+                                        Spacer(minLength: 0)
+                                    }
+                                    HStack {
+                                        Text("Not installed").font(.caption).foregroundStyle(palette.muted)
+                                        Spacer(minLength: 4)
+                                        Text("Install\n[not implemented]").font(.system(size: 10)).multilineTextAlignment(.center)
+                                    }
+                                }.padding(14).frame(maxWidth: .infinity, minHeight: 110).background(palette.control.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
+                                editionAction(edition == "Terraria PE" ? "Convert assets" : "Sign in to \(edition)", icon: edition == "Terraria PE" ? "lock" : "rectangle.portrait.and.arrow.right", tint: edition == "GOG" ? Color(hex: 0x624780) : Color(hex: 0x305c7f))
+                                editionAction("Local import", icon: "folder", tint: palette.bg.opacity(0.4))
+                            }.padding(8)
+                        }
+                    }
+                }
+            } else {
+                panel {
+                    VStack(spacing: 0) {
+                        unavailable("Download official releases", detail: "Release catalog")
+                        unavailable("Import release ZIP", detail: "Use Import folder for an already prepared game")
+                    }
+                }
+            }
+            HStack {
+                Text("Imported games").font(.headline)
+                Spacer()
+                Text("\(model.state.games.count) installed").foregroundStyle(palette.muted)
+            }
+            if model.state.games.isEmpty {
+                empty("No imported games", icon: "gamecontroller", detail: "Import a folder containing the executable and its content.")
+            } else {
+                panel {
+                    VStack(spacing: 0) {
+                        ForEach(model.state.games) { game in
+                            HStack(spacing: 12) {
+                                asset(game.prepared ? "tmodloader.png" : "terraria.png").frame(width: 42, height: 42)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(game.title).font(.system(size: 14, weight: .semibold))
+                                    Text(game.folder).font(.system(size: 11)).foregroundStyle(palette.muted)
+                                }
+                                Spacer(minLength: 8)
+                                Button { model.send("select", id: game.id) } label: {
+                                    Label(game.id == model.state.selectedID ? "Selected" : "Use", systemImage: game.id == model.state.selectedID ? "checkmark.circle.fill" : "circle")
+                                }.accessibilityIdentifier("game.select.\(game.id)")
+                            }.padding(16)
+                            Divider().overlay(palette.line)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var modsPage: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if modTab == "Installed" {
+                HStack { Text("Mods").font(.headline); Spacer(); Text("Resources [not implemented]").font(.caption).foregroundStyle(palette.muted) }
+                panel {
+                    HStack { Image(systemName: "magnifyingglass"); Text("Search by name or author [not implemented]").foregroundStyle(palette.muted); Spacer() }.padding(16)
+                }
+                empty("Installed mod management [not implemented]", icon: "puzzlepiece.extension", detail: "Import .tmod files, then enable them in the game's Mods menu. The launcher does not yet read metadata or manage enable lists.")
+                action("Import mod files", icon: "square.and.arrow.down", type: "importMods", enabled: selected?.prepared == true)
+                if selected?.prepared != true { Text("Select a prepared tModLoader game first.").foregroundStyle(palette.muted) }
+                panel {
+                    VStack(spacing: 0) {
+                        unavailable("Enable / disable / remove", detail: "Mod management")
+                        unavailable("Dependencies & updates", detail: "Mod metadata")
+                        unavailable("Filter & sort", detail: "Installed catalog")
+                    }
+                }
+            } else if modTab == "Download" {
+                empty("Workshop [not implemented]", icon: "arrow.down.to.line", detail: "Browsing, filtering, dependency downloads and updates.")
+            } else {
+                empty("Mod packs [not implemented]", icon: "folder", detail: "Create, import, export and apply mod packs.")
+            }
+        }
+    }
+
+    private var controlsPage: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack { Text("Control layouts").font(.headline); Spacer(); Text("Import / export [not implemented]").font(.caption).foregroundStyle(palette.muted) }
+            gameSelector
+            panel {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("Current game controls", systemImage: "gamecontroller").font(.headline)
+                    Text(selected?.title ?? "Select an imported game to edit its bindings.").foregroundStyle(palette.muted)
+                    Text("The existing in-game layout editor remains available while playing.").font(.caption).foregroundStyle(palette.muted)
+                    unavailable("Launcher layout preview & editor", detail: "Visual editor")
+                }.padding(16)
+            }
+            settingsGroup("input")
+            settingsGroup("touch")
+            settingsGroup("controller")
+            panel { VStack(spacing: 0) {
+                unavailable("Control-pack library", detail: "Save, apply, copy and delete layouts")
+                unavailable("Control textures", detail: "PE / drawn artwork")
+            } }
+        }
+    }
+
+    @ViewBuilder private var settingsPage: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            switch settingTab {
+            case "Appearance":
+                Text("Appearance").font(.headline)
+                panel {
+                    VStack(spacing: 0) {
+                        HStack {
+                            settingCopy("Theme", "Launcher appearance")
+                            Picker("Theme", selection: $theme) { ForEach(["System", "Light", "Dark"], id: \.self) { Text($0) } }.labelsHidden()
+                        }.padding(16)
+                        Divider().overlay(palette.line)
+                        HStack { settingCopy("Interface", "tModLoader"); Text("Default / Liquid [not implemented]").font(.caption).foregroundStyle(palette.muted) }.padding(16)
+                        Divider().overlay(palette.line)
+                        Toggle(isOn: $motion) { settingCopy("Animations", "Respect Reduce Motion") }.padding(16)
+                        unavailable("Launcher orientation", detail: "Follows the device; all existing orientations are preserved")
+                        unavailable("Language", detail: "Translations")
+                        unavailable("Background", detail: "Custom image / video")
+                        unavailable("Loading animation", detail: "Custom GIF / WebP")
+                        unavailable("Quick tools", detail: "Customize the dashboard")
+                    }
+                }
+            case "Game & runtime":
+                gameSelector
+                panel {
+                    VStack(spacing: 0) {
+                        HStack {
+                            settingCopy("Game runtime", model.state.jitEnabled ? "JIT enabled" : "JIT disabled")
+                            Picker("Runtime", selection: Binding(get: { model.state.runtime }, set: { model.send("runtime", value: $0) })) {
+                                Text("JITless").tag("JITless")
+                                if model.state.jitAvailable { Text("JIT").tag("JIT") }
+                            }.labelsHidden().disabled(selected?.legacy != true)
+                        }.padding(16)
+                        if !model.state.jitAvailable { Text("JIT [not implemented] in this build").font(.caption).foregroundStyle(palette.muted).padding(.bottom, 12) }
+                        Text("JIT requires the existing Mac development helper to remain connected. Runtime selection applies to the selected Legacy game on its next launch.")
+                            .font(.caption).foregroundStyle(palette.muted).padding(16)
+                        unavailable("CPU scheduling", detail: "Performance-core preference")
+                        unavailable("Launch arguments", detail: "Custom parameters")
+                        unavailable("Discord presence", detail: "Rich presence")
+                        unavailable("Memory allocation", detail: "Custom process limits")
+                    }
+                }
+                settingsGroup("runtime")
+            case "Rendering":
+                gameSelector
+                settingsGroup("rendering")
+                panel { VStack(spacing: 0) {
+                    unavailable("Renderer plugins", detail: "External graphics backends")
+                    unavailable("GLES offscreen optimization", detail: "Experimental discard targets")
+                } }
+            case "Touch & input": gameSelector; settingsGroup("input"); settingsGroup("touch"); settingsGroup("controller")
+            case "Patches":
+                empty("Patch management [not implemented]", icon: "puzzlepiece", detail: "Import, enable, disable and remove optional patches. Existing compatibility behavior remains part of our runtime.")
+            case "Storage & downloads":
+                panel {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Game directory").font(.headline)
+                        Text(model.state.dataLocation).font(.system(size: 12)).textSelection(.enabled)
+                        Text("Open Files → On My iPhone/iPad → \(model.state.name). Saves and mods remain in their existing locations.").font(.caption).foregroundStyle(palette.muted)
+                        action("Import game folder", icon: "folder.badge.plus", type: "importFolder")
+                        action("Refresh library", icon: "arrow.clockwise", type: "refresh")
+                    }.padding(16)
+                }
+                panel { VStack(spacing: 0) {
+                    unavailable("File browser", detail: "Browse, move and delete")
+                    unavailable("Storage usage & cleanup", detail: "Cache management")
+                    unavailable("Download settings", detail: "Queue, concurrency and speed limits")
+                    unavailable("Export diagnostics", detail: "Launcher log export")
+                } }
+            default:
+                panel {
+                    VStack(spacing: 14) {
+                        asset("pocket-launcher.png").frame(width: 72, height: 72)
+                        Text(model.state.name).font(.title2.bold())
+                        Text(model.state.version).foregroundStyle(palette.muted)
+                        Text("Pocket launcher interface · SwiftUI\nRotatingartLauncher runtime").multilineTextAlignment(.center)
+                        action("About & licenses", icon: "info.circle", type: "about")
+                        Text("Check for updates [not implemented]").font(.caption).foregroundStyle(palette.muted)
+                    }.padding(24).frame(maxWidth: .infinity)
+                }
+            }
+        }
+    }
+
+    private var gameSelector: some View {
+        HStack {
+            Text("Game").font(.headline)
+            Spacer()
+            if model.state.games.isEmpty { Text("Import a game first").foregroundStyle(palette.muted) }
+            else {
+                Picker("Game", selection: Binding(get: { model.state.selectedID }, set: { model.send("select", id: $0) })) {
+                    ForEach(model.state.games) { Text($0.title + " · " + $0.folder).tag($0.id) }
+                }.labelsHidden()
+            }
+        }
+    }
+
+    @ViewBuilder private func settingsGroup(_ group: String) -> some View {
+        let entries = model.state.settings.filter { $0.group == group }
+        if !entries.isEmpty {
+            Text(["input": "Input", "touch": "Touch bindings", "controller": "Controller shortcuts", "rendering": "Game rendering", "runtime": "Performance" ][group] ?? group).font(.headline)
+            panel {
+                VStack(spacing: 0) {
+                    ForEach(entries) { setting in
+                        HStack(spacing: 12) {
+                            settingCopy(setting.title, "Saved for the selected game")
+                            if setting.options.isEmpty {
+                                Button(setting.value.isEmpty ? "Unassigned" : setting.value) { bindingText = setting.value; binding = setting }
+                                    .frame(minHeight: 44)
+                            } else {
+                                Picker(setting.title, selection: Binding(get: { setting.value }, set: { value in
+                                    if value == "Custom…" { bindingText = "1"; binding = setting }
+                                    else { model.send("setting", id: setting.id, value: value) }
+                                })) {
+                                    ForEach(setting.options, id: \.self) { Text($0).tag($0) }
+                                    if !setting.options.contains(setting.value) { Text(setting.value).tag(setting.value) }
+                                }.labelsHidden()
+                            }
+                        }.padding(.horizontal, 16).padding(.vertical, 6)
+                            .accessibilityIdentifier("setting.\(setting.id)")
+                        if setting.id != entries.last?.id { Divider().overlay(palette.line) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func launchDock(portrait: Bool) -> some View {
+        HStack(spacing: 12) {
+            if !portrait {
+                Button { page = .games; gameTab = "Terraria" } label: {
+                    HStack(spacing: 10) {
+                        asset("terraria.png").frame(width: 32, height: 32)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Terraria assets").font(.system(size: 12, weight: .semibold))
+                            Text("Imported game folders").font(.system(size: 10)).foregroundStyle(palette.muted)
+                        }
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                }.buttonStyle(.plain)
+                Spacer(minLength: 12)
+            }
+            Button { sheet = "Select game" } label: {
+                HStack(spacing: 10) {
+                    asset("tmodloader.png").frame(width: 36, height: 36)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(selected?.folder ?? "Not installed").font(.system(size: 10)).foregroundStyle(palette.muted).lineLimit(1)
+                        Text(selected?.title ?? "Select version").font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.65)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.caption)
+                }.padding(10).frame(minHeight: 58)
+                    .background(palette.control, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.edge, lineWidth: 2))
+            }.buttonStyle(.plain).frame(maxWidth: portrait ? .infinity : 220).accessibilityIdentifier("launch.selectGame")
+            Button {
+                if selected == nil { model.send("importFolder") }
+                else { model.send("launch") }
+            } label: {
+                Label(selected == nil ? "Prepare" : "Launch", systemImage: selected == nil ? "plus" : "play.fill")
+                    .font(.system(size: 17, weight: .bold))
+                    .frame(maxWidth: .infinity).frame(height: 58)
+                    .background(LinearGradient(colors: [palette.launch, palette.control], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.edge, lineWidth: 2))
+            }.buttonStyle(.plain).frame(maxWidth: portrait ? 150 : 180).disabled(model.state.busy).accessibilityIdentifier("launch.play")
+        }.padding(.horizontal, portrait ? 16 : 24).padding(.vertical, 12).background(palette.nav)
+    }
+
+    @ViewBuilder private var sheetContent: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    switch sheet {
+                    case "Select game": gameSelector
+                    case "Help":
+                        Text("Import a prepared game folder in Games, select it in the launch dock, then Launch. Import .tmod files in Mods. Input and display settings are saved per game.")
+                        Text("Features labeled [not implemented] have no backend action.")
+                    default:
+                        Text("[not implemented]").font(.headline)
+                        Text(sheet == "Downloads" ? "Store downloads, release downloads and Workshop tasks are not connected." : "Launcher announcements are not connected.")
+                    }
+                }.padding(24)
+            }.background(palette.bg).foregroundStyle(palette.text)
+                .navigationTitle(sheet ?? "Launcher").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { sheet = nil } } }
+        }.tint(palette.accent).preferredColorScheme(palette.light ? .light : .dark)
+    }
+
+    private func panel<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content().frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.edge, lineWidth: 2))
+            .shadow(color: palette.edge.opacity(0.4), radius: 0, x: 0, y: 2)
+    }
+
+    private func editionAction(_ title: String, icon: String, tint: Color) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.system(size: 23))
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.system(size: 17))
+                Text("[not implemented]").font(.system(size: 11)).foregroundStyle(palette.muted)
+            }
+            Spacer(minLength: 0)
+        }.padding(18).frame(maxWidth: .infinity, minHeight: 100)
+            .background(tint, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.control, lineWidth: 6))
+    }
+
+    private func setupRow(_ title: String, detail: String, image: String? = nil, symbol: String = "", ready: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Group { if let image { asset(image) } else { Image(systemName: symbol).font(.system(size: 21)) } }.frame(width: 34, height: 34)
+                VStack(alignment: .leading, spacing: 4) { Text(title).font(.system(size: 13, weight: .semibold)); Text(detail).font(.system(size: 11)).foregroundStyle(palette.muted) }
+                Spacer()
+                Image(systemName: ready ? "checkmark" : "chevron.right").foregroundStyle(palette.accent)
+            }.padding(.horizontal, 12).frame(minHeight: 62).contentShape(Rectangle())
+        }.buttonStyle(.plain).overlay(alignment: .top) { palette.line.opacity(0.6).frame(height: 1) }
+    }
+
+    private func tool(_ title: String, detail: String, icon: String, available: Bool = true, action: @escaping () -> Void = {}) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 12) {
+                if icon == "puzzlepiece.extension" || icon == "slider.horizontal.3" {
+                    asset(icon == "puzzlepiece.extension" ? "nav-mods.png" : "nav-controls.png").renderingMode(.template)
+                        .frame(width: 23, height: 23).foregroundStyle(palette.accent)
+                } else { Image(systemName: icon).font(.system(size: 23)).foregroundStyle(palette.accent) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 13, weight: .semibold))
+                    Text(detail).font(.system(size: 11)).foregroundStyle(palette.muted)
+                }
+                Spacer(minLength: 0)
+            }.padding(16).frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
+                .background(palette.control, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.edge, lineWidth: 2))
+        }.buttonStyle(.plain).disabled(!available)
+    }
+
+    private func unavailable(_ title: String, detail: String) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            settingCopy(title, detail)
+            Spacer(minLength: 0)
+            Text("[not implemented]").font(.system(size: 10)).foregroundStyle(palette.muted).fixedSize(horizontal: false, vertical: true)
+        }.padding(16).overlay(alignment: .bottom) { palette.line.opacity(0.5).frame(height: 1) }
+    }
+
+    private func settingCopy(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: 13, weight: .medium))
+            Text(detail).font(.system(size: 11)).foregroundStyle(palette.muted)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func empty(_ title: String, icon: String, detail: String) -> some View {
+        panel {
+            VStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 32)).foregroundStyle(palette.accent)
+                Text(title).font(.headline).multilineTextAlignment(.center)
+                Text(detail).font(.system(size: 12)).foregroundStyle(palette.muted).multilineTextAlignment(.center)
+            }.padding(32).frame(maxWidth: .infinity)
+        }
+    }
+
+    private func action(_ title: String, icon: String, type: String, enabled: Bool = true) -> some View {
+        Button { model.send(type) } label: {
+            Label(title, systemImage: icon).font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, 12).frame(minHeight: 44)
+                .background(palette.control, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.line, lineWidth: 1))
+        }.buttonStyle(.plain).disabled(!enabled || model.state.busy)
+    }
+
+    private func asset(_ name: String) -> Image {
+        if let image = UIImage(named: "Assets/PocketLauncher/" + name) {
+            return Image(uiImage: image).resizable()
+        }
+        return Image(systemName: "gamecontroller").resizable()
+    }
+}

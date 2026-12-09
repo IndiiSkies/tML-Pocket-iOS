@@ -17,6 +17,8 @@
     <_ExportSymbolsExplicitly>false</_ExportSymbolsExplicitly>
     <OptimizePNGs>false</OptimizePNGs>
     <NativeBuildDir>$(MSBuildProjectDirectory)/.artifacts/$(RuntimeIdentifier)</NativeBuildDir>
+    <RALBundledPreviewIpa Condition="'$(RALBundledPreviewIpa)' == '' And Exists('$(MSBuildProjectDirectory)/.artifacts/debug-preview/preview-base.ipa')">$(MSBuildProjectDirectory)/.artifacts/debug-preview/preview-base.ipa</RALBundledPreviewIpa>
+    <RALBundledPreviewDirectory>$(MSBuildProjectDirectory)/.artifacts/debug-preview/staged</RALBundledPreviewDirectory>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="*.cs" />
@@ -34,6 +36,10 @@
     <Reference Include="$(TerrariaAotDirectory)/*.dll" />
   </ItemGroup>
   <ItemGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <NativeReference Include="$(NativeBuildDir)/PocketLauncher.framework">
+      <Kind>Framework</Kind>
+      <SmartLink>false</SmartLink>
+    </NativeReference>
     <NativeReference Include="$(NativeBuildDir)/_deps/sdl3-build/libSDL3.a">
       <Kind>Static</Kind>
       <ForceLoad>true</ForceLoad>
@@ -45,6 +51,21 @@
       <ForceLoad>true</ForceLoad>
     </NativeReference>
   </ItemGroup>
+  <Target Name="BuildSwiftLauncher" BeforeTargets="ResolveNativeReferences"
+          Condition="'$(RuntimeIdentifier)' != ''"
+          Inputs="Native/Launcher/LauncherModels.swift;Native/Launcher/LauncherBridge.swift;Native/Launcher/CampfireSplash.swift;Native/Launcher/PocketLauncherView.swift;scripts/build-swift-launcher.sh"
+          Outputs="$(NativeBuildDir)/PocketLauncher.framework/PocketLauncher">
+    <Exec Command="bash &quot;$(MSBuildProjectDirectory)/scripts/build-swift-launcher.sh&quot; &quot;$(RuntimeIdentifier)&quot; &quot;$(NativeBuildDir)/PocketLauncher.framework&quot;" />
+  </Target>
+  <ItemGroup Condition="'$(RALBundledPreviewIpa)' != '' And '$(RALIncludeBundledPreview)' != 'false'">
+    <BundleResource Include="$(RALBundledPreviewDirectory)/BundledGames/**/*"
+                    LogicalName="BundledGames/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="ValidateDebugPreview" BeforeTargets="_CollectBundleResources"
+          Condition="'$(RALBundledPreviewIpa)' != '' And '$(RALIncludeBundledPreview)' != 'false'">
+    <Error Condition="!Exists('$(RALBundledPreviewDirectory)/staged.json') Or !Exists('$(RALBundledPreviewDirectory)/BundledGames/tModLoader-1.3/.ral-tmodloader')"
+           Text="Run python3 scripts/prepare-debug-preview.py --source &quot;$(RALBundledPreviewIpa)&quot; --cache before building the bundled debug launcher." />
+  </Target>
   <!-- Keep the .NET libraries available to imported games. Only trim the launcher’s UIKit bindings. -->
   <Target Name="PreserveGameRuntime" BeforeTargets="PrepareForILLink">
     <ItemGroup>

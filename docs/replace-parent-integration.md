@@ -25,6 +25,10 @@ runtime integration remains intact; this is not a migration to Pocket's engine.
 
 ## Incremental feature work
 
+The launcher UI has since been rebuilt in SwiftUI and connected to the existing
+backend. See [native launcher notes](swiftui-launcher.md). The original Pocket
+sources remain reference-only; their game host has not been adopted.
+
 - Keep the current native launcher functional as each feature is ported.
 - Compare Pocket's library/download interface with `LibraryViewController.cs`
   and `GameLibrary.cs`, then port individual import and library improvements.

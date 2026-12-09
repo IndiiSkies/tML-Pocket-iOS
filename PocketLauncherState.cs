@@ -1,0 +1,27 @@
+using System.Text.Json.Serialization;
+
+namespace RotatingArtLauncher;
+
+internal sealed record PocketGame(string Id, string Title, string Folder, bool Prepared, bool Legacy, bool Terraria);
+internal sealed record PocketSetting(string Id, string Title, string Group, string Value, string[] Options);
+
+internal sealed class PocketSnapshot
+{
+    public PocketGame[] Games { get; init; } = [];
+    public string SelectedID { get; init; } = "";
+    public string BundledPreviewID { get; init; } = "";
+    public PocketSetting[] Settings { get; init; } = [];
+    public bool Busy { get; init; }
+    public bool Launching { get; init; }
+    public string Message { get; init; } = "";
+    public bool JitAvailable { get; init; }
+    public bool JitEnabled { get; init; }
+    public string Runtime { get; init; } = "JITless";
+    public string Name { get; init; } = "tModLoader Preview";
+    public string Version { get; init; } = "";
+    public string DataLocation { get; init; } = "";
+}
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(PocketSnapshot))]
+internal partial class PocketJsonContext : JsonSerializerContext;

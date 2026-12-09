@@ -72,6 +72,8 @@ with tempfile.TemporaryDirectory(prefix='ral-baseline-package-') as directory:
    (app/'BundledGames/tModLoader-1.3'/name).write_bytes(data)
  if json.loads((app/'Assets/legacy-baseline.json').read_text())!=m:raise ValueError('Build the native app with the current baseline manifest')
  subprocess.run(['xattr','-cr',str(app)],check=True)
+ for framework in sorted(app.rglob('*.framework'),key=lambda path:len(path.parts),reverse=True):
+  subprocess.run(['codesign','--force','--sign',a.sign,'--timestamp=none',str(framework)],check=True)
  subprocess.run(['codesign','--force','--sign',a.sign,'--entitlements',str(a.entitlements.resolve()),'--generate-entitlement-der','--timestamp=none',str(app)],check=True)
  subprocess.run(['codesign','--verify','--deep','--strict',str(app)],check=True)
  output.parent.mkdir(parents=True,exist_ok=True);pending=output.with_name(output.name+'.pending')
