@@ -78,8 +78,12 @@ internal static class GameRuntime
         var customScale = RenderScaleSettings.TryRead(profile.Get("RenderScale"), out var pixelsPerPoint);
         SetHint("FNA3D_FORCE_DRIVER", renderer);
         SetHint("RAL_RENDER_SCALE", (renderPercent / 100.0).ToString(CultureInfo.InvariantCulture));
+        var nativeScale = terrariaImage is not null || tModLoader ? SdlInput.NativeScreenScale() : 0;
+        SetHint("RAL_RENDER_NATIVE_SCALE", nativeScale.ToString(CultureInfo.InvariantCulture));
         SetHint("RAL_RENDER_SCALE_ABSOLUTE", customScale ? pixelsPerPoint.ToString(CultureInfo.InvariantCulture) : "0");
         Console.WriteLine(customScale ? $"RAL: {renderer} at {pixelsPerPoint:0.###} pixels per point" : $"RAL: {renderer} at {renderPercent}% render scale");
+        if (!customScale && nativeScale > 0)
+            Console.WriteLine($"RAL: render density {nativeScale * renderPercent / 100.0:0.###} pixels per point (native {nativeScale:0.###})");
         SetHint("FNA3D_OPENGL_FORCE_ES3", "1");
         SetHint("RAL_GAME_ROOT", Path.EndsInDirectorySeparator(directory) ? directory : directory + "/");
         AppDomain.CurrentDomain.AssemblyResolve += context.ResolveEmbeddedDependency;
@@ -175,6 +179,7 @@ internal static class GameRuntime
             SetHint("RAL_GAME_ROOT", "");
             SetHint("RAL_RENDER_SCALE", "1");
             SetHint("RAL_RENDER_SCALE_ABSOLUTE", "0");
+            SetHint("RAL_RENDER_NATIVE_SCALE", "0");
             SetHint("RAL_HDR_LIGHTING", "0");
             SetHint("FNA3D_ENABLE_HDR_COLORSPACE", "0");
             SetEventPump(false);

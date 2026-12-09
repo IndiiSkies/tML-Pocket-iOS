@@ -23,4 +23,10 @@ internal static class RenderScaleSettings
     internal static string Store(double scale) => Prefix + scale.ToString(CultureInfo.InvariantCulture);
     internal static string Display(string setting) => TryRead(setting, out var scale)
         ? $"Custom: {scale.ToString(CultureInfo.CurrentCulture)}×" : setting;
+
+    internal static string DisplayOnScreen(string setting, double nativeScale)
+    {
+        var fraction = setting switch { "50%" => 0.5, "75%" => 0.75, "Native" => 1.0, _ => 0 };
+        return fraction == 0 ? Display(setting) : $"{setting} · {(nativeScale * fraction).ToString("0.###", CultureInfo.CurrentCulture)}×";
+    }
 }

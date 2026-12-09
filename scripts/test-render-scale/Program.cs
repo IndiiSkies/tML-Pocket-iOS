@@ -15,5 +15,9 @@ foreach (var culture in new[] { "en-US", "fr-FR" })
     foreach (var preset in new[] { "Automatic", "50%", "75%", "Native" })
         if (RenderScaleSettings.TryRead(preset, out _) || RenderScaleSettings.Display(preset) != preset)
             throw new Exception($"Changed an existing preset: {preset}");
+    if (RenderScaleSettings.DisplayOnScreen("50%", 3) != $"50% · {1.5.ToString("0.###")}×" ||
+        RenderScaleSettings.DisplayOnScreen("50%", 2) != "50% · 1×" ||
+        RenderScaleSettings.DisplayOnScreen("Custom: 0.5", 3) != RenderScaleSettings.Display("Custom: 0.5"))
+        throw new Exception("Scale labels do not match native percentages and absolute custom values.");
 }
 Console.WriteLine("PASS: custom scale bounds, localized decimals, persistence and existing presets.");

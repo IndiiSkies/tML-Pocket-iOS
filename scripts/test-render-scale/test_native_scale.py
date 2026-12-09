@@ -12,8 +12,11 @@ program = r'''
 #include <string.h>
 static const char *relative;
 static const char *absolute;
+static const char *native;
 static const char *SDL_GetHint(const char *name) {
-    return strcmp(name, "RAL_RENDER_SCALE_ABSOLUTE") == 0 ? absolute : relative;
+    if (strcmp(name, "RAL_RENDER_SCALE_ABSOLUTE") == 0) return absolute;
+    if (strcmp(name, "RAL_RENDER_NATIVE_SCALE") == 0) return native;
+    return relative;
 }
 static double SDL_atof(const char *text) { return strtod(text, NULL); }
 #define SDL_clamp(x, low, high) ((x) < (low) ? (low) : (x) > (high) ? (high) : (x))
@@ -37,6 +40,18 @@ int main(void) {
         relative = "1";
         assert(RAL_UIKitEffectiveScale(base) == base);
     }
+    native = "3";
+    for (int base = 1; base <= 3; base++) {
+        absolute = NULL;
+        relative = "0.5";
+        assert(RAL_UIKitEffectiveScale(base) == 1.5);
+        relative = "0.75";
+        assert(RAL_UIKitEffectiveScale(base) == 2.25);
+        relative = "1";
+        assert(RAL_UIKitEffectiveScale(base) == 3);
+        absolute = "0.5";
+        assert(RAL_UIKitEffectiveScale(base) == 0.5);
+    }
     return 0;
 }
 '''
@@ -46,4 +61,4 @@ with tempfile.TemporaryDirectory(prefix='ral-scale-test-') as directory:
     executable = Path(directory) / 'scale'
     subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', str(test), '-o', str(executable)], check=True)
     subprocess.run([str(executable)], check=True)
-print('PASS: exact custom scale is independent of 1x/2x/3x screens; invalid settings retain legacy scaling.')
+print('PASS: percentage presets share native density across runtime flags; custom scaling stays absolute; legacy fallback is preserved.')
