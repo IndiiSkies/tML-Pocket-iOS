@@ -19,6 +19,11 @@
     <NativeBuildDir>$(MSBuildProjectDirectory)/.artifacts/$(RuntimeIdentifier)</NativeBuildDir>
     <RALBundledPreviewIpa Condition="'$(RALBundledPreviewIpa)' == '' And Exists('$(MSBuildProjectDirectory)/.artifacts/debug-preview/preview-base.ipa')">$(MSBuildProjectDirectory)/.artifacts/debug-preview/preview-base.ipa</RALBundledPreviewIpa>
     <RALBundledPreviewDirectory>$(MSBuildProjectDirectory)/.artifacts/debug-preview/staged</RALBundledPreviewDirectory>
+    <!-- Keep the user's existing dual-runtime device build when its local backend is staged. -->
+    <RALCoreClrExperimentDirectory Condition="'$(RALCoreClrExperimentDirectory)' == '' And '$(RALIncludeJit)' != 'false' And '$(RuntimeIdentifier)' == 'ios-arm64' And Exists('$(MSBuildProjectDirectory)/.artifacts/coreclr-experiment/native/libcoreclr.dylib')">$(MSBuildProjectDirectory)/.artifacts/coreclr-experiment</RALCoreClrExperimentDirectory>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'iossimulator-arm64' Or '$(RuntimeIdentifier)' == 'iossimulator-x64'">
+    <DefineConstants>$(DefineConstants);RAL_SIMULATOR</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="*.cs" />
@@ -53,7 +58,7 @@
   </ItemGroup>
   <Target Name="BuildSwiftLauncher" BeforeTargets="ResolveNativeReferences"
           Condition="'$(RuntimeIdentifier)' != ''"
-          Inputs="Native/Launcher/LauncherModels.swift;Native/Launcher/LauncherBridge.swift;Native/Launcher/CampfireSplash.swift;Native/Launcher/PocketLauncherView.swift;scripts/build-swift-launcher.sh"
+          Inputs="Native/Launcher/PocketControlSkin.swift;Native/Launcher/LauncherModels.swift;Native/Launcher/LauncherBridge.swift;Native/Launcher/CampfireSplash.swift;Native/Launcher/PocketLauncherView.swift;scripts/build-swift-launcher.sh"
           Outputs="$(NativeBuildDir)/PocketLauncher.framework/PocketLauncher">
     <Exec Command="bash &quot;$(MSBuildProjectDirectory)/scripts/build-swift-launcher.sh&quot; &quot;$(RuntimeIdentifier)&quot; &quot;$(NativeBuildDir)/PocketLauncher.framework&quot;" />
   </Target>

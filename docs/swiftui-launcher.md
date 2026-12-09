@@ -26,9 +26,14 @@ from the UI are never used as action destinations.
   per-game profile file and SDL binding validation. Render-scale presets and
   custom 0.5–3.0 values keep the existing storage format. Game-specific settings
   only appear for games that support them.
-- JIT is exposed only in builds compiled with `RAL_CORECLR_EXPERIMENT`, for Legacy
-  games; it does not claim to enable device JIT. The existing Mac helper is still
-  required. The standard build exposes JITless and labels JIT unavailable.
+- Legacy profiles expose and persist both JITless and JIT. Device builds include
+  the original staged CoreCLR backend when available; the existing Mac helper
+  still enables JIT. Simulator builds retain the preference and explain why JIT
+  execution requires a physical device. They never silently launch JITless for
+  a JIT-selected profile.
+- The original visual control editor is available from Controls. Diagnostics
+  reads and shares existing game logs. Installed mods lists real local files;
+  enable/configuration, Mod Browser and ModPacks remain available in the game.
 - Theme and motion preferences are stored natively. Reduce Motion is respected.
 - Starting a game displays Pocket's full-screen campfire splash. Its original
   eight-frame pixel strip runs as a native Core Animation contents animation
@@ -37,8 +42,8 @@ from the UI are never used as action destinations.
   uses the real launch message; it does not invent ownership checks, progress
   percentages or log access. The existing launch-return/failure path clears it.
 
-Store accounts, downloads, Workshop, package/ZIP conversion, mod management,
-packs, optional patches, custom backgrounds, renderer plugins and other missing
+Native store accounts, downloads, Workshop, package/ZIP conversion, launcher-only
+dependency/pack management, optional patches, custom backgrounds, renderer plugins and other missing
 features display `[not implemented]`. Those surfaces do not call Pocket services
 or substitute an unrelated operation. Import folder is a separate supported
 action; a Steam/GOG resource-import card is not connected to folder import.
@@ -128,3 +133,41 @@ Physical-device gameplay, HDR output and JIT activation still need device
 validation after signing an appropriate private package. The UI uses native
 menus, pickers and system fonts; platform typography and system sheets differ
 from the browser version, and untranslated/unsupported features are labeled.
+
+## Native Pocket controls port
+
+Controls → Control system selects **Original controls** (the default) or
+**Pocket controls** per game. Original bindings/layout remain in `CustomControls`;
+Pocket uses `PocketCustomControls` in the same existing profile file. Switching
+modes never migrates or overwrites the other layout.
+
+Pocket's `defaultControls`, normalized placement and `ButtonSurface` appearance
+fields are adapted to the native UIKit overlay/editor. The initial layout offers
+move/aim sticks, jump, use, interact, aim mode, inventory, pause, heal, map,
+grapple, mount and smart cursor using existing SDL bindings. Hold empty space to
+add a keyboard/mouse hotkey button; tap a button to edit its key/label, duplicate
+it, or change width, height, circle/rectangle shape, background opacity and colors.
+Sticks expose appearance/size. Drag to move, remove through the Pocket control menu (× for Original controls), and restore from the
+header. Appearance changes are applied in gameplay as well as the editor.
+Save/close persists to the active mode's layout, including the in-game editor.
+
+This is a native first port rather than a web view. Radial menus, custom polygon
+and texture artwork, game HUD region editing and actions that depend on Pocket's
+game patches remain `[not implemented]`. It does not load their game code or
+change the pinned Terraria runtime.
+
+### Pocket control skin
+
+The Pocket mode now decorates its native controls with the upstream vector skin:
+colored button bases, action glyphs, joystick ring and separate moving thumb.
+`PocketControlSkin.swift` draws vector PDF layers with Core Graphics, owned by a
+noninteractive Swift UIView behind the existing native hit targets. The editor
+and gameplay use the same decoration, including button press highlights. Original
+controls keep their original appearance. Each Pocket control's appearance sheet
+selects Pocket skin or Custom colors; both choices are persisted per control.
+
+The SVG sources are vendored beside the Swift renderer. Regenerate the 19 PDF
+layers with `python3 scripts/export-pocket-control-art.py` (requires librsvg's
+`rsvg-convert`). Source: Pocket commit `95b4588`, `touch-icons.svg` and selected
+`interface-art.svg` groups. Notices are bundled in `Assets/PocketControls`.
+No Pocket game assembly or game patch is required to draw these controls.

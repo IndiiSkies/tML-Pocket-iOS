@@ -12,17 +12,63 @@ internal sealed record ControlPlacement
     public double Y { get; set; } = .5;
     public bool Hidden { get; set; }
     public bool Custom { get; set; }
+    // Pocket appearance sizes are fractions of the viewport's shorter side.
+    public bool UseArtwork { get; set; } = true;
+    public double Width { get; set; }
+    public double Height { get; set; }
+    public string Shape { get; set; } = "CIRCLE";
+    public double Opacity { get; set; } = .35;
+    public string Background { get; set; } = "2A2A2A";
+    public string Foreground { get; set; } = "FFFFFF";
 }
 
 internal static class CustomControls
 {
+    public static bool IsPocket(string mode) => mode == "Pocket controls";
+    public static string StorageKey(string mode) => IsPocket(mode) ? "PocketCustomControls" : "CustomControls";
+    private static double Dimension(double value) => double.IsFinite(value) && value > 0 ? Math.Clamp(value, .04, .6) : 0;
+    private static string Color(string? value, string fallback) => value is { Length: 6 } && value.All(Uri.IsHexDigit) ? value : fallback;
+
+    // Native port of Pocket controls-editor.tsx defaultControls / controlBounds.
+    // Only actions supplied by our existing SDL input path are included.
+    public static List<ControlPlacement> PocketDefaults()
+    {
+        const double width = 1920, height = 1080, scale = 1.8;
+        var left = Math.Max(width * .19, 166 * scale + 9 * scale);
+        var right = width - Math.Max(width * .145, 166 * scale + 9 * scale);
+        var stickY = height - 104 * scale - 9 * scale;
+        var items = new List<ControlPlacement>();
+        Add("Move stick", "Move", "", left, stickY, 132 * scale);
+        Add("Aim stick", "Aim", "", right, stickY, 132 * scale);
+        Add("Jump", "Jump", "Space", right + 122 * scale, stickY - 84 * scale, 64 * scale);
+        Add("Use", "Use", "Mouse Left", right - 126 * scale, stickY + 7 * scale, 50 * scale);
+        Add("Interact", "Interact", "Mouse Right", left - 106 * scale, stickY - 84 * scale, 64 * scale);
+        Add("Aim mode", "Aim + use", "", left - 96 * scale, stickY + 80 * scale, 48 * scale);
+        Add("Inventory", "Inventory", "Escape", 110, 70, 68);
+        Add("Pause", "Pause", "", 110, 150, 68);
+        Add("Heal", "Heal", "H", left + 110 * scale, stickY - 84 * scale, 64 * scale);
+        Add("Map", "Map", "M", width - 60, 60, 64);
+        Add("custom:grapple", "Grapple", "E", right - 106 * scale, stickY - 84 * scale, 64 * scale, true);
+        Add("custom:mount", "Mount", "R", right + 126 * scale, stickY + 7 * scale, 48 * scale, true);
+        Add("custom:smart-cursor", "Smart cursor", "Left Ctrl", right + 104 * scale, stickY + 80 * scale, 48 * scale, true);
+        return items;
+        void Add(string id, string label, string binding, double x, double y, double size, bool custom = false)
+        {
+            var normalized = Normalize(x, y, 0, 0, width, height, size, size);
+            items.Add(new ControlPlacement { Id = id, Label = label, Binding = binding, Custom = custom,
+                X = normalized.X, Y = normalized.Y, Width = size / height, Height = size / height });
+        }
+    }
+
     public static List<ControlPlacement> Read(string json)
     {
         try
         {
             var items = JsonSerializer.Deserialize(json, CustomControlsJsonContext.Default.ListControlPlacement);
             return (items ?? []).Where(x => x is not null && !string.IsNullOrWhiteSpace(x.Id))
-                .Select(x => x with { X = Clamp(x.X), Y = Clamp(x.Y), Label = x.Label ?? x.Id, Binding = x.Binding ?? "" })
+                .Select(x => x with { X = Clamp(x.X), Y = Clamp(x.Y), Label = x.Label ?? x.Id, Binding = x.Binding ?? "",
+                    Width = Dimension(x.Width), Height = Dimension(x.Height), Opacity = double.IsFinite(x.Opacity) ? Math.Clamp(x.Opacity, .05, 1) : .35,
+                    Shape = x.Shape == "RECTANGLE" ? "RECTANGLE" : "CIRCLE", Background = Color(x.Background, "2A2A2A"), Foreground = Color(x.Foreground, "FFFFFF") })
                 .GroupBy(x => x.Id, StringComparer.Ordinal).Select(x => x.Last()).ToList();
         }
         catch (JsonException) { return []; }

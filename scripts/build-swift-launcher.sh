@@ -16,7 +16,7 @@ xcrun --sdk "$sdk" swiftc -parse-as-library -swift-version 5 -O \
     -emit-module-path "$output/Modules/PocketLauncher.swiftmodule/$target.swiftmodule" \
     -Xlinker -install_name -Xlinker @rpath/PocketLauncher.framework/PocketLauncher \
     -framework SwiftUI -framework UIKit \
-    Native/Launcher/LauncherModels.swift Native/Launcher/LauncherBridge.swift Native/Launcher/CampfireSplash.swift Native/Launcher/PocketLauncherView.swift \
+    Native/Launcher/PocketControlSkin.swift Native/Launcher/LauncherModels.swift Native/Launcher/LauncherBridge.swift Native/Launcher/CampfireSplash.swift Native/Launcher/PocketLauncherView.swift \
     -o "$output/PocketLauncher"
 cat > "$output/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

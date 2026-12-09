@@ -9,6 +9,7 @@ internal sealed record EditorControl(ControlPlacement Placement, CGSize Size, bo
 internal sealed class ControlEditor : UIView
 {
     private readonly List<EditorControl> controls;
+    private readonly bool pocket;
     private readonly Dictionary<string, UIView> badges = [];
     private readonly Func<UIViewController?> presenter;
     private readonly Func<string, int[]> parse;
@@ -21,16 +22,16 @@ internal sealed class ControlEditor : UIView
     private readonly UILongPressGestureRecognizer addGesture;
 
     public ControlEditor(CGRect frame, IEnumerable<EditorControl> initial, Func<UIViewController?> presenter,
-        Func<string, int[]> parse, Func<List<ControlPlacement>, bool> save) : base(frame)
+        Func<string, int[]> parse, Func<List<ControlPlacement>, bool> save, bool pocket = false) : base(frame)
     {
-        this.presenter = presenter; this.parse = parse; this.save = save;
+        this.presenter = presenter; this.parse = parse; this.save = save; this.pocket = pocket;
         controls = initial.Select(x => x with { Placement = x.Placement with { } }).ToList();
         AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight;
         BackgroundColor = UIColor.FromRGBA(.03f, .05f, .08f, .88f);
         AccessibilityLabel = "Custom controls editor";
         header.BackgroundColor = UIColor.FromRGBA(.06f, .09f, .14f, 1);
         AddSubview(header);
-        title.Text = "Custom controls"; title.TextColor = UIColor.White;
+        title.Text = pocket ? "Pocket custom controls" : "Custom controls"; title.TextColor = UIColor.White;
         title.Font = UIFont.BoldSystemFontOfSize(19); header.AddSubview(title);
         hint.Text = "Hold an empty area to add · Drag to move · Tap to edit";
         hint.Font = UIFont.SystemFontOfSize(12); hint.TextColor = UIColor.LightGray;
@@ -67,17 +68,31 @@ internal sealed class ControlEditor : UIView
         BringSubviewToFront(header);
     }
 
+    private CGRect ControlArea
+    {
+        get
+        {
+            var area = SafeAreaLayoutGuide.LayoutFrame;
+            if (!pocket) return area;
+            var top = (nfloat)Math.Max((double)area.Y, (double)header.Frame.GetMaxY() + 8);
+            return new CGRect(area.X, top, area.Width, Math.Max(1, (double)area.GetMaxY() - (double)top));
+        }
+    }
+
+    private CGSize Size(EditorControl item) => pocket ? ControlAppearance.Size(item.Placement, item.Size, SafeAreaLayoutGuide.LayoutFrame.Size) : item.Size;
+
     private void Position(EditorControl item)
     {
         if (!badges.TryGetValue(item.Placement.Id, out var badge)) return;
         // Positions use the same safe-area coordinate system as the game overlay.
-        var area = SafeAreaLayoutGuide.LayoutFrame;
+        var area = ControlArea;
         var center = CustomControls.Center(item.Placement, (double)area.X, (double)area.Y,
-            (double)area.Width, (double)area.Height, (double)item.Size.Width, (double)item.Size.Height);
+            (double)area.Width, (double)area.Height, (double)Size(item).Width, (double)Size(item).Height);
         // Keep editor handles clear of the fixed header. The saved coordinate
         // is unchanged unless the user actually drags this control.
-        var y = Math.Max(center.Y - (double)item.Size.Height / 2, (double)header.Frame.GetMaxY() + 8);
-        badge.Frame = new CGRect(center.X - item.Size.Width / 2, y, item.Size.Width, item.Size.Height);
+        var y = Math.Max(center.Y - (double)Size(item).Height / 2, (double)header.Frame.GetMaxY() + 8);
+        badge.Frame = new CGRect(center.X - Size(item).Width / 2, y, Size(item).Width, Size(item).Height);
+        if (pocket) ControlAppearance.Apply(badge, item.Placement);
     }
 
     private void RebuildBadges()
@@ -87,9 +102,9 @@ internal sealed class ControlEditor : UIView
         foreach (var item in controls.Where(x => !x.Placement.Hidden))
         {
             var badge = new UIView { BackgroundColor = UIColor.FromRGBA(.15f, .38f, .66f, .9f) };
-            badge.Layer.CornerRadius = (nfloat)(Math.Min((double)item.Size.Width, (double)item.Size.Height) / 2);
+            badge.Layer.CornerRadius = (nfloat)(Math.Min((double)Size(item).Width, (double)Size(item).Height) / 2);
             badge.Layer.BorderWidth = 1.5f; badge.Layer.BorderColor = UIColor.FromRGB(.5f, .75f, 1).CGColor;
-            var label = new UILabel(new CGRect(4, 18, item.Size.Width - 8, item.Size.Height - 22))
+            var label = new UILabel(new CGRect(4, 18, Size(item).Width - 8, Size(item).Height - 22))
             {
                 Text = item.Placement.Label, TextColor = UIColor.White, TextAlignment = UITextAlignment.Center,
                 Font = UIFont.SystemFontOfSize(12, UIFontWeight.Semibold), AdjustsFontSizeToFitWidth = true,
@@ -97,7 +112,8 @@ internal sealed class ControlEditor : UIView
             };
             badge.AddSubview(label);
             var remove = UIButton.FromType(UIButtonType.System);
-            remove.Frame = new CGRect(item.Size.Width - 26, 0, 26, 26);
+            remove.Frame = new CGRect(Size(item).Width - 26, 0, 26, 26);
+            remove.Hidden = pocket;
             remove.SetImage(UIImage.GetSystemImage("xmark.circle.fill"), UIControlState.Normal);
             remove.TintColor = UIColor.White; remove.AccessibilityLabel = $"Remove {item.Placement.Label}";
             remove.TouchUpInside += (_, _) => { item.Placement.Hidden = true; RebuildBadges(); };
@@ -108,22 +124,44 @@ internal sealed class ControlEditor : UIView
                 if (g.State == UIGestureRecognizerState.Began) origin = badge.Center;
                 if (g.State is not (UIGestureRecognizerState.Began or UIGestureRecognizerState.Changed or UIGestureRecognizerState.Ended)) return;
                 var delta = g.TranslationInView(this);
-                var area = SafeAreaLayoutGuide.LayoutFrame;
+                var area = ControlArea;
                 var normalized = CustomControls.Normalize((double)(origin.X + delta.X), (double)(origin.Y + delta.Y),
                     (double)area.X, (double)area.Y, (double)area.Width, (double)area.Height,
-                    (double)item.Size.Width, (double)item.Size.Height);
+                    (double)Size(item).Width, (double)Size(item).Height);
                 item.Placement.X = normalized.X; item.Placement.Y = normalized.Y; Position(item);
             });
             badge.AddGestureRecognizer(pan);
-            if (item.CanBind)
+            if (item.CanBind || pocket)
             {
-                var tap = new UITapGestureRecognizer(() => EditBinding(item, badge.Center));
+                var tap = new UITapGestureRecognizer(() => { if (pocket) EditPocket(item, badge); else EditBinding(item, badge.Center); });
                 tap.RequireGestureRecognizerToFail(pan);
                 badge.AddGestureRecognizer(tap);
             }
             badges[item.Placement.Id] = badge; AddSubview(badge);
         }
         SetNeedsLayout();
+    }
+
+    private void EditPocket(EditorControl item, UIView badge)
+    {
+        var menu = UIAlertController.Create(item.Placement.Label, "Pocket control properties", UIAlertControllerStyle.ActionSheet);
+        menu.AddAction(UIAlertAction.Create("Appearance & size", UIAlertActionStyle.Default, _ =>
+        {
+            var properties = new PocketControlPropertiesViewController(item.Placement, Size(item), SafeAreaLayoutGuide.LayoutFrame.Size, RebuildBadges);
+            presenter()?.PresentViewController(new UINavigationController(properties), true, null);
+        }));
+        if (item.CanBind) menu.AddAction(UIAlertAction.Create("Label & key mapping", UIAlertActionStyle.Default, _ => EditBinding(item, badge.Center)));
+        if (item.CanBind) menu.AddAction(UIAlertAction.Create("Duplicate button", UIAlertActionStyle.Default, _ =>
+        {
+            controls.Add(new EditorControl(item.Placement with { Id = "custom:" + Guid.NewGuid().ToString("N"), Custom = true,
+                X = CustomControls.Clamp(item.Placement.X + .04), Y = CustomControls.Clamp(item.Placement.Y + .04) }, Size(item), true));
+            RebuildBadges();
+        }));
+        menu.AddAction(UIAlertAction.Create("Remove control", UIAlertActionStyle.Destructive, _ =>
+        { item.Placement.Hidden = true; RebuildBadges(); }));
+        menu.AddAction(UIAlertAction.Create("Cancel", UIAlertActionStyle.Cancel, null));
+        if (menu.PopoverPresentationController is { } popover) { popover.SourceView = badge; popover.SourceRect = badge.Bounds; }
+        presenter()?.PresentViewController(menu, true, null);
     }
 
     private void RestoreControl()
@@ -163,11 +201,11 @@ internal sealed class ControlEditor : UIView
             var label = string.IsNullOrWhiteSpace(labelField!.Text) ? binding : labelField.Text.Trim();
             if (item is null)
             {
-                var area = SafeAreaLayoutGuide.LayoutFrame;
+                var area = ControlArea;
                 var normalized = CustomControls.Normalize((double)point.X, (double)point.Y, (double)area.X, (double)area.Y,
                     (double)area.Width, (double)area.Height, 56, 56);
                 controls.Add(new EditorControl(new ControlPlacement { Id = "custom:" + Guid.NewGuid().ToString("N"),
-                    Label = label, Binding = binding, X = normalized.X, Y = normalized.Y, Custom = true }, new CGSize(56, 56), true));
+                    Label = label, Binding = binding, X = normalized.X, Y = normalized.Y, Custom = true, Width = pocket ? .13 : 0, Height = pocket ? .13 : 0 }, new CGSize(56, 56), true));
             }
             else { item.Placement.Binding = binding; item.Placement.Label = label; }
             RebuildBadges();

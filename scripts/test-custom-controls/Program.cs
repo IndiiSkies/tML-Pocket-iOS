@@ -22,3 +22,15 @@ foreach(var bounds in new[]{(414d,896d),(896d,414d),(1024d,768d)}){
  Check(c.X>=48&&c.X<=bounds.Item1-48&&c.Y>=58&&c.Y<=bounds.Item2-58,"control escaped safe area");
 }
 Console.WriteLine("PASS: hotkey chords, special keys, invalid input, persistence, removal and rotation-safe placement");
+
+Check(CustomControls.StorageKey("Original controls") == "CustomControls", "original storage key changed");
+Check(CustomControls.StorageKey("Pocket controls") != CustomControls.StorageKey("Original controls"), "layouts must have independent storage");
+var pocket = CustomControls.PocketDefaults();
+Check(pocket.Count == 13 && pocket.Select(x => x.Id).Distinct().Count() == pocket.Count, "Pocket defaults incomplete or duplicate");
+Check(pocket.Where(x => x.Custom).All(x => x.Binding.Length > 0), "Pocket custom buttons need real bindings");
+Check(pocket.All(x => x.UseArtwork), "Pocket skin should be enabled by default");
+var styled = pocket[0] with { UseArtwork = false, Width = .2, Height = .3, Shape = "RECTANGLE", Opacity = .7, Background = "112233", Foreground = "ABCDEF" };
+Check(CustomControls.Read(CustomControls.Write([styled])).Single() == styled, "Pocket appearance did not round-trip");
+var repaired = CustomControls.Read("[{\"Id\":\"a\",\"Width\":99,\"Height\":-2,\"Opacity\":2,\"Background\":\"invalid\",\"Foreground\":null,\"Shape\":\"bad\"}]").Single();
+Check(repaired.Width == .6 && repaired.Height == 0 && repaired.Opacity == 1 && repaired.Background == "2A2A2A" && repaired.Foreground == "FFFFFF" && repaired.Shape == "CIRCLE", "invalid appearance was not normalized");
+Console.WriteLine("PASS: independent Original/Pocket layouts, Pocket defaults and appearance persistence/validation");

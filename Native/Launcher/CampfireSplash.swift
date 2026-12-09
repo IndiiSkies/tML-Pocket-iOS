@@ -86,7 +86,7 @@ struct CampfireSplash: View {
                         Text("Preparing game")
                     }
                     Spacer()
-                    Text("Logs [not implemented]")
+                    Text("Diagnostics available in launcher")
                 }.font(.system(size: 11)).foregroundStyle(Color(red: 0.41, green: 0.51, blue: 0.51))
             }
             .padding(.horizontal, 22).padding(.vertical, 12)

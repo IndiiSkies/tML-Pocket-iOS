@@ -22,4 +22,13 @@ if [[ -n "${RAL_TERRARIA_EXE:-}" ]]; then
     set -- --artifacts-path "$PWD/.artifacts/terraria-aot-build" \
         "-p:TerrariaAotDirectory=$terraria_aot_dir" "$@"
 fi
+if [[ "$runtime" == ios-arm64 && -f "$PWD/.artifacts/coreclr-experiment/native/libcoreclr.dylib" ]]; then
+    has_artifacts_path=false
+    for argument in "$@"; do
+        if [[ "$argument" == --artifacts-path* || "$argument" == -p:ArtifactsPath=* ]]; then has_artifacts_path=true; fi
+    done
+    if [[ "$has_artifacts_path" == false ]]; then
+        set -- --artifacts-path "$PWD/.artifacts/dual-runtime-build" "$@"
+    fi
+fi
 dotnet build RotatingArtLauncher.iOS.csproj -c Release -r "$runtime" "$@"

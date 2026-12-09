@@ -138,9 +138,17 @@ internal sealed class PocketLauncherViewController : UIViewController
             case "launch" when selected is not null: BeginLaunch(selected); break;
             case "importMods" when selected is not null && TModLoaderCompatibility.IsPrepared(selected.AssemblyPath): PickMods(selected); break;
             case "runtime" when selected is not null && TModLoaderCompatibility.IsLegacy(selected.AssemblyPath):
-                if (value != "JITless" && !(value == "JIT" && JitAvailable)) throw new IOException("Unsupported runtime.");
+                if (value is not ("JITless" or "JIT")) throw new IOException("Unsupported runtime.");
                 InputProfile.Load(selected).Save("Runtime", value);
                 Publish();
+                break;
+            case "editControls" when selected is not null:
+                var editor = new LauncherControlEditorViewController(selected, Reload) { ModalPresentationStyle = UIModalPresentationStyle.FullScreen };
+                PresentViewController(editor, true, null);
+                break;
+            case "logs" when selected is not null:
+                NavigationController?.SetNavigationBarHidden(false, true);
+                NavigationController?.PushViewController(new LauncherLogsViewController(selected), true);
                 break;
             case "setting" when selected is not null: SaveSetting(id, value); break;
             case "about":
@@ -163,11 +171,36 @@ internal sealed class PocketLauncherViewController : UIViewController
         }
     }
 
+    private static string RuntimeNote
+    {
+        get
+        {
+#if RAL_CORECLR_EXPERIMENT
+            return "JIT is included. Connect the Mac JIT helper before launching with JIT. Selecting JIT does not activate it. Restart Preview before switching runtimes after playing.";
+#elif RAL_SIMULATOR
+            return "JIT requires the physical-device build and Mac JIT helper. Your choice is saved; use JITless to play in the simulator.";
+#else
+            return "This package does not include the JIT backend. Install the dual-runtime Preview build to play with JIT. Your runtime choice is saved.";
+#endif
+        }
+    }
+
+    private PocketMod[] ReadMods()
+    {
+        if (selected is null || !TModLoaderCompatibility.IsPrepared(selected.AssemblyPath)) return [];
+        var path = Path.Combine(TModLoaderCompatibility.SaveDirectory(selected.AssemblyPath), "Mods");
+        if (!Directory.Exists(path)) return [];
+        return Directory.EnumerateFiles(path).Where(file => Path.GetExtension(file).Equals(".tmod", StringComparison.OrdinalIgnoreCase))
+            .Select(file => new FileInfo(file)).OrderBy(file => file.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(file => new PocketMod(file.Name, Path.GetFileNameWithoutExtension(file.Name), file.Length)).ToArray();
+    }
+
     private IEnumerable<PocketSetting> ReadSettings(GameEntry game)
     {
         var profile = InputProfile.Load(game);
         PocketSetting Mode(string id, string title, string group, string fallback, params string[] options) =>
             new(id, title, group, profile.Get(id, fallback), options);
+        yield return Mode("ControlStyle", "Control system", "input", "Original controls", "Original controls", "Pocket controls");
         yield return Mode("Touch", "On-screen controls", "input", "On", "On", "Off");
         yield return Mode("Pointer", "Touch pointer", "input", game.UsesTerrariaDisplaySettings ? "Aim only" : "Tap and drag", "Tap and drag", "Aim only", "Trackpad");
         yield return Mode("Stick", "Controller right stick", "input", "In-game binding", "In-game binding", "Mouse aim");
@@ -240,7 +273,9 @@ internal sealed class PocketLauncherViewController : UIViewController
                 BundledPreviewID = games.FirstOrDefault(IsBundledPreview) is { } preview ? GameId(preview) : "",
                 Settings = selected is null ? [] : ReadSettings(selected).ToArray(), Busy = busy, Launching = launching, Message = message,
                 JitAvailable = JitAvailable, JitEnabled = enabled,
-                Runtime = selected is not null && JitAvailable ? InputProfile.Load(selected).Get("Runtime", "JITless") : "JITless",
+                Runtime = selected is not null ? InputProfile.Load(selected).Get("Runtime", "JITless") : "JITless",
+                RuntimeModes = selected is not null && TModLoaderCompatibility.IsLegacy(selected.AssemblyPath) ? ["JITless", "JIT"] : ["JITless"],
+                RuntimeNote = RuntimeNote, Mods = ReadMods(),
                 Name = LauncherName,
                 Version = $"{NSBundle.MainBundle.ObjectForInfoDictionary("CFBundleShortVersionString")} / build {NSBundle.MainBundle.ObjectForInfoDictionary("CFBundleVersion")}",
                 DataLocation = selected is not null && TModLoaderCompatibility.IsPrepared(selected.AssemblyPath)
@@ -266,6 +301,11 @@ internal sealed class PocketLauncherViewController : UIViewController
 
     private void BeginLaunch(GameEntry game)
     {
+        if (InputProfile.Load(game).Get("Runtime", "JITless") == "JIT" && !JitAvailable)
+        {
+            ShowMessage("JIT selection saved", RuntimeNote);
+            return;
+        }
         SetBusy(true, "Launching " + ProfileTitle(game) + "…", isLaunching: true);
         if (game.UsesTerrariaDisplaySettings)
             View?.Window?.WindowScene?.RequestGeometryUpdate(new UIWindowSceneGeometryPreferencesIOS(UIInterfaceOrientationMask.Landscape),

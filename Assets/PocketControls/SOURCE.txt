@@ -1,0 +1,7 @@
+Pocket control artwork adapted from Khuraie/tML-Pocket-iOS commit 95b4588.
+Source files: managed/MobileLauncher.Gameplay/Assets/touch-icons.svg and selected interface-art.svg groups.
+Vendored SVG source: Native/Launcher/PocketControlArtwork.svg and PocketControlAdditionalArtwork.svg.
+Unmodified vector shapes exported as individual PDF layers by scripts/export-pocket-control-art.py.
+Upstream project license: UPSTREAM-LICENSE.txt (GPL-3.0).
+Selected icons derived from Pixelarticons: pixelarticons-license.txt (MIT).
+Swift/UIKit/Core Graphics supplies the decoration; the existing launcher owns all input and layout.

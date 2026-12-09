@@ -11,6 +11,8 @@ var snapshot = new PocketSnapshot
     Busy = true, Launching = true, Message = "Launching tModLoader preview…",
     Settings = [new PocketSetting("HDR", "HDR lighting", "rendering", "Automatic", ["Automatic", "Off"])],
     JitAvailable = true, JitEnabled = false, Runtime = "JITless", Version = "0.1.27 / build 48",
+    RuntimeModes = ["JITless", "JIT"], RuntimeNote = "Connect the Mac JIT helper.",
+    Mods = [new PocketMod("Example.tmod", "Example", 1234)],
     DataLocation = "/Documents/Players & Worlds"
 };
 var json = JsonSerializer.Serialize(snapshot, PocketJsonContext.Default.PocketSnapshot);

@@ -17,10 +17,15 @@ internal sealed class PocketSnapshot
     public bool JitAvailable { get; init; }
     public bool JitEnabled { get; init; }
     public string Runtime { get; init; } = "JITless";
+    public string[] RuntimeModes { get; init; } = ["JITless"];
+    public string RuntimeNote { get; init; } = "";
+    public PocketMod[] Mods { get; init; } = [];
     public string Name { get; init; } = "tModLoader Preview";
     public string Version { get; init; } = "";
     public string DataLocation { get; init; } = "";
 }
+
+internal sealed record PocketMod(string Id, string Name, long Bytes);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(PocketSnapshot))]

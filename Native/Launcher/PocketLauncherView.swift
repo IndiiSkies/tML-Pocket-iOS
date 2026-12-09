@@ -264,7 +264,7 @@ struct PocketLauncherView: View {
                     }.frame(height: wide ? 180 : 140)
                     setupRow("Terraria", detail: hasBundledPreview ? "Terraria 1.3 · bundled for debugging" : hasTerraria ? "Imported game folder" : "Add your own game folder", image: "terraria.png", ready: hasTerraria) { page = .games; gameTab = "Terraria" }
                     setupRow("tModLoader", detail: model.state.games.first(where: { $0.prepared })?.title ?? "Import a prepared game folder", image: "tmodloader.png", ready: model.state.games.contains(where: { $0.prepared })) { page = .games; gameTab = "tModLoader" }
-                    setupRow("Runtime", detail: model.state.jitAvailable ? "\(model.state.runtime) · JIT \(model.state.jitEnabled ? "enabled" : "disabled")" : "JITless runtime", symbol: "cpu", ready: true) { page = .settings; settingTab = "Game & runtime" }
+                    setupRow("Runtime", detail: model.state.jitAvailable ? "\(model.state.runtime) · JIT \(model.state.jitEnabled ? "enabled" : "disabled")" : model.state.runtime, symbol: "cpu", ready: true) { page = .settings; settingTab = "Game & runtime" }
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
@@ -275,7 +275,7 @@ struct PocketLauncherView: View {
                 }.frame(minHeight: 28)
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                     tool("Mod management", detail: "Import local mod files", icon: "puzzlepiece.extension") { page = .mods; modTab = "Installed" }
-                    tool("Get mods", detail: "[not implemented]", icon: "arrow.down.to.line", available: false)
+                    tool("Get mods", detail: "In-game Mod Browser", icon: "arrow.down.to.line") { page = .mods; modTab = "Download" }
                     tool("Control management", detail: "Bindings & input", icon: "slider.horizontal.3") { page = .controls }
                     tool("Game directory", detail: "Resources & saves", icon: "folder") { page = .settings; settingTab = "Storage & downloads" }
                 }
@@ -295,7 +295,7 @@ struct PocketLauncherView: View {
                     Button("Manage ›") { page = .games }
                 }
                 HStack(spacing: 24) {
-                    VStack(alignment: .leading, spacing: 8) { Text("[not implemented]"); Text("Enabled mods").foregroundStyle(palette.muted) }
+                    VStack(alignment: .leading, spacing: 8) { Text("\(model.state.mods.count)"); Text("Installed mod files").foregroundStyle(palette.muted) }
                     Button { page = .controls } label: { VStack(spacing: 8) { Image(systemName: "slider.horizontal.3"); Text("Control management") } }
                     VStack(alignment: .leading, spacing: 8) { Text("[not implemented]"); Text("Download tasks").foregroundStyle(palette.muted) }
                 }.font(.system(size: 12))
@@ -337,7 +337,7 @@ struct PocketLauncherView: View {
             } else {
                 panel {
                     VStack(spacing: 0) {
-                        unavailable("Download official releases", detail: "Release catalog")
+                        supported("Official release preparation", detail: "Available in the existing desktop companion")
                         unavailable("Import release ZIP", detail: "Use Import folder for an already prepared game")
                     }
                 }
@@ -377,22 +377,46 @@ struct PocketLauncherView: View {
             if modTab == "Installed" {
                 HStack { Text("Mods").font(.headline); Spacer(); Text("Resources [not implemented]").font(.caption).foregroundStyle(palette.muted) }
                 panel {
-                    HStack { Image(systemName: "magnifyingglass"); Text("Search by name or author [not implemented]").foregroundStyle(palette.muted); Spacer() }.padding(16)
+                    HStack { Image(systemName: "magnifyingglass"); TextField("Search installed filenames", text: $query).autocorrectionDisabled() }.padding(16)
                 }
-                empty("Installed mod management [not implemented]", icon: "puzzlepiece.extension", detail: "Import .tmod files, then enable them in the game's Mods menu. The launcher does not yet read metadata or manage enable lists.")
+                if model.state.mods.isEmpty {
+                    empty("No local mod files", icon: "puzzlepiece.extension", detail: "Import .tmod files or copy them into the selected game's Mods folder. Enable and configure them in the game's Mods menu.")
+                } else {
+                    panel {
+                        VStack(spacing: 0) {
+                            ForEach(model.state.mods.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }) { mod in
+                                HStack {
+                                    Image(systemName: "puzzlepiece.extension").foregroundStyle(palette.accent)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(mod.name).fontWeight(.medium)
+                                        Text(mod.id).font(.caption).foregroundStyle(palette.muted)
+                                    }
+                                    Spacer()
+                                    Text(ByteCountFormatter.string(fromByteCount: mod.bytes, countStyle: .file)).font(.caption).foregroundStyle(palette.muted)
+                                }.padding(16)
+                                Divider().overlay(palette.line)
+                            }
+                        }
+                    }
+                }
                 action("Import mod files", icon: "square.and.arrow.down", type: "importMods", enabled: selected?.prepared == true)
                 if selected?.prepared != true { Text("Select a prepared tModLoader game first.").foregroundStyle(palette.muted) }
+                action("Open game to manage mods", icon: "play.fill", type: "launch", enabled: selected?.prepared == true)
                 panel {
                     VStack(spacing: 0) {
-                        unavailable("Enable / disable / remove", detail: "Mod management")
-                        unavailable("Dependencies & updates", detail: "Mod metadata")
-                        unavailable("Filter & sort", detail: "Installed catalog")
+                        supported("Enable, disable & configure mods", detail: "Use the existing Mods menu in the game")
+                        supported("Remove mod files", detail: "Use Files in the game's Mods folder")
+                        unavailable("Launcher dependency management", detail: "Dependency metadata and updates outside the game")
                     }
                 }
             } else if modTab == "Download" {
-                empty("Workshop [not implemented]", icon: "arrow.down.to.line", detail: "Browsing, filtering, dependency downloads and updates.")
+                panel { supported("Legacy Mod Browser", detail: "Available in the existing game. Open the game, then choose Mod Browser from its menu.") }
+                action("Open game for Mod Browser", icon: "play.fill", type: "launch", enabled: selected?.prepared == true)
+                panel { unavailable("Launcher Workshop catalog", detail: "Browsing and downloading Workshop files directly in this launcher") }
             } else {
-                empty("Mod packs [not implemented]", icon: "folder", detail: "Create, import, export and apply mod packs.")
+                panel { supported("Mod packs", detail: "Available in the existing game's Mods → Mod Packs menu.") }
+                action("Open game for mod packs", icon: "play.fill", type: "launch", enabled: selected?.prepared == true)
+                panel { unavailable("Launcher pack manager", detail: "Importing and applying packs without opening the game") }
             }
         }
     }
@@ -405,16 +429,19 @@ struct PocketLauncherView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("Current game controls", systemImage: "gamecontroller").font(.headline)
                     Text(selected?.title ?? "Select an imported game to edit its bindings.").foregroundStyle(palette.muted)
-                    Text("The existing in-game layout editor remains available while playing.").font(.caption).foregroundStyle(palette.muted)
-                    unavailable("Launcher layout preview & editor", detail: "Visual editor")
+                    Text("Choose Original controls or Pocket controls below. Each keeps its own layout. Drag controls to move; tap Pocket controls for appearance, size and key mapping. Hold empty space to add a button.").font(.caption).foregroundStyle(palette.muted)
+                    action("Edit control layout", icon: "slider.horizontal.3", type: "editControls", enabled: selected != nil)
                 }.padding(16)
             }
+            if selected?.legacy == true { runtimeControls }
             settingsGroup("input")
             settingsGroup("touch")
             settingsGroup("controller")
             panel { VStack(spacing: 0) {
                 unavailable("Control-pack library", detail: "Save, apply, copy and delete layouts")
-                unavailable("Control textures", detail: "PE / drawn artwork")
+                supported("Control artwork", detail: "Existing native sticks, buttons and editable hotkeys")
+                unavailable("Pocket radial menus & game-patch actions", detail: "Radial menus, target lock, custom polygons and game HUD editing")
+                unavailable("PE control texture packs", detail: "Additional artwork packs")
             } }
         }
     }
@@ -434,31 +461,24 @@ struct PocketLauncherView: View {
                         HStack { settingCopy("Interface", "tModLoader"); Text("Default / Liquid [not implemented]").font(.caption).foregroundStyle(palette.muted) }.padding(16)
                         Divider().overlay(palette.line)
                         Toggle(isOn: $motion) { settingCopy("Animations", "Respect Reduce Motion") }.padding(16)
-                        unavailable("Launcher orientation", detail: "Follows the device; all existing orientations are preserved")
+                        supported("Launcher orientation", detail: "Follows the device in portrait and landscape")
                         unavailable("Language", detail: "Translations")
                         unavailable("Background", detail: "Custom image / video")
-                        unavailable("Loading animation", detail: "Custom GIF / WebP")
+                        supported("Loading animation", detail: "Original animated campfire; respects Reduce Motion")
+                        unavailable("Custom loading animation", detail: "Import your own GIF / WebP")
                         unavailable("Quick tools", detail: "Customize the dashboard")
                     }
                 }
             case "Game & runtime":
                 gameSelector
+                runtimeControls
                 panel {
                     VStack(spacing: 0) {
-                        HStack {
-                            settingCopy("Game runtime", model.state.jitEnabled ? "JIT enabled" : "JIT disabled")
-                            Picker("Runtime", selection: Binding(get: { model.state.runtime }, set: { model.send("runtime", value: $0) })) {
-                                Text("JITless").tag("JITless")
-                                if model.state.jitAvailable { Text("JIT").tag("JIT") }
-                            }.labelsHidden().disabled(selected?.legacy != true)
-                        }.padding(16)
-                        if !model.state.jitAvailable { Text("JIT [not implemented] in this build").font(.caption).foregroundStyle(palette.muted).padding(.bottom, 12) }
-                        Text("JIT requires the existing Mac development helper to remain connected. Runtime selection applies to the selected Legacy game on its next launch.")
-                            .font(.caption).foregroundStyle(palette.muted).padding(16)
                         unavailable("CPU scheduling", detail: "Performance-core preference")
                         unavailable("Launch arguments", detail: "Custom parameters")
                         unavailable("Discord presence", detail: "Rich presence")
-                        unavailable("Memory allocation", detail: "Custom process limits")
+                        supported("Memory allocation", detail: "Existing automatic JIT memory budget; iOS manages JITless memory")
+                        unavailable("Custom memory limits", detail: "Manual process-budget setting")
                     }
                 }
                 settingsGroup("runtime")
@@ -471,7 +491,15 @@ struct PocketLauncherView: View {
                 } }
             case "Touch & input": gameSelector; settingsGroup("input"); settingsGroup("touch"); settingsGroup("controller")
             case "Patches":
-                empty("Patch management [not implemented]", icon: "puzzlepiece", detail: "Import, enable, disable and remove optional patches. Existing compatibility behavior remains part of our runtime.")
+                panel {
+                    VStack(spacing: 0) {
+                        supported("Built-in compatibility", detail: "Supplied with the existing prepared game; no separate installation")
+                        supported("XR streaming", detail: "Original image and font streaming")
+                        supported("Managed hooks & IL fallback", detail: "Existing supported On hooks and warning-only IL subscriptions")
+                        supported("Terrain and HDR support", detail: "Approved terrain fix and HDR path in the bundled Preview runtime")
+                        unavailable("Optional patch packages", detail: "Importing and toggling additional patch packages in the launcher")
+                    }
+                }
             case "Storage & downloads":
                 panel {
                     VStack(alignment: .leading, spacing: 12) {
@@ -483,10 +511,13 @@ struct PocketLauncherView: View {
                     }.padding(16)
                 }
                 panel { VStack(spacing: 0) {
-                    unavailable("File browser", detail: "Browse, move and delete")
+                    supported("Game files, players & worlds", detail: "Available in Files → On My iPhone/iPad → \(model.state.name)")
                     unavailable("Storage usage & cleanup", detail: "Cache management")
                     unavailable("Download settings", detail: "Queue, concurrency and speed limits")
-                    unavailable("Export diagnostics", detail: "Launcher log export")
+                    HStack {
+                        settingCopy("Diagnostics", "Read and share the game's existing log files")
+                        action("View logs", icon: "doc.text", type: "logs", enabled: selected != nil)
+                    }.padding(16)
                 } }
             default:
                 panel {
@@ -512,6 +543,20 @@ struct PocketLauncherView: View {
                 Picker("Game", selection: Binding(get: { model.state.selectedID }, set: { model.send("select", id: $0) })) {
                     ForEach(model.state.games) { Text($0.title + " · " + $0.folder).tag($0.id) }
                 }.labelsHidden()
+            }
+        }
+    }
+
+    private var runtimeControls: some View {
+        panel {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    settingCopy("Game runtime", model.state.jitEnabled ? "JIT enabled" : model.state.runtime == "JIT" ? "JIT selected · waiting for device/helper" : "JITless selected")
+                    Picker("Runtime", selection: Binding(get: { model.state.runtime }, set: { model.send("runtime", value: $0) })) {
+                        ForEach(model.state.runtimeModes, id: \.self) { Text($0).tag($0) }
+                    }.labelsHidden().disabled(selected?.legacy != true).accessibilityIdentifier("runtime.mode")
+                }.padding(16)
+                Text(model.state.runtimeNote).font(.caption).foregroundStyle(palette.muted).padding(.horizontal, 16).padding(.bottom, 16)
             }
         }
     }
@@ -662,6 +707,13 @@ struct PocketLauncherView: View {
             settingCopy(title, detail)
             Spacer(minLength: 0)
             Text("[not implemented]").font(.system(size: 10)).foregroundStyle(palette.muted).fixedSize(horizontal: false, vertical: true)
+        }.padding(16).overlay(alignment: .bottom) { palette.line.opacity(0.5).frame(height: 1) }
+    }
+
+    private func supported(_ title: String, detail: String) -> some View {
+        HStack(spacing: 12) {
+            settingCopy(title, detail)
+            Image(systemName: "checkmark").foregroundStyle(palette.accent).accessibilityLabel("Available")
         }.padding(16).overlay(alignment: .bottom) { palette.line.opacity(0.5).frame(height: 1) }
     }
 

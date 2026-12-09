@@ -258,6 +258,24 @@ internal sealed class GameControls : IDisposable
         catch (FormatException error) { ShowControlToast(error.Message); }
     }
 
+    // Reuse the exact in-game layout and editor in the launcher without starting
+    // a game, observing devices, or injecting any SDL input.
+    internal static List<EditorControl> LauncherEditorSnapshot(UIView view, InputProfile profile, bool terraria)
+    {
+        var bindings = InputProfile.TouchBindings.ToDictionary(binding => binding.Id,
+            binding => SdlInput.Parse(profile.Get(binding.Id, binding.Default)));
+        using var preview = new TouchSurface(view.Bounds, view, bindings,
+            profile.Get("Pointer", terraria ? "Aim only" : "Tap and drag"), terraria, null,
+            () => { }, () => { }, () => { }, profile);
+        preview.UserInteractionEnabled = false;
+        view.AddSubview(preview);
+        preview.SetNeedsLayout();
+        preview.LayoutIfNeeded();
+        var snapshot = preview.EditorSnapshot();
+        preview.RemoveFromSuperview();
+        return snapshot;
+    }
+
     private void OpenControlEditor()
     {
         if (gameView is not { } view || controlEditor is not null) return;
@@ -276,7 +294,7 @@ internal sealed class GameControls : IDisposable
             {
                 try
                 {
-                    profile.Save("CustomControls", CustomControls.Write(items));
+                    profile.Save(CustomControls.StorageKey(profile.Get("ControlStyle")), CustomControls.Write(items));
                     if (profile.Get("Touch", "On") == "Off") profile.Save("Touch", "On");
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -286,7 +304,7 @@ internal sealed class GameControls : IDisposable
                 if (keyboardButton is not null) { keyboardButton.Hidden = false; view.BringSubviewToFront(keyboardButton); }
                 foreach (var utility in utilityButtons) { utility.Hidden = false; view.BringSubviewToFront(utility); }
                 ShowControlToast("Custom keybinds saved"); return true;
-            });
+            }, CustomControls.IsPocket(profile.Get("ControlStyle")));
         surface.Hidden = true;
         if (keyboardButton is not null) keyboardButton.Hidden = true;
         foreach (var utility in utilityButtons) utility.Hidden = true;
@@ -516,10 +534,15 @@ internal sealed class GameControls : IDisposable
             {
                 var widget = Widget(item.Id);
                 if (widget is null) continue;
-                var widgetSize = item.Custom ? new CGSize(56, 56) : widget.Frame.Size;
+                var widgetSize = ControlAppearance.Size(item, item.Custom ? new CGSize(56, 56) : widget.Frame.Size, area.Size);
                 var center = CustomControls.Center(item, (double)area.X, (double)area.Y,
                     (double)area.Width, (double)area.Height, (double)widgetSize.Width, (double)widgetSize.Height);
                 widget.Frame = new CGRect(center.X - widgetSize.Width / 2, center.Y - widgetSize.Height / 2, widgetSize.Width, widgetSize.Height);
+                if (CustomControls.IsPocket(inputProfile.Get("ControlStyle")))
+                {
+                    if (widget is Stick stick) stick.ControlStyle = item;
+                    widget.LayoutIfNeeded(); ControlAppearance.Apply(widget, item);
+                }
             }
             UpdateSticks();
         }
@@ -572,7 +595,9 @@ internal sealed class GameControls : IDisposable
             ClearTouches();
             foreach (var button in customButtons.Values) { button.RemoveFromSuperview(); button.Dispose(); }
             customButtons.Clear(); customBindings.Clear();
-            placements = CustomControls.Read(inputProfile.Get("CustomControls", "[]"));
+            var pocket = CustomControls.IsPocket(inputProfile.Get("ControlStyle"));
+            var stored = inputProfile.Get(CustomControls.StorageKey(inputProfile.Get("ControlStyle")));
+            placements = pocket && stored.Length == 0 ? CustomControls.PocketDefaults() : CustomControls.Read(stored);
             foreach (var item in placements)
             {
                 if (item.Binding.Length > 0)
@@ -608,7 +633,7 @@ internal sealed class GameControls : IDisposable
                 { Id = id, Label = widget is UILabel label ? label.Text ?? id : id, Binding = inputProfile.Get(id, fallback), X = center.X, Y = center.Y },
                     widget.Frame.Size, ActionIds.Contains(id)));
             }
-            result.AddRange(placements.Where(x => x.Custom).Select(x => new EditorControl(x with { }, new CGSize(56, 56), true)));
+            result.AddRange(placements.Where(x => x.Custom).Select(x => new EditorControl(x with { }, ControlAppearance.Size(x, new CGSize(56, 56), area.Size), true)));
             return result;
         }
 
@@ -757,6 +782,9 @@ internal sealed class GameControls : IDisposable
 
         private void UpdateSticks()
         {
+            if (CustomControls.IsPocket(inputProfile.Get("ControlStyle")))
+                foreach (var item in placements.Where(x => x.UseArtwork && x.Id != MoveStick && x.Id != AimStick))
+                    if (Widget(item.Id) is { } widget) ControlAppearance.UpdateState(widget, CGPoint.Empty, contacts.Values.Any(x => x.Target == item.Id));
             movement.SetDirection(Direction(MoveStick, movement));
             aim.SetDirection(Direction(AimStick, aim));
         }
@@ -873,6 +901,7 @@ internal sealed class GameControls : IDisposable
 
         private sealed class Stick : UIView
         {
+            public ControlPlacement? ControlStyle { get; set; }
             private readonly UIView thumb;
             private readonly UILabel caption;
             private CGPoint direction;
@@ -898,7 +927,8 @@ internal sealed class GameControls : IDisposable
             {
                 var x = point.X - Frame.GetMidX();
                 var y = point.Y - Frame.GetMidY();
-                return x * x + y * y <= Frame.Width * Frame.Width / 4;
+                return ControlStyle?.UseArtwork != true && Layer.CornerRadius < Math.Min(Frame.Width, Frame.Height) / 2
+                    ? Frame.Contains(point) : x * x / Math.Max(1, Frame.Width * Frame.Width / 4) + y * y / Math.Max(1, Frame.Height * Frame.Height / 4) <= 1;
             }
 
             public CGPoint Direction(CGPoint point)
@@ -920,13 +950,16 @@ internal sealed class GameControls : IDisposable
             public override void LayoutSubviews()
             {
                 base.LayoutSubviews();
-                Layer.CornerRadius = Bounds.Width / 2;
+                if (ControlStyle is not null) ControlAppearance.Apply(this, ControlStyle);
+                else Layer.CornerRadius = Bounds.Width / 2;
+                thumb.Hidden = caption.Hidden = ControlStyle?.UseArtwork == true;
                 caption.Frame = new CGRect(0, Bounds.Height * 0.69, Bounds.Width, Bounds.Height * 0.25);
                 PositionThumb();
             }
 
             private void PositionThumb()
             {
+                if (ControlStyle?.UseArtwork == true) ControlAppearance.UpdateState(this, direction, direction != CGPoint.Empty);
                 var diameter = Bounds.Width * 0.37f;
                 var travel = (Bounds.Width - diameter) * 0.46f;
                 thumb.Frame = new CGRect(Bounds.GetMidX() - diameter / 2 + direction.X * travel,
