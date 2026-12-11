@@ -78,8 +78,9 @@ public sealed partial class PocketUIBridge
     }
     void DrawNativeOptions(On.Terraria.IngameOptions.orig_Draw original, Main main, SpriteBatch batch)
     {
-        if (!enabled || !nativeUiOwned || System.Diagnostics.Stopwatch.GetTimestamp() >= nativeUiExpires || Main.gameMenu) original(main, batch);
-        if(enabled&&nativeUiOwned&&System.Diagnostics.Stopwatch.GetTimestamp()<nativeUiExpires&&!Main.gameMenu){Main.LocalPlayer.mouseInterface=true;Main.LocalPlayer.controlUseItem=Main.LocalPlayer.controlUseTile=false;}
+        bool owned=OwnsNativePauseAt(System.Diagnostics.Stopwatch.GetTimestamp());
+        if (!owned) original(main, batch);
+        if(owned){Main.LocalPlayer.mouseInterface=true;Main.LocalPlayer.controlUseItem=Main.LocalPlayer.controlUseTile=false;}
         DrawEditorPreview();
         DrawSourceInterfacePreview();
     }

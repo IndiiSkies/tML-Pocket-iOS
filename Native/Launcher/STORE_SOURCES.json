@@ -1,0 +1,25 @@
+{
+  "upstream": "tML Pocket Launcher",
+  "license": "GPL-3.0",
+  "sources": {
+    "managed/MobileLauncher.Stores/SteamSession.cs": "6291c447be011963e2b33833e20b5510a9085970ccf50ba6c6d52512d09c6378",
+    "managed/MobileLauncher.Stores/SteamConnection.cs": "be15a30cef6ab63d1b83fb3643925d2ea839e7414ed88c061781a437ddf46f71",
+    "managed/MobileLauncher.Stores/StoreFiles.cs": "db67be310d4de1372aa15d44de564bbcceefc3897cc08156421cb7cfaba4933c",
+    "android/app/src/main/java/app/com/tmlpocket/feature/releases/TmlReleaseClient.kt": "557a17e56b8b82228f06b01e460630d69898327f8ee0dae7b447b347d2d0f88d",
+    "android/app/src/main/java/app/com/tmlpocket/feature/releases/ReleaseCatalogReader.kt": "600643ad313eb3b9e057c09841347ce96f3d9505f9d56179fd2c031d5f880424",
+    "android/app/src/main/java/app/com/tmlpocket/feature/installation/GamePackageInstaller.kt": "acc0c165a1b96365b8bc0679e1917fe9065ea834bd663c6f96fe8ef3239932e0",
+    "android/app/src/main/java/app/com/tmlpocket/feature/installation/TmlVersionCatalog.kt": "326b15d455f455862dc05e11b66786553d87b559f81f7a0db60cce37bfbace4d"
+  },
+  "adapters": [
+    "PocketStoreSteamSession.cs",
+    "PocketStoreSteamConnection.cs",
+    "PocketStoreStoreFiles.cs",
+    "PocketStoreSteamCatalog.cs",
+    "PocketTmlReleases.cs",
+    "PocketInstallRepository.cs",
+    "PocketGameInstallFiles.cs",
+    "PocketLauncherStores.cs",
+    "PocketSteamCredentials.cs",
+    "PocketLauncherView.swift"
+  ]
+}

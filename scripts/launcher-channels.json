@@ -238,6 +238,113 @@
         "Detect loader build from informational version instead of Terraria assembly version"
       ],
       "validation": "Modern actual-loader tests passed for TMOD/assembly reader, namespace and lifecycle types, all 20 hook add/remove operations, verified automatic runtime upgrade, retry, unknown-input preservation and fresh preparation. Simulator selected/installed modern bridge, applied runtime update, completed sandbox/content setup and reached main menu; live bridge protocol version 2 confirmed. Test-only modern resources archived and original legacy launcher selection restored. Legacy bridge bytes unchanged. Simulator/device builds and pinned package verifier passed; packaged launcher/catalog/both bridges match device build. World inventory/editor interactions were not exercised in the modern simulator."
+    },
+    "game_installer": {
+      "artifact": "dist/tModLoader-Preview-0.1.27-48-game-installer.ipa",
+      "ipa_bytes": 296376568,
+      "artifact_sha256": "d50cb8af0e13e98acc327c5f5d65790aee367f2f05e84f0c020387fd84826a3a",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Native Steam login, Steam Guard and opt-in Keychain refresh-token storage",
+        "Owned Terraria macOS depot downloads with branch/build selection and exact manifest overrides",
+        "Official GitHub tML release catalog/downloads and verified iOS preparation for supported loaders",
+        "Versioned installations, recoverable activation and version-specific tML data folders"
+      ],
+      "validation": "Simulator/device builds and pinned package verifier passed. Native Steam login/mobile-app approval/ownership, branch selector, complete 775.68 MiB licensed Terraria 1.4.6.2 download with all 16034 files verified, installation and activation passed. Native GitHub catalog/download/preparation/activation of tML 2026.03.3.0 against the Steam resources passed; user reached world creation and startup logs confirmed generation. Native transfer cancellation preserved existing installs. Backend tests also cover Guard/code/denial states, secret-free snapshots, public metadata, path safety, both supported legacy/modern GitHub archives, recoverable activation and per-version saves. Packaged launcher/SteamKit/manifests and Swift framework text sections match device build. Every historical manifest/branch, remember-token persistence and completed in-world gameplay were not individually validated."
+    },
+    "automatic_tml_preparation": {
+      "artifact": "dist/tModLoader-Preview-0.1.27-48-automatic-tml.ipa",
+      "ipa_bytes": 283504987,
+      "artifact_sha256": "45f20530dcaca33f8bcce27b43ed367dde95bc95273a7b65e3d9ef58bb106d36",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Automatic on-device preparation of selected legacy, 1.4.3 and 1.4.4 tML releases using structural patch matching",
+        "Validate selected engine identity, generate managed hooks and adapt API-checked per-release PocketUIBridge packages",
+        "Prepare cached download-only installations automatically and activate recoverably with version-specific saves",
+        "Handle older platform/SDL probes, streaming music banks, static initializer reflection and eager-JIT requests",
+        "Isolate loaded assembly images and suppress desktop global resolvers for engine-family switching",
+        "Omit host debug symbols from private IPA while preserving frozen runtime and game assets"
+      ],
+      "validation": "Simulator/device builds and pinned package verifier passed. Native GitHub download/preparation/activation and launch reached player selection for 2026.10.3.1 and 2022.09.48.2. Final simulator prepared/activated cached 0.11.8.10 and reached its main menu; same-session 0.11.8.10 exit to 2022.09.48.2 main menu and return passed after resolver isolation. Backend installation/bridge checks passed for 0.11.8.10, 2022.09.48.2, 2026.10.3.1 and 2026.11.2.1; 2024.12.3.1 and 2025.06.3.0 passed preparation/API adaptation. Regression checks cover reactivation, cancellation, hashes, tampering, static initialization, image isolation and desktop resolver cleanup. Packaged managed/assets files and Swift code match device build. Every historical tag, in-world interactions and third-party mod combination were not individually validated."
+    },
+    "download_only": {
+      "path": "dist/tModLoader-Preview-0.1.27-48-download-only.ipa",
+      "bytes": 56337469,
+      "sha256": "27f5a422a6fa41902b677df55568564df4aa3594c15d52499c62bdbc02c7b225",
+      "bundled_games": false,
+      "native_validation": "Official 0.11.8.11 GitHub download, frozen XR reconstruction, Steam 1.4.6.2 content overlay, activation, language/welcome/main menu and launcher return; no bundled game directory",
+      "preserved_player_world_files": 12,
+      "matching_device_managed_and_asset_files": 963
+    },
+    "version_management": {
+      "path": "dist/tModLoader-Preview-0.1.27-48-uninstall.ipa",
+      "bytes": 56344770,
+      "sha256": "cb2b6f17486d614e218591adeeea69ac7fd6c51fab11c914e1104c02e851c491",
+      "preserved_save_mod_files": 49,
+      "preserved_active_runtime_files": 28,
+      "removed_test_versions": [
+        "2026.10.3.1",
+        "2022.9.48.2",
+        "2026.3.3.0",
+        "0.11.8.10"
+      ],
+      "active_tml": "0.11.8.11",
+      "matching_managed_asset_files": 963,
+      "matching_swift_text_sections": 20,
+      "validation": "Simulator uninstall buttons, active protection and confirmation/cancellation; repository uninstall with save/mod checksums and matching backup cleanup; simulator/device builds and signed download-only baseline verification"
+    },
+    "modern_ui_bridge": {
+      "path": "dist/tModLoader-Preview-0.1.27-48-modern-ui.ipa",
+      "bytes": 55978396,
+      "sha256": "0512def6ac03e1b4c0ae73db197957014a46bc58d58cc5cf339af6eed552618d",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Compile pinned Android equipment/loadout/mod-slot paging and inventory builder-toggle methods into modern 1.4.4 bridge",
+        "Adapt Android UnsafeAccessor extern methods to cached reflection for tML eager JIT; retain original vendored source",
+        "Restore required bridge enablement on launch when Pocket controls are selected; preserve other enabled mods and disabled choice with Pocket controls off"
+      ],
+      "validation": "Superseded by inventory_input artifact and its completed native XCUITest validation. Simulator/device builds, generated Android-method behavior, actual runtime/FNA field checks, compiled managed-RVA checks and signed download-only baseline verification passed. Live tML 2026.3.3.0 loaded existing player/world. Android raw mouse and unscaled/UI zoom scope corrected right-side hit testing. Live loadout 0->1->2->0, actual torch crafting, category picker and native search/filter passed. Seven XCUITest cases then verified native Housing navigation, bag return/close without Settings/Resume, tools popup, Block Swap 0->1->0, crafting inventory close/reopen, and Save & exit to main menu. No bridge errors. Legacy/1.4.3 packages remain byte-identical. Third-party mod accessory slots and physical-device gameplay are not covered by this simulator pass."
+    },
+    "inventory_input": {
+      "path": "dist/tModLoader-Preview-0.1.27-48-inventory-input.ipa",
+      "bytes": 56353864,
+      "sha256": "342a7e33e3d5ae9fdba9feb77a5f2cf072cb53833bff91fc4a37e37c21724648",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Modern inventory uses Android raw mouse sampling and PlayerInput unscaled/UI zoom save/restore scope",
+        "Retain Android inventory geometry, callbacks and API-family-specific bridge packages"
+      ],
+      "validation": "Simulator/device builds, generated Android-method behavior, actual runtime/FNA field checks, compiled managed-RVA checks and signed download-only baseline verification passed. Live tML 2026.3.3.0 loaded existing player/world. Android raw mouse and unscaled/UI zoom scope corrected right-side hit testing. Live loadout 0->1->2->0, actual torch crafting, category picker and native search/filter passed. Seven XCUITest cases then verified native Housing navigation, bag return/close without Settings/Resume, tools popup, Block Swap 0->1->0, crafting inventory close/reopen, and Save & exit to main menu. No bridge errors. Legacy/1.4.3 packages remain byte-identical. Third-party mod accessory slots and physical-device gameplay are not covered by this simulator pass."
+    },
+    "hud_controls": {
+      "path": "dist/tModLoader-Preview-0.1.27-48-hud-controls-safe-area.ipa",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Use pinned Android MobileResourceLayoutSystem for modern life, mana, buffs, hover, bars and information displays",
+        "Add verified incremental runtime upgrade with 23 managed hooks; use upstream grouped-bar fallback without IL hooks",
+        "Keep legacy and 1.4.3 bridge packages byte-identical",
+        "Pass UIKit safe insets through Android inventory edge-padding argument"
+      ],
+      "validation": "Installed tML 2026.3.3.0: native XCUITest verified target lock acquiring NPC 6, disable and reacquire, local team 0->1->2->3->0 with inventory autopause, quick-heal radial gesture producing buff 21, and screenshot showing active buff alongside health/mana clear of toolbar/minimap. Source geometry, actual hook subscriptions, warning logger ABI, runtime upgrade/retry, inventory and parity regression checks passed. Simulator/device builds and signed download-only frozen-XR verifier passed. Original team and autopause restored; saved to menu and restored pre-test world checkpoint to remove combat-test graves. Physical devices, multiplayer packet delivery, other resource styles and third-party resource overlays were not exercised live. Final safe-area update also passed local team 0->2->0 and actual three-torch crafting with the Craft button fully outside the right notch.",
+      "bytes": 56413086,
+      "sha256": "19b48ee532803603bd1a4161470c858a93a0b9914502878d10e603c7e250da0b"
+    },
+    "pause_handoff": {
+      "path": "dist/tModLoader-Preview-0.1.27-48-pause-handoff-final.ipa",
+      "bytes": 56793714,
+      "sha256": "0fb7db2b6d342e617315c56323a9fa9993d422b81e750c4ad5aec2682f579094",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Reserve native pause drawing before opening Terraria options across all three bridge families",
+        "Refresh existing prepared bridge caches without replacing their version-specific UI or runtime hooks"
+      ],
+      "validation": "docs/pause-menu-handoff.md"
     }
   }
 }

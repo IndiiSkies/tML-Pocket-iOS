@@ -162,7 +162,7 @@ public sealed partial class PocketUIBridge : Mod
             foreach(var button in new[]{h.InventoryButton,h.SettingsButton}) {
                 bool backpack=button==h.InventoryButton;
                 MobileJoystick.NativeControlTheme.Legacy(Main.spriteBatch,backpack?"BackpackIcon":"Settings",button.Center.ToVector2(),button.Width*.8f,Color.White*config.Opacity);
-                if(!editing&&Click(button)){if(backpack)Main.playerInventory=!Main.playerInventory;else {Terraria.IngameOptions.Open();uiPage="pause";nativeNeedsPresentation=true;}}
+                if(!editing&&Click(button)){if(backpack)Main.playerInventory=!Main.playerInventory;else {BeginNativePauseHandoff();Terraria.IngameOptions.Open();uiPage="pause";nativeNeedsPresentation=true;}}
             }
         }
         for(int i=0;i<10;i++) {

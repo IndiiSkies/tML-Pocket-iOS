@@ -1,0 +1,151 @@
+{
+  "version": "0.11.8.11",
+  "baselineArchiveSha256": "3add07c28176bc91eb96b1662c955790fd738eb33ae740a225f7eb517c3756b1",
+  "sourceAssemblySha256": "036273c0344fa1953cfc6687b55e46acb7c02849208a8eca19969f66c577aee1",
+  "files": [
+    {
+      "file": "MP3Sharp.dll",
+      "kind": "empty",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "target": "faa1f9665eb0980f004d3b7d61d87a5095abcfe758e852813b28cfe32ba3121a",
+      "length": 160256,
+      "patch": "MP3Sharp.dll.delta.gz",
+      "patchSha256": "29cc351f9b21791c9a1b58552a2d758344bcbcf3d517324411301f666957a32a"
+    },
+    {
+      "file": "Ionic.Zip.Reduced.dll",
+      "kind": "empty",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "target": "a4009288982e4c30d22b544167f72db882e34f0fda7d4061b2c02c84688c0ed1",
+      "length": 253440,
+      "patch": "Ionic.Zip.Reduced.dll.delta.gz",
+      "patchSha256": "2fe5c7db3c4c0320a11a2a8a0a88fdc40f726b56bd7b935fbaa566ae8b7e0283"
+    },
+    {
+      "file": "tModLoader.Legacy.exe",
+      "kind": "legacy",
+      "source": "036273c0344fa1953cfc6687b55e46acb7c02849208a8eca19969f66c577aee1",
+      "target": "76b75213b17e35020a3cdf65f7ac016ae07fbcce32665e7e25b4b714940c279e",
+      "length": 20246528,
+      "patch": "tModLoader.Legacy.exe.delta.gz",
+      "patchSha256": "e6b0353ea1e4ea062322b238ea21bdf7ec01491c36ccffb9ea26718e5636f2ea"
+    },
+    {
+      "file": "LegacyTextureStreaming.dll",
+      "kind": "empty",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "target": "f8ad13aa064b172ff47db8817a3d44a5ea1cd939ee12fdf12b1a211cd6355a19",
+      "length": 31744,
+      "patch": "LegacyTextureStreaming.dll.delta.gz",
+      "patchSha256": "57cb2e668e6f7f38ece5ccd923fc1b4277f728347c24104a6a5441b77ccd26fc"
+    },
+    {
+      "file": "Steamworks.NET.dll",
+      "kind": "empty",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "target": "b8a8a76c738b866089816153a8917b6ae721d4b8a13da68fbdf22cb19701a5d6",
+      "length": 261120,
+      "patch": "Steamworks.NET.dll.delta.gz",
+      "patchSha256": "358e7726bc9b5b0b4241902561db4fc6eca229272a295020ba2a43db8deea3eb"
+    },
+    {
+      "file": "TerrariaHooks.dll",
+      "kind": "empty",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "target": "f990de2dd2d1ae8ea8b0360536630d55cc894fa49610b47e3a903bccf12bf4ff",
+      "length": 3811328,
+      "patch": "TerrariaHooks.dll.delta.gz",
+      "patchSha256": "ccf77689ded5254d7d669b251cce1329328d433e95abf4e7afc2eced017964f5"
+    },
+    {
+      "file": "Mono.Cecil.dll",
+      "kind": "empty",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "target": "96fa99d63cd84b76eb37505afc603d404e12fd5cb27e8caa1581aad97b74ae69",
+      "length": 357376,
+      "patch": "Mono.Cecil.dll.delta.gz",
+      "patchSha256": "faa90470bf1887278fdbc495e24acb274a8ea735a08c406422095bad084ee21d"
+    },
+    {
+      "file": "log4net.dll",
+      "kind": "empty",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "target": "3ef411419adfd8ac29f38747d2b51cc0c6eb354a381fc5d5caa831e077de5c25",
+      "length": 266752,
+      "patch": "log4net.dll.delta.gz",
+      "patchSha256": "01f8e8d222213029ab169d04b1a3cd6edfb58496b2b6994d444ee931a0c55880"
+    },
+    {
+      "file": "ReLogic.dll",
+      "kind": "empty",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "target": "2c5eacd5c2f85109bf1448c2933c05cb45c0f87c138640eaf9c91bd384718dc0",
+      "length": 54272,
+      "patch": "ReLogic.dll.delta.gz",
+      "patchSha256": "5fdd792b983fef811f1962cca13d556cb24b94a49924447d97e8332560292887"
+    },
+    {
+      "file": "Newtonsoft.Json.dll",
+      "kind": "empty",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "target": "c7ab13bbfba0ec7f1e01c81da0c5f8dfea295404bb7685d625f48f533aaf1d7e",
+      "length": 520704,
+      "patch": "Newtonsoft.Json.dll.delta.gz",
+      "patchSha256": "88a7e89484af5c4e4feb7e00895d967ad38d243e432ba74cc6edc08ceb6ee8dd"
+    },
+    {
+      "file": "NVorbis.dll",
+      "kind": "empty",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "target": "b395f5ef5508bf83ffdae5b483c883f500c8daad64f19da91288a279d6fdecf4",
+      "length": 68096,
+      "patch": "NVorbis.dll.delta.gz",
+      "patchSha256": "5287e0b323b91273f933ced799fcf4601285a2c6414d16e51f0c2329a43963ea"
+    },
+    {
+      "file": "FNA.dll",
+      "kind": "empty",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "target": "ffc577221d26613a9eb5559911af8dfbdf56b9aba2e1c673742933f02082c79e",
+      "length": 1091072,
+      "patch": "FNA.dll.delta.gz",
+      "patchSha256": "6448aa841a2d74151ed79b947a8aaa979f58568a60a72b531a1c50f217b602f0"
+    },
+    {
+      "file": "MonoMod.Utils.dll",
+      "kind": "empty",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "target": "13525dadda4c4105409380ff91cdf11d6c02ebe078c6a55b35e119fa5d21b4e0",
+      "length": 187392,
+      "patch": "MonoMod.Utils.dll.delta.gz",
+      "patchSha256": "2085436c3c9d7f86523816487fefbc2eb23fdf728c31773cf400bbfa8495dcf8"
+    },
+    {
+      "file": "Mono.Cecil.Pdb.dll",
+      "kind": "empty",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "target": "4ae57a84baf3a8191312a860adb0ab65199c023f951bd739c6180965fd9b00d1",
+      "length": 89088,
+      "patch": "Mono.Cecil.Pdb.dll.delta.gz",
+      "patchSha256": "06bcedce68425e28183f0ed4e361e78929ada3bd787273deb0e10a09f4da5a56"
+    },
+    {
+      "file": "Mono.Cecil.Mdb.dll",
+      "kind": "empty",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "target": "1a05f2f7aa387210bfd0202fa70a06de73040765f5f988c3e8d50e5fec7827bd",
+      "length": 43008,
+      "patch": "Mono.Cecil.Mdb.dll.delta.gz",
+      "patchSha256": "4b85e58080688b4b9ffff392ce14f381471a48c7f0033731c0e41ab30ae8f53b"
+    },
+    {
+      "file": "MonoMod.RuntimeDetour.dll",
+      "kind": "empty",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "target": "35225b56b749d3e29410cfe127c165a56b2ee55ad24b674be4c2ac36d21aa690",
+      "length": 88576,
+      "patch": "MonoMod.RuntimeDetour.dll.delta.gz",
+      "patchSha256": "5702280fc7c1f1a65ef50125b27924655f888d3893b9156926ab43f50efeacdb"
+    }
+  ]
+}

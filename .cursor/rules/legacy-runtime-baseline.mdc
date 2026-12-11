@@ -33,3 +33,12 @@ Metal FP16/EDR output is gated by display capability, with Automatic/Off and SDR
 fallback. This extends the XR baseline; FNA, full streaming, assets, audio, hooks,
 IL fallback, and the frozen build-43 archive remain unchanged. Do not reintroduce
 the older failed buffer/rotation guesses or remove the user-verified fix.
+
+## Download-only packaging (2026-12-11)
+
+The user authorized removing bundled game versions after downloader validation.
+New packages omit BundledGames and Terraria artwork/audio. Preserve previous IPAs
+and installed Documents games/saves. Exact legacy download preparation must
+reconstruct the frozen XR runtime using verified installation deltas; this does
+not authorize changing its engine, streaming helper, hooks, settings or fallback.
+The baseline verifier checks reconstructed runtime hashes for download-only IPAs.

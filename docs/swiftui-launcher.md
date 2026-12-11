@@ -16,7 +16,7 @@ import, per-game setting changes, supported runtime selection and About. It
 validates game IDs and setting values before calling existing APIs. File paths
 from the UI are never used as action destinations.
 
-- The library, bundled-game preparation and Files folder picker use `GameLibrary`.
+- The library and Files folder picker use `GameLibrary`.
 - Launch uses the existing `GameRuntime.Run` and `InputProfile`, including the
   current compatibility behavior, orientation request and window restoration.
 - Import Mods accepts local `.tmod` files through `GameLibrary.ImportMod` for a
@@ -50,32 +50,17 @@ action; a Steam/GOG resource-import card is not connected to folder import.
 
 ## Build and signing
 
-Local debug builds can embed the existing pinned Terraria 1.3 Preview payload.
-Run `python3 scripts/prepare-debug-preview.py --source /path/to/pinned-preview.ipa --cache`
-once. The source must match the Preview archive hash and pass baseline
-verification. It is copied into ignored `.artifacts/debug-preview`; game files
-are never added to Git. Subsequent local builds automatically include that
-payload. `-p:RALIncludeBundledPreview=false` explicitly builds without it.
+New builds contain no playable game versions or Terraria content. Download Terraria
+from Steam (or import owned resources), then download and prepare the selected tML
+release from Games. Existing installed games, saves and profiles remain available.
 
-On first run, the existing bundled-game installer prepares the local copy without
-replacing existing game folders or saves. The launch dock defaults to the bundled
-profile, labeled **tModLoader preview**, unless the user explicitly selected
-another installed game. Launch calls the same existing `GameRuntime.Run` directly;
-no store login, separate Terraria download or manual import is required.
-
-For an already-built bundled debug app, run
-`python3 scripts/package-preview-prerelease.py --debug-bundled --app /path/to/RotatingArtLauncher.iOS.app --output dist`.
-This creates a separate `-swiftui-debug-bundled.ipa`, refuses to overwrite an
-existing artifact, and checks the pinned runtime/assets and 300,000,000-byte
-limit. It supports the existing JITless build as well as a dual-runtime build.
-The archived source IPA and Ather2D release artifacts stay unchanged.
-
-The bundled debug follow-up was verified with all 16,351 staged files in the
-device app. The packaged IPA passed `verify-legacy-baseline.py`. On a simulator,
-the existing installer automatically created the local Terraria 1.3 game folder;
-the dashboard showed 3 / 3 ready and selected **tModLoader preview** with Launch
-available, without using the import flow. Physical-device gameplay remains a
-separate check after sideloading the debug IPA.
+`scripts/package-legacy-baseline.py` produces a download-only private IPA by
+default and removes stale BundledGames staging. Runtime preparation retains the
+frozen XR binaries through verified installation deltas; no eager loading or
+streaming settings change. `verify-legacy-baseline.py` reconstructs those binaries
+against the official legacy release and verifies their pinned hashes, package
+orientations and size limit. Previous IPAs remain unchanged. The explicit
+`--include-bundled-games` option exists only to reproduce archived debug packages.
 
 Use the existing `bash scripts/build-ios.sh <runtime>` entry point. The project
 automatically runs `scripts/build-swift-launcher.sh` before native reference

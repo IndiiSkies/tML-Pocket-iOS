@@ -138,7 +138,7 @@ public sealed partial class PocketUIBridge {
         // 1.4's stack-transfer / builder APIs do not exist in the pinned game.
         // Their source fallback is the real native inventory, preserving mod data.
         if(IconButton(layout.LeftAction(2),"Split",T("SplitStack"),false,hasSelection&&p.inventory[selectedSlot].stack>1))OpenSourceNativeInventory();
-        if(IconButton(layout.LeftAction(3),"Settings",T("Settings"))){Terraria.IngameOptions.Open();uiPage="pause";nativeNeedsPresentation=true;return;}
+        if(IconButton(layout.LeftAction(3),"Settings",T("Settings"))){BeginNativePauseHandoff();Terraria.IngameOptions.Open();uiPage="pause";nativeNeedsPresentation=true;return;}
         if(IconButton(layout.LeftAction(6),"Sort",T("Sort"),false,sourceSort!=null)){sourceSort.Invoke(null,null);Recipe.FindRecipes();}
         if(IconButton(layout.LeftAction(7),MobileJoystickConfig.Instance.QuickStackToNearbyChests?"QuickStackNearby":"QuickStackCurrent",T("QuickStackInventory"))){if(MobileJoystickConfig.Instance.QuickStackToNearbyChests)p.QuickStackAllChests();Recipe.FindRecipes();}
         if(IconButton(layout.LeftAction(8),"InventorySort",T("Tools")))inventoryToolsOpen=!inventoryToolsOpen;

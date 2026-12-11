@@ -1,0 +1,35 @@
+{
+  "upstream": "MobileLauncher.Gameplay",
+  "commit": "9a48e6cdb910adb9f49101e46be04107f11dc446",
+  "license": "GPL-3.0",
+  "files": {
+    "MobileInventoryPages.cs": {
+      "path": "Patches/Vanilla/Inventory/MobileInventoryPages.cs",
+      "sha256": "144fd909ebc6ea66ae5413ce1a1e08d2f8789c5a2d3c6017c481a94b2d5d8d7e"
+    },
+    "MobileInventoryTools.cs": {
+      "path": "Patches/Vanilla/Inventory/MobileInventoryTools.cs",
+      "sha256": "659c3d80a01d46d8ee59645d7568e42be4693f6733caec7a64f7db4731c4dbcd"
+    },
+    "MobileInventoryArtwork.cs": {
+      "path": "Patches/Vanilla/Inventory/MobileInventoryArtwork.cs",
+      "sha256": "f06f45a327c4c77c9cb4a01f425f61fe7084b941824a57de3b96465539220210"
+    },
+    "MobileInventorySystem.cs": {
+      "path": "Patches/Vanilla/Inventory/MobileInventorySystem.cs",
+      "sha256": "45ddd24b2c2932f77318ed35d75ef96219d098c9dfdce3f31324ce24ada83b16"
+    },
+    "MobileInventoryNative.cs": {
+      "path": "Patches/Vanilla/Inventory/MobileInventoryNative.cs",
+      "sha256": "00c9a985b4c7e728bb6e297f84621730359c3cb2dfab405e00dcf8674fa50fa7"
+    },
+    "MobileItemDrawing.cs": {
+      "path": "Rendering/MobileItemDrawing.cs",
+      "sha256": "173b2cfd75dd9a3a8f21481378517932bbfb405e323d04c1987ea2acdd31975e"
+    },
+    "MobileResourceLayoutSystem.cs": {
+      "path": "Patches/Vanilla/Hud/MobileResourceLayoutSystem.cs",
+      "sha256": "6c0bd2bdeb2aa04150afff0b261a4c43f581b40aade762fe8f3685914484d8c1"
+    }
+  }
+}

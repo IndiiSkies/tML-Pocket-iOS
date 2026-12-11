@@ -163,13 +163,13 @@ internal static partial class DesktopPatches
 
         var quitGame = Method("Terraria.Main", "QuitGame");
         // FNA disposes its own SDL3 window after Game.Exit returns from the run loop.
-        foreach (var instruction in quitGame.Body.Instructions.Where(instruction => instruction.Offset is >= 0x11 and < 0x21))
+        foreach (var instruction in Between(quitGame,0x11,0x21))
             Nop(instruction);
 
         var content = Method("Terraria.Main", "PostSocialInitialize");
         content.Body.Instructions[0].Operand = "Content";
-        var initializeManagers = content.Body.Instructions.Single(instruction => instruction.Offset == 0xf5);
-        foreach (var instruction in content.Body.Instructions.Where(i => i.Offset >= 0x06 && i.Offset < 0xf5))
+        var initializeManagers = Locate(content,0xf5);
+        foreach (var instruction in Between(content,0x06,0xf5))
             Nop(instruction);
         var jump = content.Body.Instructions[2];
         jump.OpCode = OpCodes.Br;
@@ -177,13 +177,13 @@ internal static partial class DesktopPatches
 
         // Keep per-mod estimates, but omit the desktop process-memory probe and its UI.
         var memoryTracking = Method("Terraria.ModLoader.Core.MemoryTracking", "Finish");
-        var memoryProbe = memoryTracking.Body.Instructions.Single(instruction => instruction.Offset == 0x98);
+        var memoryProbe = Locate(memoryTracking,0x98);
         memoryProbe.OpCode = OpCodes.Ret;
         memoryProbe.Operand = null;
         Disable("Terraria.ModLoader.UI.UIMemoryBar", "RecalculateMemory");
         Disable("Terraria.ModLoader.UI.UIMemoryBar", "DrawSelf");
 
-        var mapTarget = Method("Terraria.Main", "checkMap").Body.Instructions.Single(instruction => instruction.Offset == 0x8e);
+        var mapTarget = Locate(Method("Terraria.Main", "checkMap"),0x8e);
         // The world map renders 2D sprites with depth testing disabled.
         mapTarget.OpCode = OpCodes.Ldc_I4_0;
         FitWorldMapTargets(module);
@@ -241,7 +241,7 @@ internal static partial class DesktopPatches
         var module = input.Module;
         var body = input.Body;
         var il = body.GetILProcessor();
-        Instruction At(int offset) => body.Instructions.Single(instruction => instruction.Offset == offset);
+        Instruction At(int offset) => Locate(input,offset);
         var sawBackspace = new VariableDefinition(module.TypeSystem.Boolean);
         body.Variables.Add(sawBackspace);
         body.InitLocals = true;
@@ -287,7 +287,7 @@ internal static partial class DesktopPatches
         var loader = module.GetType("Terraria.ModLoader.ModLoader");
         var locker = module.GetType("Terraria.ModLoader.Engine.GLCallLocker");
         var initialize = locker.Methods.Single(method => method.Name == "Init");
-        var stop = initialize.Body.Instructions.Single(instruction => instruction.Offset == 0x0f);
+        var stop = Locate(initialize,0x0f);
         stop.OpCode = OpCodes.Ret;
         stop.Operand = null;
         foreach (var instruction in initialize.Body.Instructions.SkipWhile(instruction => instruction != stop).Skip(1).ToArray())
@@ -313,11 +313,11 @@ internal static partial class DesktopPatches
 
         var dispatch = locker.Methods.Single(method => method.Name == "InvokeAsync");
         var instructions = dispatch.Body.Instructions;
-        var worker = instructions.Single(instruction => instruction.Offset == 0x4b);
+        var worker = Locate(dispatch,0x4b);
         var callback = (MethodReference)instructions.Single(instruction => instruction.OpCode == OpCodes.Ldftn).Operand;
-        var actionConstructor = (MethodReference)instructions.Single(instruction => instruction.Offset == 0xaa).Operand;
-        var taskGetter = (MethodReference)instructions.Single(instruction => instruction.Offset == 0x45).Operand;
-        var completionSource = (FieldReference)instructions.Single(instruction => instruction.Offset == 0x40).Operand;
+        var actionConstructor = (MethodReference)Locate(dispatch,0xaa).Operand;
+        var taskGetter = (MethodReference)Locate(dispatch,0x45).Operand;
+        var completionSource = (FieldReference)Locate(dispatch,0x40).Operand;
         dispatch.Body.ExceptionHandlers.Clear();
         var il = dispatch.Body.GetILProcessor();
         foreach (var instruction in instructions.SkipWhile(instruction => instruction != worker).Skip(1).ToArray())
@@ -358,7 +358,7 @@ internal static partial class DesktopPatches
     private static void PatchLegacySoundDecoding(ModuleDefinition module)
     {
         var load = module.GetType("Terraria.ModLoader.Mod").Methods.Single(method => method.Name == "LoadSound");
-        Instruction At(int offset) => load.Body.Instructions.Single(instruction => instruction.Offset == offset);
+        Instruction At(int offset) => Locate(load,offset);
         var totalSamples = (MethodReference)At(0x97).Operand;
         var channels = (MethodReference)At(0xa0).Operand;
         var read = (MethodReference)At(0xc4).Operand;
@@ -431,8 +431,8 @@ internal static partial class DesktopPatches
         var read = cache.Body.Instructions.Single(instruction =>
             instruction.Operand is MethodReference method && method.Name == "ReadBytes");
         var shouldRead = read.Previous.Previous.Previous.Previous;
-        var skip = cache.Body.Instructions.Single(instruction => instruction.Offset == 0x4a);
-        var getName = (MethodReference)cache.Body.Instructions.Single(instruction => instruction.Offset == 0x3e).Operand;
+        var skip = Locate(cache,0x4a);
+        var getName = (MethodReference)Locate(cache,0x3e).Operand;
         var endsWith = module.ImportReference(typeof(string).GetMethod(nameof(string.EndsWith), [typeof(string), typeof(StringComparison)])!);
         var il = cache.Body.GetILProcessor();
         var filter = Instruction.Create(OpCodes.Ldloc_2);
@@ -462,7 +462,7 @@ internal static partial class DesktopPatches
     private static void LogLegacyAudioFailure(MethodDefinition method, int offset, MethodReference getLogger,
         MethodReference logError, string message, FieldDefinition? reported = null)
     {
-        var handler = method.Body.ExceptionHandlers.Single(handler => handler.HandlerStart.Offset == offset);
+        var handler = method.Body.ExceptionHandlers.Single(handler => handler.HandlerStart == Locate(method,offset));
         var exception = new VariableDefinition(method.Module.ImportReference(typeof(Exception)));
         method.Body.Variables.Add(exception);
         var store = handler.HandlerStart;

@@ -56,6 +56,9 @@ try
     PocketGameBridge.PrepareDirectory(root, [4, 5], false);
     if (File.ReadAllText(enabled) != "[\"CalamityMod\"]" || File.ReadAllText(Path.Combine(mods, "User.tmod")) != "preserve") throw new Exception("Changed user mods");
     if (File.Exists(Path.Combine(root, "PocketUIBridge", "enabled")) || File.Exists(Path.Combine(root, "PocketUIBridge", "command"))) throw new Exception("Stale bridge session");
+    PocketGameBridge.PrepareDirectory(root, [4, 5], true);
+    names = JsonDocument.Parse(File.ReadAllText(enabled)).RootElement.EnumerateArray().Select(x => x.GetString()).ToArray();
+    if (!names.SequenceEqual(new[] { "CalamityMod", "PocketUIBridge" })) throw new Exception("Required bridge did not recover after tML disabled it");
     File.Delete(Path.Combine(mods, "PocketUIBridge.tmod")); File.WriteAllText(enabled, "invalid");
     try { PocketGameBridge.PrepareDirectory(root, [9], true); throw new Exception("Accepted malformed enabled.json"); } catch (JsonException) { }
     if (File.Exists(Path.Combine(mods, "PocketUIBridge.tmod"))) throw new Exception("Partial install before validation");

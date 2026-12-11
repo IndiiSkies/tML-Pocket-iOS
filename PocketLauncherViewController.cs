@@ -37,10 +37,7 @@ internal sealed partial class PocketLauncherViewController : UIViewController
 #endif
     private static string GameId(GameEntry game) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(game.AssemblyPath)))[..16];
     private static string LauncherName => NSBundle.MainBundle.ObjectForInfoDictionary("CFBundleDisplayName")?.ToString() ?? "tModLoader Preview";
-    private static bool IsBundledPreview(GameEntry game) => TModLoaderCompatibility.IsLegacy(game.AssemblyPath) &&
-        Path.GetFileName(Path.GetDirectoryName(game.AssemblyPath)) == "tModLoader-1.3" &&
-        File.Exists(Path.Combine(NSBundle.MainBundle.BundlePath, "BundledGames", "tModLoader-1.3", TModLoaderCompatibility.LegacyExecutable));
-    private static string ProfileTitle(GameEntry game) => IsBundledPreview(game) ? "tModLoader preview" : game.Title;
+    private static string ProfileTitle(GameEntry game) => game.Title;
 
     public override void ViewDidLoad()
     {
@@ -60,6 +57,7 @@ internal sealed partial class PocketLauncherViewController : UIViewController
         ]);
         View.BackgroundColor = UIColor.FromRGB(19, 27, 55);
         host.DidMoveToParentViewController(this);
+        InitStores();
         Reload();
         AppAnalytics.Track("app_open");
     }
@@ -83,7 +81,6 @@ internal sealed partial class PocketLauncherViewController : UIViewController
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
-        if (GameLibrary.HasBundledGamesToInstall()) RefreshLibrary();
 #if RAL_CORECLR_EXPERIMENT
         else if (!jitTestLaunched && CoreClrRuntime.GameTestRequested)
         {
@@ -99,6 +96,8 @@ internal sealed partial class PocketLauncherViewController : UIViewController
     {
         if (disposing)
         {
+            if(storeForegroundObserver!=null){Foundation.NSNotificationCenter.DefaultCenter.RemoveObserver(storeForegroundObserver);storeForegroundObserver.Dispose();storeForegroundObserver=null;}
+            storeTransfer?.Cancel();steamStore.Dispose();
             workshopQuery?.Cancel();workshopDownload?.Cancel();
             timer?.Invalidate();
             timer = null;
@@ -127,9 +126,11 @@ internal sealed partial class PocketLauncherViewController : UIViewController
 
     private void HandleAction(string type, string id, string value)
     {
+        if(type.StartsWith("store",StringComparison.Ordinal)){HandleStore(type,id,value);return;}
         switch (type)
         {
             case "refresh": RefreshLibrary(); break;
+            case "importFolder" when storeTransfer is not null: throw new IOException("Wait for the game installation to finish, or cancel it before importing.");
             case "importFolder": PickFolder(); break;
             case "workshopQuery": QueryWorkshop(value); break;
             case "workshopDetails": QueryWorkshop("{}",id); break;
@@ -142,6 +143,7 @@ internal sealed partial class PocketLauncherViewController : UIViewController
                 NSUserDefaults.StandardUserDefaults.SetString(selected.AssemblyPath, "PocketLauncher.selectedGame");
                 Publish();
                 break;
+            case "launch" when storeTransfer is not null: throw new IOException("Wait for the game installation to finish, or cancel it before launching.");
             case "launch" when selected is not null: BeginLaunch(selected); break;
             case "setModEnabled" when selected is not null && TModLoaderCompatibility.IsPrepared(selected.AssemblyPath): SetInstalledModEnabled(id,value); break;
             case "importMods" when selected is not null && TModLoaderCompatibility.IsPrepared(selected.AssemblyPath): PickMods(selected); break;
@@ -248,7 +250,7 @@ internal sealed partial class PocketLauncherViewController : UIViewController
             var previous = NSUserDefaults.StandardUserDefaults.StringForKey("PocketLauncher.selectedGame");
             games = GameLibrary.Read();
             selected = games.FirstOrDefault(game => game.AssemblyPath == previous) ??
-                games.FirstOrDefault(IsBundledPreview) ?? games.FirstOrDefault(game => game.AssemblyPath == selected?.AssemblyPath) ?? games.FirstOrDefault();
+                games.FirstOrDefault(game => game.AssemblyPath == selected?.AssemblyPath) ?? games.FirstOrDefault();
             Publish();
         }
         catch (Exception error) { ShowMessage("Couldn’t open library", error.Message); }
@@ -268,12 +270,11 @@ internal sealed partial class PocketLauncherViewController : UIViewController
                 Games = games.Select(game => new PocketGame(GameId(game), ProfileTitle(game), Path.GetFileName(Path.GetDirectoryName(game.AssemblyPath)) ?? "",
                     TModLoaderCompatibility.IsPrepared(game.AssemblyPath), TModLoaderCompatibility.IsLegacy(game.AssemblyPath), game.UsesTerrariaDisplaySettings)).ToArray(),
                 SelectedID = selected is null ? "" : GameId(selected),
-                BundledPreviewID = games.FirstOrDefault(IsBundledPreview) is { } preview ? GameId(preview) : "",
                 Settings = selected is null ? [] : ReadSettings(selected).ToArray(), Busy = busy, Launching = launching, Message = message,
                 JitAvailable = JitAvailable, JitEnabled = enabled,
                 Runtime = selected is not null ? InputProfile.Load(selected).Get("Runtime", "JITless") : "JITless",
                 RuntimeModes = selected is not null && TModLoaderCompatibility.IsLegacy(selected.AssemblyPath) ? ["JITless", "JIT"] : ["JITless"],
-                RuntimeNote = RuntimeNote, Mods = ReadMods(), ModsError = modSelectionError, Workshop = workshop.ToJsonString(), WorkshopLoader = WorkshopLoader,
+                RuntimeNote = RuntimeNote, Mods = ReadMods(), ModsError = modSelectionError, Store = StoreSnapshot(), Workshop = workshop.ToJsonString(), WorkshopLoader = WorkshopLoader,
                 Name = LauncherName,
                 Version = $"{NSBundle.MainBundle.ObjectForInfoDictionary("CFBundleShortVersionString")} / build {NSBundle.MainBundle.ObjectForInfoDictionary("CFBundleVersion")}",
                 DataLocation = selected is not null && TModLoaderCompatibility.IsPrepared(selected.AssemblyPath)
@@ -288,14 +289,7 @@ internal sealed partial class PocketLauncherViewController : UIViewController
 
     private void SetBusy(bool value, string text = "", bool isLaunching = false) { busy = value; launching = value && isLaunching; message = text; Publish(); }
 
-    private async void RefreshLibrary()
-    {
-        if (busy) return;
-        SetBusy(true, "Preparing games…");
-        try { await Task.Run(GameLibrary.InstallBundledGames); }
-        catch (Exception error) { ShowMessage("Couldn’t prepare games", error.Message); }
-        finally { SetBusy(false); Reload(); }
-    }
+    private void RefreshLibrary() { if (!busy) Reload(); }
 
     private void BeginLaunch(GameEntry game)
     {

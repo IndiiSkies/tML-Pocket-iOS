@@ -212,7 +212,7 @@ public sealed partial class PocketUIBridge
         if(!nativeReturnFromFancy || Main.gameMenu)return;
         nativeReturnFromFancy=false;
         nativeInventoryBeforePause=Main.playerInventory;
-        IngameOptions.Open();Main.playerInventory=false;Main.ingameOptionsWindow=true;
+        BeginNativePauseHandoff();IngameOptions.Open();Main.playerInventory=false;Main.ingameOptionsWindow=true;
         uiPage="pause";nativeNeedsPresentation=true;
     }
     void PollNativeUi()
@@ -238,7 +238,7 @@ public sealed partial class PocketUIBridge
                 case "interface-apply":if(uiPage=="interface-editor"&&CommitSourceInterface())uiPage="settings";else uiError="Interface layout could not be saved";break;
                 case "controls": if(!Main.gameMenu){NativeControlsSnapshot();uiPage="touch-editor";}break;
                 case "controls-apply":if(uiPage=="touch-editor"&&!CommitNativeControls(request.session))uiError="Controls could not be saved";break;
-                case "native":uiPage="native";nativeNeedsPresentation=false;nativeUiOwned=false;break;
+                case "native":nativePauseHandoffUntil=0;uiPage="native";nativeNeedsPresentation=false;nativeUiOwned=false;break;
                 case "selection":ExecuteNativeSelection(request);break;
                 case "selection-present":if(IsNativeSelection)uiPage="game";break;
                 case "tick": Main.PlaySound(Terraria.ID.SoundID.MenuTick);break;
@@ -247,11 +247,11 @@ public sealed partial class PocketUIBridge
                     if(!Main.ingameOptionsWindow){
                         nativeInventoryBeforePause=Main.playerInventory;
                         string text=Main.npcChatText;bool editingChest=Main.editChest;
-                        IngameOptions.Open();Main.playerInventory=nativeInventoryBeforePause;Main.npcChatText=text;Main.editChest=editingChest;
+                        BeginNativePauseHandoff();IngameOptions.Open();Main.playerInventory=nativeInventoryBeforePause;Main.npcChatText=text;Main.editChest=editingChest;
                     }
                     uiPage="pause";nativeNeedsPresentation=false;break;
                 case "resume":
-                    if(!Main.gameMenu && SaveNativeSettings()){IngameOptions.Close();Main.playerInventory=nativeInventoryBeforePause;uiPage="game";nativeUiOwned=false;}
+                    if(!Main.gameMenu && SaveNativeSettings()){nativePauseHandoffUntil=0;IngameOptions.Close();Main.playerInventory=nativeInventoryBeforePause;uiPage="game";nativeUiOwned=false;}
                     break;
                 case "bestiary":if(!Main.gameMenu)OpenNativeBestiary();else uiError="Bestiary requires an active world. Load a world and try again.";break;
                 case "achievements":

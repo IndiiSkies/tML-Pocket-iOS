@@ -17,45 +17,6 @@ internal static class GameLibrary
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Games");
 
     private static readonly Dictionary<string, string> Catalog = ReadCatalog();
-    private static readonly string BundledRoot = Path.Combine(NSBundle.MainBundle.BundlePath, "BundledGames");
-    private static readonly string[] BundledGameFolders = ["Terraria", "tModLoader", "tModLoader-1.3"];
-
-    public static bool HasBundledGamesToInstall() => BundledGameFolders.Any(name =>
-        Directory.Exists(Path.Combine(BundledRoot, name)) && !NSUserDefaults.StandardUserDefaults.BoolForKey(BundledInstallKey(name)));
-
-    public static void InstallBundledGames()
-    {
-        Directory.CreateDirectory(Root);
-        var defaults = NSUserDefaults.StandardUserDefaults;
-        var staging = Path.Combine(Path.GetDirectoryName(Root)!, ".install-bundled-game");
-        foreach (var name in BundledGameFolders)
-        {
-            var source = Path.Combine(BundledRoot, name);
-            var key = BundledInstallKey(name);
-            if (!Directory.Exists(source) || defaults.BoolForKey(key))
-                continue;
-
-            var destination = Path.Combine(Root, name);
-            if (!Directory.Exists(destination) && !File.Exists(destination))
-            {
-                try
-                {
-                    if (Directory.Exists(staging))
-                        Directory.Delete(staging, recursive: true);
-                    CopyGameFolder(NSUrl.FromFilename(source), staging);
-                }
-                finally
-                {
-                    if (Directory.Exists(staging))
-                        Directory.Delete(staging, recursive: true);
-                }
-            }
-            defaults.SetBool(true, key);
-        }
-    }
-
-    private static string BundledInstallKey(string name) => $"InstalledBundledGame.{name}";
-
     private static Dictionary<string, string> ReadCatalog()
     {
         using var stream = File.OpenRead(Path.Combine(NSBundle.MainBundle.BundlePath, "Assets", "games.json"));
@@ -68,6 +29,7 @@ internal static class GameLibrary
     {
         Directory.CreateDirectory(Root);
         var games = Directory.EnumerateDirectories(Root)
+            .Where(folder => !Path.GetFileName(folder).StartsWith('.'))
             .SelectMany(ReadEntries)
             .OrderBy(game => game.Title, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(game => game.AssemblyPath, StringComparer.Ordinal)
@@ -80,6 +42,7 @@ internal static class GameLibrary
     private static IEnumerable<GameEntry> ReadEntries(string folder)
     {
         var entries = Directory.EnumerateFiles(folder)
+            .Where(path => !Path.GetFileName(path).StartsWith('.'))
             .Where(IsManagedEntryPoint)
             .ToArray();
         var knownEntries = entries.Where(path => Catalog.ContainsKey(Path.GetFileName(path))).ToArray();

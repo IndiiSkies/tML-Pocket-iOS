@@ -9,7 +9,6 @@ internal sealed class PocketSnapshot
 {
     public PocketGame[] Games { get; init; } = [];
     public string SelectedID { get; init; } = "";
-    public string BundledPreviewID { get; init; } = "";
     public PocketSetting[] Settings { get; init; } = [];
     public bool Busy { get; init; }
     public bool Launching { get; init; }
@@ -23,6 +22,7 @@ internal sealed class PocketSnapshot
     public PocketMod[] Mods { get; init; } = [];
     public string Name { get; init; } = "tModLoader Preview";
     public string Version { get; init; } = "";
+    public string Store { get; init; } = "{}";
     public string Workshop { get; init; } = "{}";
     public string WorkshopLoader { get; init; } = "";
     public string DataLocation { get; init; } = "";

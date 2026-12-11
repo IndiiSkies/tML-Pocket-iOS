@@ -22,7 +22,7 @@ internal static class PocketGameBridge
         if (!TModLoaderCompatibility.IsLauncherGame(assembly)) return;
         var loader = PocketBridgePackages.LoaderVersion(assembly);
         string source;
-        try { source = PocketBridgePackages.Select(Foundation.NSBundle.MainBundle.BundlePath, loader); }
+        try { source = PocketBridgePackages.Select(Foundation.NSBundle.MainBundle.BundlePath, loader, assembly); }
         catch (PocketBridgeUnavailableException) when (!pocket) {
             // Do not let a bridge left in the shared modern Mods directory fail
             // later inside tModLoader with an opaque incompatible-mod dialog.
@@ -186,7 +186,9 @@ internal static class PocketGameBridge
         bool firstInstall = !File.Exists(destination);
         byte[]? enabledBytes = null;
         var enabledPath = Path.Combine(mods, "enabled.json");
-        if (firstInstall)
+        // Pocket controls require the bridge even if tML disabled it after a load error.
+        // With Pocket controls off, preserve the user's enabled-mod selection.
+        if (firstInstall || enabled)
         {
             var names = new List<string>();
             if (File.Exists(enabledPath))

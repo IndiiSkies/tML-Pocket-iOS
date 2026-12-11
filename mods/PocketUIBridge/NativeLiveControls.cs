@@ -105,7 +105,9 @@ public sealed partial class PocketUIBridge {
     void SourceDrawCursor(On.Terraria.Main.orig_DrawCursor original,Vector2 bonus,bool smart){if(!SourceHideCursor)original(bonus,smart);}
     Vector2 SourceDrawCursorBorder(On.Terraria.Main.orig_DrawThickCursor original,bool smart)=>SourceHideCursor?Vector2.Zero:original(smart);
     void SourceOptionsOpened(On.Terraria.IngameOptions.orig_Open original) {
-        bool inventory=Main.playerInventory;original();
+        bool inventory=Main.playerInventory;
+        if(enabled&&!Main.gameMenu&&(SourceNativeInputLive||nativeUiOwned))BeginNativePauseHandoff();
+        original();
         if(SourceNativeInputLive&&!nativeUiOwned){nativeInventoryBeforePause=inventory;uiPage="pause";nativeNeedsPresentation=true;}
     }
     void SourceKeyboardInput(On.Terraria.Main.orig_DoUpdate_HandleInput original,Main main) {

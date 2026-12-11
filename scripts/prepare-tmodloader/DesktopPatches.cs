@@ -14,9 +14,11 @@ internal static partial class DesktopPatches
             resolver.AddSearchDirectory(directory);
         using var assembly = AssemblyDefinition.ReadAssembly(source, new ReaderParameters { AssemblyResolver = resolver });
         var mod = assembly.MainModule;
-        MethodDefinition Get(string type, string method, int? parameterCount = null) =>
-            mod.GetType(type).Methods.Single(candidate =>
-                candidate.Name == method && (parameterCount is null || candidate.Parameters.Count == parameterCount));
+        MethodDefinition Get(string type,string method,int? parameterCount=null) {
+            var owner=mod.GetType(type)??throw new IOException("The selected tML release changed the required runtime type: "+type);
+            var matches=owner.Methods.Where(m=>m.Name==method&&(parameterCount==null||m.Parameters.Count==parameterCount)).ToArray();
+            return matches.Length==1?matches[0]:throw new IOException("The selected tML release changed the required runtime method: "+type+"::"+method);
+        }
 
         // The launcher supplies the managed runtime, working directory and native libraries.
         var launch = Get("Terraria.MonoLaunch", "Main");
@@ -31,8 +33,8 @@ internal static partial class DesktopPatches
           Instruction.Create(OpCodes.Ret));
         // Remove the desktop SDL2 probes and desktop file access check.
         var start = Get("Terraria.Program", "StartupSequenceTml");
-        Nop(start.Body.Instructions.Single(i => i.Offset == 0x86));
-        Nop(start.Body.Instructions.Single(i => i.Offset == 0x87));
+        Nop(Locate(start, 0x86));
+        Nop(Locate(start, 0x87));
         OmitCall(start, "ControlledFolderAccessSupport::CheckFileSystemAccess");
         OmitCall(start, "FNALogging::RedirectLogs");
         Get("Terraria.Program", "StartForceLoad").Body.Instructions[0].OpCode = OpCodes.Ldc_I4_1;
@@ -40,25 +42,14 @@ internal static partial class DesktopPatches
         // Preparation and the launcher check the original local Steam Terraria image.
         // iOS has no desktop Steam client or Workshop runtime.
         var installInitializer = Get("Terraria.ModLoader.Engine.InstallVerifier", ".cctor");
-        var unsupported = installInitializer.Body.Instructions.Single(i => i.Offset == 0x15);
-        Rewrite(installInitializer, Instruction.Create(OpCodes.Ldc_I4_1), Instruction.Create(OpCodes.Stsfld, (FieldReference)unsupported.Operand), Instruction.Create(OpCodes.Ret));
+        var unsupported=installInitializer.DeclaringType.Fields.SingleOrDefault(f=>f.Name=="IsSteamUnsupported"&&f.FieldType.FullName=="System.Boolean");
+        if(unsupported!=null)Rewrite(installInitializer,Instruction.Create(OpCodes.Ldc_I4_1),Instruction.Create(OpCodes.Stsfld,unsupported),Instruction.Create(OpCodes.Ret));
+        else Rewrite(installInitializer,Instruction.Create(OpCodes.Ret));
         var runGame = Get("Terraria.Program", "RunGame");
         OmitCall(runGame, "InstallVerifier::Startup");
-        var socialInitialize = Get("Terraria.Social.SocialAPI", "Initialize");
-        var socialCtor = (MethodReference)socialInitialize.Body.Instructions.Single(i => i.Offset == 0x0c).Operand;
-        var socialEntry = socialInitialize.Body.Instructions.Single(i => i.Offset == 0x4a);
-        socialInitialize.Body.Instructions[0].OpCode = OpCodes.Ldarga_S;
-        socialInitialize.Body.Instructions[0].Operand = socialInitialize.Parameters[0];
-        socialInitialize.Body.Instructions[1].OpCode = OpCodes.Ldc_I4_0;
-        socialInitialize.Body.Instructions[1].Operand = null;
-        socialInitialize.Body.Instructions[2].OpCode = OpCodes.Call;
-        socialInitialize.Body.Instructions[2].Operand = socialCtor;
-        socialInitialize.Body.Instructions[3].OpCode = OpCodes.Br;
-        socialInitialize.Body.Instructions[3].Operand = socialEntry;
-        var tail = socialInitialize.Body.Instructions.Single(i => i.Offset == 0x9b);
-        tail.OpCode = OpCodes.Ret;
-        tail.Operand = null;
-        var workshopCheck = Get("Terraria.ModLoader.Core.ModOrganizer", "DetectAbnormalSteamWorkshopDownloads");
+        InitializeOfflineSocial(Get("Terraria.Social.SocialAPI", "Initialize"));
+        var workshopCheck = mod.GetType("Terraria.ModLoader.Core.ModOrganizer").Methods.SingleOrDefault(m=>m.Name=="DetectAbnormalSteamWorkshopDownloads");
+        if(workshopCheck!=null) {
         var empty = mod.ImportReference(typeof(string).GetField(nameof(string.Empty))!);
         Rewrite(workshopCheck, Instruction.Create(OpCodes.Ldarg_0), Instruction.Create(OpCodes.Ldnull),
             Instruction.Create(OpCodes.Stind_Ref), Instruction.Create(OpCodes.Ldarg_1),
@@ -67,6 +58,7 @@ internal static partial class DesktopPatches
             Instruction.Create(OpCodes.Stind_Ref), Instruction.Create(OpCodes.Ldsfld, empty),
             Instruction.Create(OpCodes.Ret));
 
+        }
         // Desktop file associations and runtime detours are unavailable on iOS.
         var engine = Get("Terraria.ModLoader.ModLoader", "EngineInit");
         OmitCall(engine, "UpdateFileAssociation");
@@ -130,9 +122,9 @@ internal static partial class DesktopPatches
         oldCtor.Operand = null;
         gameCtor.Body.GetILProcessor().InsertAfter(oldCtor, Instruction.Create(OpCodes.Call, replacementCtor));
         var settings = Get("Terraria.Main", "LoadSettings");
-        var loop = settings.Body.Instructions.Single(i => i.Offset == 0x108);
-        var after = settings.Body.Instructions.Single(i => i.Offset == 0x15f);
-        foreach (var instruction in settings.Body.Instructions.Where(i => i.Offset >= 0x108 && i.Offset < 0x15f))
+        var loop = Locate(settings, 0x108);
+        var after = Locate(settings, 0x15f);
+        foreach (var instruction in Between(settings, 0x108, 0x15f))
             Nop(instruction);
         loop.OpCode = OpCodes.Br;
         loop.Operand = after;
@@ -144,7 +136,7 @@ internal static partial class DesktopPatches
         const string memoryTracking = "Terraria.ModLoader.Core.MemoryTracking";
         Rewrite(Get(memoryTracking, "InGameUpdate"), Instruction.Create(OpCodes.Ret));
         var finishMemoryTracking = Get(memoryTracking, "Finish");
-        var desktopMemoryProbe = finishMemoryTracking.Body.Instructions.Single(i => i.Offset == 0x1e6);
+        var desktopMemoryProbe = Locate(finishMemoryTracking, 0x1e6);
         desktopMemoryProbe.OpCode = OpCodes.Ret;
 
         RestoreTileBufferUpload(mod, fnaPath);
@@ -172,7 +164,7 @@ internal static partial class DesktopPatches
         var reader = module.GetType("Terraria.ModLoader.Assets.RawImgReader");
         var state = reader.NestedTypes.Single(type => type.Name.StartsWith("<FromStream>", StringComparison.Ordinal));
         var moveNext = state.Methods.Single(method => method.Name == "MoveNext");
-        Instruction At(int offset) => moveNext.Body.Instructions.Single(instruction => instruction.Offset == offset);
+        Instruction At(int offset) => Locate(moveNext, offset);
         var texture = ((MethodReference)At(0xbc).Operand).DeclaringType;
         var load = new GenericInstanceMethod(module.ImportReference(
             typeof(RawTextureLoader).GetMethod(nameof(RawTextureLoader.LoadOnGraphicsThread))!));
@@ -180,8 +172,7 @@ internal static partial class DesktopPatches
         var stream = (FieldReference)At(0x34).Operand;
         // Keep ReLogic's main-thread await and exception reporting. Read from the
         // live entry on that thread so only one batch is held across each upload.
-        foreach (var instruction in moveNext.Body.Instructions.Where(i =>
-                     (i.Offset >= 0x32 && i.Offset < 0x4f) || (i.Offset >= 0xb0 && i.Offset < 0xcd)))
+        foreach (var instruction in Between(moveNext, 0x32, 0x4f).Concat(Between(moveNext, 0xb0, 0xcd)))
             Nop(instruction);
         At(0xb0).OpCode = OpCodes.Ldarg_0;
         At(0xb1).OpCode = OpCodes.Ldfld;
@@ -218,10 +209,8 @@ internal static partial class DesktopPatches
             var size = allocate.Body.Variables[index - 1];
             // The game uses fixed sizes for the edges of the largest world.
             // Compute the true edge size for the world that is currently open.
-            var oldEdge = allocate.Body.Instructions.Single(instruction =>
-                instruction.Offset == (index == 1 ? 0x004d : 0x005d));
-            var end = allocate.Body.Instructions.Single(instruction =>
-                instruction.Offset == (index == 1 ? 0x005d : 0x006d));
+            var oldEdge = Locate(allocate, index == 1 ? 0x004d : 0x005d);
+            var end = Locate(allocate, index == 1 ? 0x005d : 0x006d);
             for (var instruction = oldEdge; instruction != end; instruction = instruction.Next)
                 Nop(instruction);
             foreach (var instruction in new[]
@@ -280,7 +269,7 @@ internal static partial class DesktopPatches
         })
             resetIL.Append(instruction);
 
-        var firstSize = draw.Body.Instructions.Single(instruction => instruction.Offset == 0x0008);
+        var firstSize = Locate(draw, 0x0008);
         // Preserve the original branch target when inserting the clear path.
         firstSize.OpCode = OpCodes.Ldsfld;
         firstSize.Operand = Field("clearMap");
@@ -387,6 +376,7 @@ internal static partial class DesktopPatches
         var calls = tileBatch.Methods.Where(m => m.HasBody).SelectMany(m => m.Body.Instructions)
             .Where(i => i.Operand is GenericInstanceMethod m && m.Name == "SetData" &&
                 m.DeclaringType.Name == "VertexBuffer" && m.Parameters.Count == 4).ToArray();
+        if(calls.Length==0)return;
         var signature = (GenericInstanceMethod)calls.First().Operand;
         var vertex = module.ImportReference(signature.GenericArguments.Single());
         var upload = new MethodDefinition("UploadTileVertices", MethodAttributes.Static | MethodAttributes.Private,

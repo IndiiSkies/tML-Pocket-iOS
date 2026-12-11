@@ -31,3 +31,6 @@ dotnet run --project scripts/test-gameplay-parity/touch-bridge/TouchBridge.cspro
 dotnet run --project scripts/test-gameplay-parity/target-lock/TargetLock.csproj -c Release
 
 dotnet run --project scripts/test-gameplay-parity/teams/Teams.csproj -c Release
+
+python3 scripts/test-gameplay-parity/pause-handoff/generate.py
+dotnet run --project scripts/test-gameplay-parity/pause-handoff/PauseHandoff.csproj -c Release

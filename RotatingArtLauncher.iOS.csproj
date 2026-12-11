@@ -16,9 +16,8 @@
     <MtouchNoSymbolStrip>true</MtouchNoSymbolStrip>
     <_ExportSymbolsExplicitly>false</_ExportSymbolsExplicitly>
     <OptimizePNGs>false</OptimizePNGs>
+    <CodesignEntitlements>Native/Launcher/PreviewEntitlements.plist</CodesignEntitlements>
     <NativeBuildDir>$(MSBuildProjectDirectory)/.artifacts/$(RuntimeIdentifier)</NativeBuildDir>
-    <RALBundledPreviewIpa Condition="'$(RALBundledPreviewIpa)' == '' And Exists('$(MSBuildProjectDirectory)/.artifacts/debug-preview/preview-base.ipa')">$(MSBuildProjectDirectory)/.artifacts/debug-preview/preview-base.ipa</RALBundledPreviewIpa>
-    <RALBundledPreviewDirectory>$(MSBuildProjectDirectory)/.artifacts/debug-preview/staged</RALBundledPreviewDirectory>
     <!-- Keep the user's existing dual-runtime device build when its local backend is staged. -->
     <RALCoreClrExperimentDirectory Condition="'$(RALCoreClrExperimentDirectory)' == '' And '$(RALIncludeJit)' != 'false' And '$(RuntimeIdentifier)' == 'ios-arm64' And Exists('$(MSBuildProjectDirectory)/.artifacts/coreclr-experiment/native/libcoreclr.dylib')">$(MSBuildProjectDirectory)/.artifacts/coreclr-experiment</RALCoreClrExperimentDirectory>
   </PropertyGroup>
@@ -27,6 +26,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="*.cs" />
+    <ProjectReference Include="scripts/tml-preparation/TmlPreparation.csproj" />
     <PackageReference Include="SteamKit2" Version="3.5.0" ExcludeAssets="compile;runtime" />
     <PackageReference Include="protobuf-net" Version="3.4.30" />
     <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
@@ -78,15 +78,6 @@
           Inputs="@(PocketGameplaySwift);Native/Launcher/PocketRadialGesture.swift;Native/Launcher/PocketRadialOverlay.swift;Native/Launcher/PocketDrawnArtwork.swift;Native/Launcher/PocketRawImage.swift;Native/Launcher/PocketTexturePack.swift;Native/Launcher/PocketTextureManifest.swift;Native/Launcher/PocketNativeEditor.swift;Native/Launcher/PocketControlLayers.swift;Native/Launcher/PocketControlSkin.swift;Native/Launcher/PocketWorkshopView.swift;Native/Launcher/LauncherModels.swift;Native/Launcher/LauncherBridge.swift;Native/Launcher/CampfireSplash.swift;Native/Launcher/PocketLauncherView.swift;scripts/build-swift-launcher.sh"
           Outputs="$(NativeBuildDir)/PocketLauncher.framework/PocketLauncher">
     <Exec Command="bash &quot;$(MSBuildProjectDirectory)/scripts/build-swift-launcher.sh&quot; &quot;$(RuntimeIdentifier)&quot; &quot;$(NativeBuildDir)/PocketLauncher.framework&quot;" />
-  </Target>
-  <ItemGroup Condition="'$(RALBundledPreviewIpa)' != '' And '$(RALIncludeBundledPreview)' != 'false'">
-    <BundleResource Include="$(RALBundledPreviewDirectory)/BundledGames/**/*"
-                    LogicalName="BundledGames/%(RecursiveDir)%(Filename)%(Extension)" />
-  </ItemGroup>
-  <Target Name="ValidateDebugPreview" BeforeTargets="_CollectBundleResources"
-          Condition="'$(RALBundledPreviewIpa)' != '' And '$(RALIncludeBundledPreview)' != 'false'">
-    <Error Condition="!Exists('$(RALBundledPreviewDirectory)/staged.json') Or !Exists('$(RALBundledPreviewDirectory)/BundledGames/tModLoader-1.3/.ral-tmodloader')"
-           Text="Run python3 scripts/prepare-debug-preview.py --source &quot;$(RALBundledPreviewIpa)&quot; --cache before building the bundled debug launcher." />
   </Target>
   <!-- Keep the .NET libraries available to imported games. Only trim the launcher’s UIKit bindings. -->
   <Target Name="PreserveGameRuntime" BeforeTargets="PrepareForILLink">

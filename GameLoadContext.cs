@@ -5,14 +5,66 @@ using System.Runtime.Loader;
 
 namespace RotatingArtLauncher;
 
-internal sealed class GameLoadContext(string directory, bool terrariaCompatibility, string? terrariaAotPath, bool tModLoader) : AssemblyLoadContext
+internal sealed class GameLoadContext(string directory, bool terrariaCompatibility, string? terrariaAotPath, bool tModLoader, string? selectedAssembly = null) : AssemblyLoadContext
 {
+    private readonly string imageScope = tModLoader ? ImageHash(selectedAssembly ?? Path.Combine(directory, File.Exists(Path.Combine(directory,"tModLoader.dll")) ? "tModLoader.dll" : "tModLoader.Legacy.exe")) : "";
     public Assembly? EmbeddedLibraryOwner { get; set; }
+
+    private static string ImageHash(string path)
+    {
+        using var input = File.OpenRead(path);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input));
+    }
 
     public Assembly? ResolveBundledDependency(AssemblyLoadContext _, AssemblyName name) =>
         name.Name is { Length: > 0 } simpleName ? LoadGameAssembly(simpleName) : null;
 
     public IntPtr ResolveBundledNativeLibrary(Assembly _, string name) => LoadUnmanagedDll(name);
+
+    public Assembly LoadSessionAssembly(string path)
+    {
+        if (!tModLoader) return LoadFromAssemblyPath(path);
+        // Mono caches mapped images by path even across load contexts. Activation
+        // replaces files at the same Games/tModLoader paths, so each distinct
+        // image needs an immutable loading path. Keep its directory unchanged
+        // for upstream relative resource/library lookups.
+        var hash = ImageHash(path);
+        // Scope shared dependencies to the selected engine too: identical FNA
+        // bytes may need to bind a different ReLogic API in another release.
+        var image = Path.Combine(Path.GetDirectoryName(path)!, ".pocket-load-" + imageScope + "-" + hash + "-" + Path.GetFileName(path));
+        if (!File.Exists(image)) File.Copy(path, image);
+        if (ImageHash(image) != hash)
+            throw new IOException("The runtime image cache differs from the selected release. Reinstall this version.");
+        return LoadFromAssemblyPath(image);
+    }
+
+    public void PreloadGameDependencies()
+    {
+        // These libraries retain the same desktop assembly identity across
+        // incompatible Terraria families. Bind the selected files into this
+        // context before reflection inspects Main and Mono considers an older
+        // session's assembly as a fallback.
+        foreach (var name in new[] { "FNA", "ReLogic" })
+            _ = LoadGameAssembly(name) ?? throw new FileNotFoundException("Selected game dependency is missing: " + name);
+    }
+
+    public void ConfigureGameResolver(Assembly game)
+    {
+        // Desktop tML installs an AppDomain-wide resolver that assumes exactly
+        // one copy of each game library exists. The launcher owns resolution
+        // across engine sessions and has already preloaded the selected files.
+        var type = game.GetType("Terraria.ModLoader.Core.AssemblyResolving");
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        var initialized = type?.GetField("init", flags);
+        if (initialized?.FieldType == typeof(bool)) initialized.SetValue(null, true);
+        // Also remove cached handlers if a module initializer ran before this
+        // point. Remove only this game's known resolver delegates.
+        var closures = type?.GetNestedType("<>c", BindingFlags.Public | BindingFlags.NonPublic);
+        if (closures != null)
+            foreach (var field in closures.GetFields(flags).Where(f => f.FieldType == typeof(ResolveEventHandler)))
+                if (field.GetValue(null) is ResolveEventHandler handler)
+                    AppDomain.CurrentDomain.AssemblyResolve -= handler;
+    }
 
     protected override Assembly? Load(AssemblyName name)
     {
@@ -88,7 +140,7 @@ internal sealed class GameLoadContext(string directory, bool terrariaCompatibili
             if (simpleName == "Steamworks.NET")
                 return LoadLegacySteamworks(path);
 #endif
-            return LoadFromAssemblyPath(path);
+            return LoadSessionAssembly(path);
         }
 
         if (tModLoader)
@@ -143,7 +195,7 @@ internal sealed class GameLoadContext(string directory, bool terrariaCompatibili
         return matches.Length switch
         {
             0 => null,
-            1 => LoadFromAssemblyPath(matches[0]),
+            1 => LoadSessionAssembly(matches[0]),
             _ => throw new InvalidOperationException($"Multiple copies of tModLoader dependency {simpleName}.")
         };
     }

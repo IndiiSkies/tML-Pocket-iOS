@@ -54,8 +54,7 @@ struct PocketLauncherView: View {
     private var palette: PocketPalette { PocketPalette(light: theme == "Light" || (theme == "System" && scheme == .light)) }
     private var workshopState: PocketWorkshopState { (try? JSONDecoder().decode(PocketWorkshopState.self, from: Data(model.state.workshop.utf8))) ?? PocketWorkshopState() }
     private var selected: LauncherGame? { model.selected }
-    private var hasBundledPreview: Bool { !model.state.bundledPreviewID.isEmpty }
-    private var hasTerraria: Bool { hasBundledPreview || model.state.games.contains(where: { !$0.prepared && $0.terraria }) }
+    private var hasTerraria: Bool { model.state.games.contains(where: { !$0.prepared && $0.terraria }) }
     private var readyCount: Int {
         (hasTerraria ? 1 : 0) +
         (model.state.games.contains(where: { $0.prepared }) ? 1 : 0) + 1
@@ -264,7 +263,7 @@ struct PocketLauncherView: View {
                                 .font(.system(size: 11)).padding(6).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 4))
                         }.foregroundStyle(.white).padding(16)
                     }.frame(height: wide ? 180 : 140)
-                    setupRow("Terraria", detail: hasBundledPreview ? "Terraria 1.3 · bundled for debugging" : hasTerraria ? "Imported game folder" : "Add your own game folder", image: "terraria.png", ready: hasTerraria) { page = .games; gameTab = "Terraria" }
+                    setupRow("Terraria", detail: hasTerraria ? "Installed game folder" : "Download from Steam or import your game", image: "terraria.png", ready: hasTerraria) { page = .games; gameTab = "Terraria" }
                     setupRow("tModLoader", detail: model.state.games.first(where: { $0.prepared })?.title ?? "Import a prepared game folder", image: "tmodloader.png", ready: model.state.games.contains(where: { $0.prepared })) { page = .games; gameTab = "tModLoader" }
                     setupRow("Runtime", detail: model.state.jitAvailable ? "\(model.state.runtime) · JIT \(model.state.jitEnabled ? "enabled" : "disabled")" : model.state.runtime, symbol: "cpu", ready: true) { page = .settings; settingTab = "Game & runtime" }
                 }
@@ -299,7 +298,7 @@ struct PocketLauncherView: View {
                 HStack(spacing: 24) {
                     VStack(alignment: .leading, spacing: 8) { Text("\(model.state.mods.count)"); Text("Installed mod files").foregroundStyle(palette.muted) }
                     Button { page = .controls } label: { VStack(spacing: 8) { Image(systemName: "slider.horizontal.3"); Text("Control management") } }
-                    Button { sheet = "Downloads" } label: { VStack(alignment: .leading, spacing: 8) { Text(workshopState.downloading == true ? "1 active" : "0 active"); Text("Download tasks").foregroundStyle(palette.muted) } }
+                    Button { sheet = "Downloads" } label: { VStack(alignment: .leading, spacing: 8) { Text("\((workshopState.downloading == true ? 1 : 0) + (PocketStoreState.read(model).working == true ? 1 : 0)) active"); Text("Download tasks").foregroundStyle(palette.muted) } }
                 }.font(.system(size: 12))
             }.padding(20)
         }
@@ -311,39 +310,9 @@ struct PocketLauncherView: View {
                 Text(gameTab == "Terraria" ? "Terraria game management" : "tModLoader versions").font(.headline)
                 Spacer()
                 Button { model.send("refresh") } label: { Image(systemName: "arrow.clockwise") }.frame(width: 44, height: 44).accessibilityLabel("Refresh library")
-                action("Import folder", icon: "plus", type: "importFolder")
+                action("Import folder", icon: "plus", type: "importFolder").disabled(PocketStoreState.read(model).working == true)
             }
-            if gameTab == "Terraria" {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: wide ? 3 : 1), spacing: 12) {
-                    ForEach(["Steam", "GOG", "Terraria PE"], id: \.self) { edition in
-                        panel {
-                            VStack(spacing: 8) {
-                                VStack(alignment: .leading, spacing: 16) {
-                                    HStack(spacing: 10) {
-                                        asset(edition == "Steam" ? "steam.png" : edition == "GOG" ? "gog.png" : "terraria.png").scaledToFit().frame(width: 38, height: 38)
-                                        Text(edition).font(.system(size: 25, weight: .bold))
-                                        Spacer(minLength: 0)
-                                    }
-                                    HStack {
-                                        Text("Not installed").font(.caption).foregroundStyle(palette.muted)
-                                        Spacer(minLength: 4)
-                                        Text("Install\n[not implemented]").font(.system(size: 10)).multilineTextAlignment(.center)
-                                    }
-                                }.padding(14).frame(maxWidth: .infinity, minHeight: 110).background(palette.control.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
-                                editionAction(edition == "Terraria PE" ? "Convert assets" : "Sign in to \(edition)", icon: edition == "Terraria PE" ? "lock" : "rectangle.portrait.and.arrow.right", tint: edition == "GOG" ? Color(hex: 0x624780) : Color(hex: 0x305c7f))
-                                editionAction("Local import", icon: "folder", tint: palette.bg.opacity(0.4))
-                            }.padding(8)
-                        }
-                    }
-                }
-            } else {
-                panel {
-                    VStack(spacing: 0) {
-                        supported("Official release preparation", detail: "Available in the existing desktop companion")
-                        unavailable("Import release ZIP", detail: "Use Import folder for an already prepared game")
-                    }
-                }
-            }
+            PocketStorePanel(model:model,kind:gameTab=="Terraria" ? "terraria":"tml").id(gameTab)
             HStack {
                 Text("Imported games").font(.headline)
                 Spacer()
@@ -505,7 +474,7 @@ struct PocketLauncherView: View {
                         supported("Built-in compatibility", detail: "Supplied with the existing prepared game; no separate installation")
                         supported("XR streaming", detail: "Original image and font streaming")
                         supported("Managed hooks & IL fallback", detail: "Existing supported On hooks and warning-only IL subscriptions")
-                        supported("Terrain and HDR support", detail: "Approved terrain fix and HDR path in the bundled Preview runtime")
+                        supported("Terrain and HDR support", detail: "Approved terrain fix and HDR path in the prepared Preview runtime")
                         unavailable("Optional patch packages", detail: "Importing and toggling additional patch packages in the launcher")
                     }
                 }
@@ -648,7 +617,8 @@ struct PocketLauncherView: View {
                     switch sheet {
                     case "Select game": gameSelector
                     case "Downloads":
-                        Text(workshopState.message?.isEmpty == false ? workshopState.message! : "No active downloads.")
+                        PocketStoreProgress(model:model)
+                        Text(workshopState.message?.isEmpty == false ? workshopState.message! : "No active mod downloads.")
                         if let error = workshopState.error, !error.isEmpty { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                         if workshopState.downloading == true {
                             if let percent = workshopState.progress, percent >= 0 { ProgressView(value: Double(percent), total: 100) } else { ProgressView() }
@@ -765,5 +735,126 @@ struct PocketLauncherView: View {
             return Image(uiImage: image).resizable()
         }
         return Image(systemName: "gamecontroller").resizable()
+    }
+}
+
+private struct PocketSteamStatus: Decodable {
+    var phase: String?; var message: String?; var account: String?; var owned: Bool?; var canReconnect: Bool?; var diagnostics: String?
+}
+private struct PocketStoreDepot: Decodable {let id: UInt32;let manifest:String}
+private struct PocketStoreBranch: Decodable, Identifiable {let id:String;let name:String;let description:String;let build:String;let depots:[PocketStoreDepot]}
+private struct PocketStoreRelease: Decodable, Identifiable {let id:String;let name:String;let version:String;let preview:Bool;let size:Int64;let supported:Bool}
+private struct PocketStoreInstall: Decodable, Identifiable {let id:String;let kind:String;let name:String;let version:String;let ready:Bool;let compatibility:String;let active:Bool}
+private struct PocketStoreState: Decodable {
+    var steam:PocketSteamStatus?;var branches:[PocketStoreBranch]?;var releases:[PocketStoreRelease]?;var installed:[PocketStoreInstall]?
+    var working:Bool?;var loading:Bool?;var message:String?;var error:String?;var progress:Int?;var releasePage:Int?;var moreReleases:Bool?
+    @MainActor static func read(_ model:LauncherModel)->PocketStoreState {(try? JSONDecoder().decode(Self.self,from:Data(model.state.store.utf8))) ?? Self()}
+}
+@MainActor private struct PocketStoreProgress: View {
+    @ObservedObject var model:LauncherModel
+    var state:PocketStoreState { .read(model) }
+    var body:some View {
+        VStack(alignment:.leading,spacing:10) {
+            if let message=state.message,!message.isEmpty {Text(message).font(.callout)}
+            if let error=state.error,!error.isEmpty {Text(error).foregroundStyle(.red).textSelection(.enabled)}
+            if state.working==true {
+                if let progress=state.progress,progress>=0 {ProgressView(value:Double(progress),total:100)}else {ProgressView()}
+                Button("Cancel game installation",role:.cancel){model.send("storeCancel")}.accessibilityIdentifier("store.cancel")
+            }
+        }
+    }
+}
+@MainActor private struct PocketStorePanel: View {
+    @ObservedObject var model:LauncherModel
+    let kind:String
+    @State private var username=""
+    @State private var password=""
+    @State private var guardCode=""
+    @State private var remember=false
+    @State private var branch="public"
+    @State private var manifestOverrides=""
+    @State private var releaseTag="v2026.03.3.0"
+    @State private var uninstallID=""
+    @State private var uninstallName=""
+    @State private var confirmUninstall=false
+    var state:PocketStoreState {.read(model)}
+    var steam:PocketSteamStatus {state.steam ?? PocketSteamStatus()}
+    var phase:String {steam.phase ?? "signedOut"}
+    var working:Bool {state.working==true}
+    var body:some View {
+        VStack(alignment:.leading,spacing:16) {
+            PocketStoreProgress(model:model)
+            Text("Installed versions").font(.headline)
+            let installed=(state.installed ?? []).filter{$0.kind==kind}
+            if installed.isEmpty {Text("No downloaded versions yet.").foregroundStyle(.secondary)}
+            ForEach(installed){item in
+                HStack(alignment:.top) {
+                    VStack(alignment:.leading,spacing:4){Text(item.name).fontWeight(.semibold);Text(item.compatibility).font(.caption).foregroundStyle(.secondary)}
+                    Spacer()
+                    Button(item.active ? "Active":(item.ready || kind != "tml") ? "Use":"Prepare & use"){model.send("storeActivate",id:item.id)}.disabled(working||item.active).accessibilityIdentifier("store.activate.\(item.id)")
+                    Button("Uninstall",role:.destructive){uninstallID=item.id;uninstallName=item.name;confirmUninstall=true}.disabled(working||item.active).accessibilityIdentifier("store.uninstall.\(item.id)")
+                }.padding(.vertical,6)
+            }
+            Text("Versions install separately. Activating a version keeps the previous game folder as a recoverable backup. Saves and mods stay in their data folders; downloaded tML versions use separate save folders.").font(.caption).foregroundStyle(.secondary)
+            Divider()
+            if kind=="terraria" {steamSection}else {releaseSection}
+        }.padding(16).background(.thinMaterial,in:RoundedRectangle(cornerRadius:12))
+        .confirmationDialog("Uninstall \(uninstallName)?",isPresented:$confirmUninstall,titleVisibility:.visible) {
+            Button("Uninstall",role:.destructive){model.send("storeUninstall",id:uninstallID)}
+            Button("Cancel",role:.cancel){}
+        } message: {Text("Removes this version’s game files and installation backups. Saves and mods are kept. The active version cannot be uninstalled.")}
+        .onChange(of:phase){value in if value=="ready"&&(state.branches ?? []).isEmpty{model.send("storeBranches")}}
+        .onAppear { if kind=="tml"&&(state.releases ?? []).isEmpty {model.send("storeReleases",id:"1")}else if phase=="ready"&&(state.branches ?? []).isEmpty {model.send("storeBranches")} }
+    }
+    @ViewBuilder var steamSection:some View {
+        Text("Steam · Terraria").font(.title3.bold())
+        Text(steam.message ?? "Sign in to download Terraria from your Steam library.").foregroundStyle(.secondary)
+        if phase=="signedOut"||phase=="error"||phase=="disconnected" {
+            TextField("Steam account name",text:$username).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder).accessibilityIdentifier("store.steam.username")
+            SecureField("Steam password",text:$password).textContentType(.password).textFieldStyle(.roundedBorder).privacySensitive().accessibilityIdentifier("store.steam.password")
+            Toggle("Remember this account in iOS Keychain",isOn:$remember)
+            HStack {
+                Button("Sign in to Steam") {
+                    let data=try? JSONSerialization.data(withJSONObject:["username":username,"password":password,"remember":remember]);password=""
+                    if let data=data,let json=String(data:data,encoding:.utf8){model.send("storeLogin",value:json)}
+                }.disabled(username.isEmpty||password.isEmpty).accessibilityIdentifier("store.steam.login")
+                if steam.canReconnect==true {Button("Reconnect"){model.send("storeReconnect")}}
+            }
+        } else if phase=="email"||phase=="device" {
+            TextField("Steam Guard code",text:$guardCode).textContentType(.oneTimeCode).textInputAutocapitalization(.characters).autocorrectionDisabled().textFieldStyle(.roundedBorder).accessibilityIdentifier("store.steam.guard")
+            Button("Submit code"){model.send("storeGuard",value:guardCode);guardCode=""}.accessibilityIdentifier("store.steam.submitGuard")
+        } else if phase=="ready" {
+            HStack{Text(steam.account ?? "Signed in");Spacer();Button("Sign out"){model.send("storeLogout")}.disabled(working)}
+            if steam.owned==true {
+                HStack{Text("Terraria version / Steam branch").font(.headline);Spacer();Button("Refresh versions"){model.send("storeBranches")}.disabled(state.loading==true)}
+                if !(state.branches ?? []).isEmpty {
+                    Picker("Version",selection:$branch){ForEach(state.branches ?? []){item in Text(item.name+" · build "+item.build).tag(item.id)}}.pickerStyle(.menu).accessibilityIdentifier("store.steam.version")
+                    if let selected=(state.branches ?? []).first(where:{$0.id==branch}) {
+                        if !selected.description.isEmpty {Text(selected.description).font(.caption)}
+                        DisclosureGroup("Advanced: exact depot manifests") {
+                            Text("Steam publishes branches, not a complete history of every patch. For an older owned build, enter a JSON object mapping these depot IDs to manifest IDs. Steam must authorize each manifest.").font(.caption)
+                            ForEach(selected.depots,id:\.id){depot in Text("Depot \(depot.id): \(depot.manifest)").font(.caption.monospaced()).textSelection(.enabled)}
+                            TextField("{\"105603\":\"manifest ID\"}",text:$manifestOverrides,axis:.vertical).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
+                        }
+                        Button("Download Terraria"){model.send("storeInstallSteam",id:branch,value:manifestOverrides)}.disabled(working).buttonStyle(.borderedProminent).accessibilityIdentifier("store.steam.download")
+                    }
+                }
+                Text("Downloads use the macOS depots, verify every file, and require Terraria ownership. Historical manifests may be unavailable or denied by Steam.").font(.caption).foregroundStyle(.secondary)
+            }
+        } else {ProgressView();Button("Cancel sign-in"){model.send("storeLogout")}}
+        if let diagnostics=steam.diagnostics,!diagnostics.isEmpty {DisclosureGroup("Connection diagnostics"){Text(diagnostics).font(.caption.monospaced()).textSelection(.enabled)}}
+    }
+    @ViewBuilder var releaseSection:some View {
+        HStack{Text("tModLoader · GitHub releases").font(.title3.bold());Spacer();Button("Refresh releases"){model.send("storeReleases",id:"1")}.disabled(state.loading==true).accessibilityIdentifier("store.tml.refresh")}
+        Text("tML includes its own Terraria engine; the installed PC game supplies assets. Releases are prepared automatically on this device, including compatible PocketUIBridge hooks. Patch targets and bridge APIs are checked before activation.").font(.caption).foregroundStyle(.secondary)
+        HStack{TextField("Release tag, e.g. v2026.03.3.0",text:$releaseTag).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder);Button("Download tag"){model.send("storeInstallTml",id:releaseTag)}.disabled(working||releaseTag.isEmpty)}
+        if state.loading==true{ProgressView()}
+        ForEach(state.releases ?? []){release in
+            HStack {
+                VStack(alignment:.leading,spacing:4){Text(release.name).fontWeight(.medium);Text((release.preview ? "Preview · ":"")+(release.supported ? "Automatic iOS preparation":"Legacy runtime preparation")+" · "+ByteCountFormatter.string(fromByteCount:release.size,countStyle:.file)).font(.caption).foregroundStyle(.secondary)}
+                Spacer();Button("Download"){model.send("storeInstallTml",id:release.id)}.disabled(working).accessibilityIdentifier("store.tml.download.\(release.id)")
+            }.padding(.vertical,6)
+        }
+        HStack{Button("Previous"){model.send("storeReleases",id:String(max(1,(state.releasePage ?? 1)-1)))}.disabled((state.releasePage ?? 1)<=1||state.loading==true);Text("Page \(state.releasePage ?? 1)");Button("Next"){model.send("storeReleases",id:String((state.releasePage ?? 1)+1))}.disabled(state.moreReleases==false||state.loading==true)}
     }
 }

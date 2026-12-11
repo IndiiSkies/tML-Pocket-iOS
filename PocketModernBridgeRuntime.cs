@@ -14,8 +14,13 @@ internal static class PocketModernBridgeRuntime
     internal static void Prepare(string assembly,string bundle,string loader)
     {
         if(loader!="2026.3.3.0")return;
+        PrepareManifest(assembly,bundle,loader,"runtime.json");
+        PrepareManifest(assembly,bundle,loader,"hud-runtime.json");
+    }
+    static void PrepareManifest(string assembly,string bundle,string loader,string manifestName)
+    {
         var root=Path.GetDirectoryName(assembly)!;var assets=Path.Combine(bundle,"Assets/Bridge/2026.3.3.0");
-        using var manifest=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(assets,"runtime.json")));
+        using var manifest=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(assets,manifestName)));
         var marker=Path.Combine(root,".pocket-bridge-runtime.json");
         if(File.Exists(marker)) {
             using var installed=JsonDocument.Parse(File.ReadAllBytes(marker));var value=installed.RootElement;
@@ -47,6 +52,10 @@ internal static class PocketModernBridgeRuntime
                 if(!File.Exists(backup))File.Copy(source,backup);
             }
             foreach(var item in staged)File.Move(item.Stage,item.Target,true);
+            var hashes=manifest.RootElement.GetProperty("files").EnumerateArray().ToDictionary(e=>e.GetProperty("file").GetString()!,e=>e.GetProperty("target").GetString()!);
+            var incomingMarker=marker+".incoming";
+            File.WriteAllText(incomingMarker,JsonSerializer.Serialize(new{loader,hooks=manifest.RootElement.GetProperty("hooks").EnumerateArray().Select(e=>e.GetString()).ToArray(),files=hashes}));
+            File.Move(incomingMarker,marker,true);
         } finally {foreach(var item in staged)File.Delete(item.Stage);}
     }
     internal static byte[] Apply(byte[] old,string patch,int expectedLength)

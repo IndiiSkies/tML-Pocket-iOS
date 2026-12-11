@@ -8,9 +8,11 @@ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--game',type=Path
 game=a.game.resolve()
 if hashlib.sha256((game/'tModLoader.dll').read_bytes()).hexdigest()!='6b5a2c6ac52b056fa8803622e371cfb57c3b94e3527888445cae12c8a63274d8':p.error('Expected the supported official 2026.03.3.0 loader reference.')
 stage=ROOT/'.artifacts/bridge-modern/build';stage.mkdir(parents=True,exist_ok=True)
+inventory_spec=importlib.util.spec_from_file_location('modern_inventory',ROOT/'scripts/modern-inventory-source.py');inventory=importlib.util.module_from_spec(inventory_spec);inventory_spec.loader.exec_module(inventory)
+hud_spec=importlib.util.spec_from_file_location('modern_hud',ROOT/'scripts/modern-hud-source.py');hud=importlib.util.module_from_spec(hud_spec);hud_spec.loader.exec_module(hud)
 sources=[]
 for source in sorted((ROOT/'mods/PocketUIBridge').glob('*.cs'))+sorted((ROOT/'mods/PocketUIBridge/Upstream').glob('*.cs')):
- text=source.read_text()
+ text=hud.adapt(inventory.adapt(source.read_text(),source.name),source.name)
  text=text.replace('On.Terraria.GameInput.LockOnHelper.','Terraria.GameInput.On_LockOnHelper.').replace('On.Terraria.UI.IngameFancyUI.','Terraria.UI.On_IngameFancyUI.').replace('On.Terraria.UI.UserInterface.','Terraria.UI.On_UserInterface.').replace('On.Terraria.Main.','Terraria.On_Main.').replace('On.Terraria.IngameOptions.','Terraria.On_IngameOptions.').replace('On.Terraria.Player.','Terraria.On_Player.')
  text=text.replace('PocketUIBridge : Mod\n','PocketUIBridge : ModSystem\n')
  if source.name=='NativeInventoryInput.cs':
@@ -39,12 +41,6 @@ for source in sorted((ROOT/'mods/PocketUIBridge').glob('*.cs'))+sorted((ROOT/'mo
   start=text.index('namespace Terraria.GameContent');end=text.index('namespace MobileJoystick',start)
   text=text[:start]+text[end:];text=text.replace('Terraria.GameContent.LegacyTextureRef','ModernTextureRef')
   text=text.replace('namespace MobileJoystick {','namespace MobileJoystick { internal sealed class ModernTextureRef {readonly Func<Texture2D> read;internal ModernTextureRef(Func<Texture2D> read){this.read=read;}public Texture2D Value=>read();}',1)
- if source.name=='NativeGameplayHooks.cs':
-  for old,new in [('DrawInterface_Resources_Life','DrawLife'),('DrawInterface_Resources_Mana','DrawMana')]:
-   text=text.replace('Terraria.On_Main.'+old,'Terraria.GameContent.UI.ResourceSets.On_ClassicPlayerResourcesDisplaySet.'+new)
-  for operation in ['+=','-=']:
-   marker='Terraria.GameContent.UI.ResourceSets.On_ClassicPlayerResourcesDisplaySet.DrawMana '+operation+' DrawSourceMana;'
-   text=text.replace(marker,marker+'\n        Terraria.GameContent.UI.ResourceSets.On_FancyClassicPlayerResourcesDisplaySet.DrawLifeBar '+operation+' DrawModernFancyLife;\n        Terraria.GameContent.UI.ResourceSets.On_FancyClassicPlayerResourcesDisplaySet.DrawManaBar '+operation+' DrawModernFancyMana;')
  if source.name=='NativeHudLayout.cs':
   text=text.replace('Terraria.On_Main.orig_DrawInterface_Resources_Life original','Terraria.GameContent.UI.ResourceSets.On_ClassicPlayerResourcesDisplaySet.orig_DrawLife original,Terraria.GameContent.UI.ResourceSets.ClassicPlayerResourcesDisplaySet self').replace('Terraria.On_Main.orig_DrawInterface_Resources_Mana original','Terraria.GameContent.UI.ResourceSets.On_ClassicPlayerResourcesDisplaySet.orig_DrawMana original,Terraria.GameContent.UI.ResourceSets.ClassicPlayerResourcesDisplaySet self')
   text=text.replace('original()','original(self)').replace('int slot,int type,int x,int y','int slot,int x,int y').replace('original(text,slot,type,x,y)','original(text,slot,x,y)')
@@ -55,12 +51,15 @@ for source in sorted((ROOT/'mods/PocketUIBridge').glob('*.cs'))+sorted((ROOT/'mo
   text=text.replace('backAsEscape = TakeAndroidBack() != 0 && Main.hasFocus && !RouteBack();','backAsEscape = false; // Native iOS supplies Escape.')
  text=re.sub(r'"(?:\\.|[^"\\])*"|\bPocketUIBridge\b',lambda m:m[0] if m[0].startswith(chr(34)) else 'PocketUIBridgeSystem',text)
  out=stage/source.name;out.write_text(text);sources.append(out)
-(stage/'ModernEntry.cs').write_text((ROOT/'mods/PocketUIBridge/Modern/ModernEntry.cs').read_text())
+(stage/'ModernEntry.cs').write_text((ROOT/'mods/PocketUIBridge/Modern/ModernEntry.cs').read_text().split('public sealed partial class PocketUIBridgeSystem')[0])
 sources.append(stage/'ModernEntry.cs')
+sources.extend(inventory.generate(stage))
+sources.append(hud.generate(stage,inventory.method))
 keys=set()
 for source in sources:
  keys.update(kind+'::'+method for kind,method in re.findall(r'((?:Terraria\.)[\w.]*On_\w+)\.(\w+)\s*[+-]=',source.read_text()))
 (ROOT/'mods/PocketUIBridge/Modern/managed-hooks.txt').write_text('\n'.join(sorted(keys))+'\n')
+(ROOT/'Assets/Installation/Portable/modern-hud-hooks.txt').write_text('\n'.join(sorted(keys))+'\n')
 
 refs=list((Path.home()/'.nuget/packages/microsoft.netcore.app.ref/8.0.30/ref/net8.0').glob('*.dll'))
 for name in ['FNA','ReLogic','TerrariaHooks','Newtonsoft.Json','log4net']:

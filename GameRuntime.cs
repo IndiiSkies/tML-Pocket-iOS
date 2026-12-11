@@ -40,13 +40,18 @@ internal static class GameRuntime
         sessions.Validate(wantsJit);
 #endif
 
+        var installMetadata=Path.Combine(Path.GetDirectoryName(game.AssemblyPath)!,".pocket-install.json");
+        if(File.Exists(installMetadata)) {
+            using var install=System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(installMetadata));
+            if(install.RootElement.GetProperty("ready").ValueKind!=System.Text.Json.JsonValueKind.True)throw new InvalidOperationException(install.RootElement.GetProperty("compatibility").GetString());
+        }
         var directory = Path.GetDirectoryName(game.AssemblyPath)!;
         var previousDirectory = Directory.GetCurrentDirectory();
         var tModLoader = TModLoaderCompatibility.Validate(game.AssemblyPath);
         PocketGameBridge.Prepare(game.AssemblyPath, profile);
         var terrariaImage = TerrariaCompatibility.PrepareExecutable(game.AssemblyPath);
         var terrariaAotPath = terrariaImage is not null ? BundledTerrariaAssembly() : null;
-        var context = new GameLoadContext(directory, terrariaImage is not null, terrariaAotPath, tModLoader);
+        var context = new GameLoadContext(directory, terrariaImage is not null, terrariaAotPath, tModLoader, game.AssemblyPath);
         SetMainReady();
         SetEventPump(true);
         SetHint("SDL_TOUCH_MOUSE_EVENTS", profile.Get("Touch", "On") == "Off" ? "1" : "0");
@@ -115,10 +120,12 @@ internal static class GameRuntime
             // XNB readers resolve assembly names on worker threads. Share the
             // default context for the bundled game and its compiled references.
             var loadContext = terrariaAotPath is null ? context : AssemblyLoadContext.Default;
+            if (tModLoader) context.PreloadGameDependencies();
             var assembly = patchedImage is null
-                ? loadContext.LoadFromAssemblyPath(terrariaAotPath ?? game.AssemblyPath)
+                ? (tModLoader ? context.LoadSessionAssembly(game.AssemblyPath) : loadContext.LoadFromAssemblyPath(terrariaAotPath ?? game.AssemblyPath))
                 : loadContext.LoadFromStream(patchedImage);
             using var reflection = loadContext.EnterContextualReflection();
+            if (tModLoader) context.ConfigureGameResolver(assembly);
             if (terrariaImage is not null)
             {
                 Console.WriteLine($"RAL: Terraria startup mode {(terrariaAotPath is null ? "interpreter" : "bundled Mono AOT")}");

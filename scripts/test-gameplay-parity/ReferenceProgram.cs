@@ -49,4 +49,13 @@ foreach(var (w,h) in new[]{(1280,576),(2400,1080),(2556,1179)})foreach(float cx 
  var actual=ReferenceProfile.MobileInterfaceLayoutProfile.Transform(entry,rect,group,viewport,usable);
  profiles.Add(new{cx,cy,scale,rectangle=Rect(rect),group=Rect(group),viewport=Rect(viewport),usable=Rect(usable),actual=Rect(actual)});
 }
+// UIKit safe insets enter the unchanged Android constructor as edge padding.
+// The action must stay outside either landscape notch, without per-button offsets.
+foreach(var (width,height) in new[]{(1278,589),(2556,1179)}) {
+ float inset=59f/852f,viewportScale=Math.Min(width/1280f,height/576f);
+ int padding=Math.Max(18,(int)Math.Ceiling(inset*width/viewportScale));
+ var safe=new MobileInventoryLayout(width,height,padding);
+ Rectangle craft=safe.CraftAction,team=safe.Team(0);
+ if(craft.Right>width-(int)Math.Ceiling(inset*width)||team.X<(int)Math.Ceiling(inset*width))throw new Exception("Native safe-area padding failed");
+}
 Console.Write(JsonSerializer.Serialize(new{geometry=output,slices,profiles}));

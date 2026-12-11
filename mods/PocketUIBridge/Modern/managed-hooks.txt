@@ -1,7 +1,9 @@
 Terraria.GameContent.UI.ResourceSets.On_ClassicPlayerResourcesDisplaySet::DrawLife
 Terraria.GameContent.UI.ResourceSets.On_ClassicPlayerResourcesDisplaySet::DrawMana
+Terraria.GameContent.UI.ResourceSets.On_ClassicPlayerResourcesDisplaySet::TryToHover
 Terraria.GameContent.UI.ResourceSets.On_FancyClassicPlayerResourcesDisplaySet::DrawLifeBar
 Terraria.GameContent.UI.ResourceSets.On_FancyClassicPlayerResourcesDisplaySet::DrawManaBar
+Terraria.GameContent.UI.ResourceSets.On_HorizontalBarsPlayerResourcesDisplaySet::Draw
 Terraria.GameInput.On_LockOnHelper::Toggle
 Terraria.GameInput.On_LockOnHelper::Update
 Terraria.On_IngameOptions::Draw
@@ -10,6 +12,7 @@ Terraria.On_Main::DoUpdate_HandleInput
 Terraria.On_Main::Draw
 Terraria.On_Main::DrawBuffIcon
 Terraria.On_Main::DrawCursor
+Terraria.On_Main::DrawInterface_28_InfoAccs
 Terraria.On_Main::DrawInterface_Resources_Buffs
 Terraria.On_Main::DrawMenu
 Terraria.On_Main::DrawThickCursor

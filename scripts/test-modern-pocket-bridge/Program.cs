@@ -23,7 +23,7 @@ try {
  if(!originalGame.AsSpan().SequenceEqual(File.ReadAllBytes(gamePath))||Directory.GetFiles(temp).Any(p=>Path.GetFileName(p).Contains(".dll.pocket-bridge-",StringComparison.Ordinal)))throw new Exception("Validation failure modified runtime or left staged files");
  File.WriteAllBytes(helperPath,originalHelper);
  PocketModernBridgeRuntime.Prepare(gamePath,bundle,"2026.3.3.0");
- using var manifest=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(bundle,"Assets/Bridge/2026.3.3.0/runtime.json")));
+ using var manifest=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(bundle,"Assets/Bridge/2026.3.3.0/hud-runtime.json")));
  foreach(var file in manifest.RootElement.GetProperty("files").EnumerateArray()) {
   string path=Path.Combine(temp,file.GetProperty("file").GetString()!);string hash=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
   string wanted=file.GetProperty("target").GetString()!;
@@ -55,6 +55,7 @@ try {
   var bridge=context.LoadFromStream(new MemoryStream(bytes));var types=bridge.GetTypes();
   if(types.Count(t=>t.BaseType?.FullName=="Terraria.ModLoader.Mod"&&t.Namespace=="PocketUIBridge")!=1||types.Single(t=>t.Name=="PocketUIBridgeSystem").BaseType?.Name!="ModSystem")throw new Exception("Modern lifecycle adapters missing");
   if(types.Single(t=>t.Name=="PocketInventoryPlayer").BaseType?.Name!="ModPlayer")throw new Exception("Player input adapter missing");
+  types.Single(t=>t.Name=="PocketUIBridgeSystem").GetMethod("SourceWarn",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object?[]{"HUD fallback logger compatibility test",null});
  }
  Console.WriteLine($"PASS: actual modern loader version, package/hash/assembly reader, ModSystem/ModPlayer types, {count} real managed hook subscriptions, verified runtime upgrade and retry");
  context.Unload();

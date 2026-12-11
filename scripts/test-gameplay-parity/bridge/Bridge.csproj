@@ -7,6 +7,6 @@
     <Compile Include="../../../mods/PocketUIBridge/NativeControlsConfig.cs" Link="NativeControlsConfig.cs"/>
     <Compile Include="SourceConfigStubs.cs"/>
     <Compile Include="SelectionStubs.cs"/>
-    <Compile Include="Stubs.cs"/><Compile Include="Program.cs"/>
+    <Compile Include="../../../mods/PocketUIBridge/NativePauseHandoff.cs" Link="NativePauseHandoff.cs"/><Compile Include="Stubs.cs"/><Compile Include="Program.cs"/>
   </ItemGroup>
 </Project>

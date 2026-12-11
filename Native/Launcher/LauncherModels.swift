@@ -20,7 +20,6 @@ struct LauncherSetting: Codable, Identifiable {
 struct LauncherSnapshot: Codable {
     var games: [LauncherGame] = []
     var selectedID = ""
-    var bundledPreviewID = ""
     var settings: [LauncherSetting] = []
     var busy = false
     var launching = false
@@ -34,6 +33,7 @@ struct LauncherSnapshot: Codable {
     var mods: [LauncherMod] = []
     var name = "tModLoader Preview"
     var version = ""
+    var store = "{}"
     var workshop = "{}"
     var workshopLoader = ""
     var dataLocation = ""

@@ -176,12 +176,10 @@ internal sealed class LibraryViewController : UITableViewController
         base.ViewDidAppear(animated);
 #if RAL_CORECLR_EXPERIMENT
         if (CoreClrRuntime.GameTestRequested)
-            CoreClrRuntime.Trace($"library ready: {games.Count} games; pending bundled install={GameLibrary.HasBundledGamesToInstall()}");
+            CoreClrRuntime.Trace($"library ready: {games.Count} games");
 #endif
-        if (GameLibrary.HasBundledGamesToInstall())
-            RefreshLibrary();
 #if RAL_CORECLR_EXPERIMENT
-        else if (!jitTestLaunched && CoreClrRuntime.GameTestRequested)
+        if (!jitTestLaunched && CoreClrRuntime.GameTestRequested)
         {
             jitTestLaunched = true;
             var legacy = games.FirstOrDefault(game => TModLoaderCompatibility.IsLegacy(game.AssemblyPath));
@@ -191,32 +189,7 @@ internal sealed class LibraryViewController : UITableViewController
 #endif
     }
 
-    private async void RefreshLibrary()
-    {
-        if (busy)
-            return;
-        if (!GameLibrary.HasBundledGamesToInstall())
-        {
-            Reload();
-            return;
-        }
-
-        SetBusy(true);
-        Title = "Preparing games…";
-        try
-        {
-            await Task.Run(GameLibrary.InstallBundledGames);
-        }
-        catch (Exception error)
-        {
-            ShowMessage("Couldn’t prepare bundled games", error.Message);
-        }
-        finally
-        {
-            SetBusy(false);
-        }
-        Reload();
-    }
+    private void RefreshLibrary() { if (!busy) Reload(); }
 
     public override nint RowsInSection(UITableView tableView, nint section) => games.Count;
 

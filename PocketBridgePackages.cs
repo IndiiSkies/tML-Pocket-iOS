@@ -17,7 +17,7 @@ internal static class PocketBridgePackages
         if (TModLoaderCompatibility.IsLegacy(assembly)) {
             var profile = Path.Combine(Path.GetDirectoryName(assembly)!, TModLoaderCompatibility.ProfileFile);
             var text = File.Exists(profile) ? File.ReadAllText(profile).Trim() : "";
-            const string prefix = "tModLoader-"; const string suffix = "-ios-v1";
+            const string prefix = "tModLoader-"; string suffix=text.EndsWith("-ios-v2",StringComparison.Ordinal)?"-ios-v2":"-ios-v1";
             if (text.StartsWith(prefix,StringComparison.Ordinal) && text.EndsWith(suffix,StringComparison.Ordinal) &&
                 Version.TryParse(text[prefix.Length..^suffix.Length],out var legacy)) return legacy.ToString();
             throw new IOException("Cannot detect the prepared legacy tModLoader version. Prepare this game again.");
@@ -37,8 +37,43 @@ internal static class PocketBridgePackages
         }
         throw new IOException("The selected assembly does not identify its tModLoader build version.");
     }
-    internal static string Select(string bundle,string loader)
+    static string SelectPauseUpgrade(string bundle,string loader,string assembly,string root)
     {
+        string family=TModLoaderCompatibility.IsLegacy(assembly)?"0.11.8.11":AssemblyName.GetAssemblyName(assembly).Version is {Major:1,Minor:4,Build:3}?"2022.9.48.2":"2026.3.3.0";
+        string template=Select(bundle,family),original=Path.Combine(root,".pocket-PocketUIBridge.tmod");
+        string Hash(string path)=>Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+        string sourceHash=Hash(original),templateHash=Hash(template);
+        string cache=Path.Combine(root,".pocket-PocketUIBridge.pause-v1.tmod"),record=cache+".json";
+        if(new FileInfo(cache).LinkTarget!=null||new FileInfo(record).LinkTarget!=null)throw new IOException("Native pause bridge cache cannot be symbolic links.");
+        if(File.Exists(cache)&&File.Exists(record)) {
+            using var known=JsonDocument.Parse(File.ReadAllBytes(record));var v=known.RootElement;
+            if(v.GetProperty("source").GetString()==sourceHash&&v.GetProperty("template").GetString()==templateHash&&v.GetProperty("target").GetString()==Hash(cache))return cache;
+        }
+        string incoming=cache+"."+Guid.NewGuid().ToString("N"),metadata=incoming+".json";
+        try {
+            PortableBridge.UpgradePauseHandoff(template,root,loader,incoming);
+            File.WriteAllText(metadata,JsonSerializer.Serialize(new{source=sourceHash,template=templateHash,target=Hash(incoming)}));
+            File.Move(incoming,cache,true);File.Move(metadata,record,true);
+            return cache;
+        } finally {File.Delete(incoming);File.Delete(metadata);}
+    }
+    internal static string Select(string bundle,string loader,string? assembly=null)
+    {
+        if(assembly!=null) {
+            string preparedRoot=Path.GetDirectoryName(assembly)!,marker=Path.Combine(preparedRoot,".pocket-bridge-runtime.json");
+            if(File.Exists(marker)) {
+                using var prepared=JsonDocument.Parse(File.ReadAllBytes(marker));var value=prepared.RootElement;
+                if(value.TryGetProperty("portableSchema",out var schema)&&schema.GetInt32()==1&&value.GetProperty("loader").GetString()==loader) {
+                    var required=new[]{TModLoaderCompatibility.IsLegacy(assembly)?"tModLoader.Legacy.exe":"tModLoader.dll","TerrariaHooks.dll","LegacyTextureStreaming.dll",".pocket-PocketUIBridge.tmod"};
+                    if(required.Any(name=>!value.GetProperty("files").TryGetProperty(name,out _)))throw new IOException("Incomplete prepared runtime integrity record.");
+                    foreach(var preparedFile in value.GetProperty("files").EnumerateObject()) {
+                        if(preparedFile.Name is not ("tModLoader.dll" or "tModLoader.Legacy.exe" or "TerrariaHooks.dll" or "LegacyTextureStreaming.dll" or ".pocket-PocketUIBridge.tmod"))throw new IOException("Invalid prepared runtime filename.");
+                        string path=Path.Combine(preparedRoot,preparedFile.Name);if(new FileInfo(path).LinkTarget!=null||!File.Exists(path)||!Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).Equals(preparedFile.Value.GetString(),StringComparison.OrdinalIgnoreCase))throw new IOException("Prepared runtime integrity check failed: "+preparedFile.Name);
+                    }
+                    return SelectPauseUpgrade(bundle,loader,assembly,preparedRoot);
+                }
+            }
+        }
         if(!Version.TryParse(loader,out var active))throw new IOException("Unknown tModLoader version: "+loader);
         string root=Path.GetFullPath(Path.Combine(bundle,"Assets","Bridge"));
         using var manifest=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root,"packages.json")));
