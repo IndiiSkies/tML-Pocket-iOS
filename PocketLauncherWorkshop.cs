@@ -8,7 +8,7 @@ internal sealed partial class PocketLauncherViewController
     private JsonObject workshop=new(){["items"]=new JsonArray(),["total"]=0,["loading"]=false,["downloading"]=false,["message"]="",["error"]=""};
     private CancellationTokenSource? workshopQuery,workshopDownload;
     private int workshopGeneration;
-    private string WorkshopLoader => selected is null?"":TModLoaderCompatibility.IsLegacy(selected.AssemblyPath)?"0.11.8.11":System.Reflection.AssemblyName.GetAssemblyName(selected.AssemblyPath).Version?.ToString()??"";
+    private string WorkshopLoader => selected is null||!TModLoaderCompatibility.IsPrepared(selected.AssemblyPath)?"":PocketBridgePackages.LoaderVersion(selected.AssemblyPath);
     private void ResetWorkshop()
     {
         workshopGeneration++;workshopQuery?.Cancel();workshopDownload?.Cancel();
@@ -26,11 +26,14 @@ internal sealed partial class PocketLauncherViewController
         try {
             var options=JsonNode.Parse(json) as JsonObject??new JsonObject();int page=options["page"]?.GetValue<int>()??1;append=page>1;
             if(id==null&&!append){workshop["items"]=new JsonArray();workshop["total"]=0;workshop["page"]=0;Publish();}
-            if(id!=null&&!ulong.TryParse(id,out _))throw new IOException("Invalid Workshop item ID.");
-            var result=await PocketWorkshopConnection.Run((client,ct)=>id!=null?
-                WorkshopService.DetailsAsync(client,1281930,ulong.Parse(id),ct):
-                WorkshopService.QueryAsync(client,new WorkshopQuery(1281930,options["sort"]?.GetValue<string>()??"popular",(uint)page,21,
-                    options["search"]?.GetValue<string>(),options["category"]?.GetValue<string>(),options["version"]?.GetValue<string>(),options["language"]?.GetValue<string>(),(uint)(options["days"]?.GetValue<int>()??90)),ct),request.Token);
+            bool mirror=id?.StartsWith(PocketLegacyMirror.Prefix,StringComparison.Ordinal)??(options["source"]?.GetValue<string>()??(selected!=null&&TModLoaderCompatibility.IsLegacy(selected.AssemblyPath)?"sgkoi":"steam"))=="sgkoi";
+            if(!mirror&&id!=null&&!ulong.TryParse(id,out _))throw new IOException("Invalid Workshop item ID.");
+            var result=mirror
+                ? id!=null?await PocketLegacyMirror.DetailsAsync(id,request.Token):await PocketLegacyMirror.QueryAsync(options["search"]?.GetValue<string>()??"",options["sort"]?.GetValue<string>()??"popular",page,options["side"]?.GetValue<string>()??"",request.Token)
+                : await PocketWorkshopConnection.Run((client,ct)=>id!=null?
+                    WorkshopService.DetailsAsync(client,1281930,ulong.Parse(id),ct):
+                    WorkshopService.QueryAsync(client,new WorkshopQuery(1281930,options["sort"]?.GetValue<string>()??"popular",(uint)page,21,
+                        options["search"]?.GetValue<string>(),options["category"]?.GetValue<string>(),options["version"]?.GetValue<string>(),options["language"]?.GetValue<string>(),(uint)(options["days"]?.GetValue<int>()??90)),ct),request.Token);
             if(generation!=workshopGeneration)return;
             if(id!=null)workshop["detail"]=result;
             else {
@@ -48,7 +51,7 @@ internal sealed partial class PocketLauncherViewController
         if(workshopDownload!=null||selected==null||!TModLoaderCompatibility.IsPrepared(selected.AssemblyPath))return;
         var game=selected;string loader="";
         var request=new CancellationTokenSource(TimeSpan.FromMinutes(20));workshopDownload=request;
-        workshop["downloading"]=true;workshop["error"]="";workshop["message"]="Connecting to Steam…";workshop["progress"]=-1;Publish();
+        workshop["downloading"]=true;workshop["error"]="";workshop["message"]=id.StartsWith(PocketLegacyMirror.Prefix,StringComparison.Ordinal)?"Connecting to SGKoi archive…":"Connecting to Steam…";workshop["progress"]=-1;Publish();
         var cache=Path.Combine(Path.GetTempPath(),"pocket-workshop-"+Guid.NewGuid().ToString("N"));
         long lastProgress=0;
         var progress=new Progress<(string Text,int Percent)>(p=>{if(ReferenceEquals(workshopDownload,request)){
@@ -56,6 +59,10 @@ internal sealed partial class PocketLauncherViewController
             workshop["message"]=p.Text;workshop["progress"]=p.Percent;Publish();}});
         try {
             loader=WorkshopLoader;Directory.CreateDirectory(cache);
+            if(id.StartsWith(PocketLegacyMirror.Prefix,StringComparison.Ordinal)) {
+                var legacy=await PocketLegacyMirror.InstallTreeAsync(id,Path.Combine(TModLoaderCompatibility.SaveDirectory(game.AssemblyPath),"Mods"),loader,cache,dependencies,(text,percent)=>((IProgress<(string,int)>)progress).Report((text,percent)),request.Token);
+                workshop["message"]="Installed "+string.Join(", ",legacy)+". Enable mods in the launcher's Installed tab.";workshop["progress"]=100;return;
+            }
             if(!ulong.TryParse(id,out var itemId)||itemId==0)throw new IOException("Invalid Workshop item ID.");
             var installed=await PocketWorkshopConnection.Run(async(client,ct)=>{
                 var completed=new List<string>();var seen=new HashSet<ulong>();
@@ -76,7 +83,7 @@ internal sealed partial class PocketLauncherViewController
                 }
                 await Install(itemId,0);return completed;
             },request.Token);
-            workshop["message"]="Installed "+string.Join(", ",installed)+". Enable mods in the game's Mods menu.";workshop["progress"]=100;
+            workshop["message"]="Installed "+string.Join(", ",installed)+". Enable mods in the launcher's Installed tab.";workshop["progress"]=100;
         }catch(Exception ex){workshop["error"]=WorkshopError(ex);workshop["message"]="Download did not complete. Already installed dependencies remain available.";}
         finally{try{Directory.Delete(cache,true);}catch(IOException){}workshop["downloading"]=false;workshopDownload=null;request.Dispose();Publish();}
     }

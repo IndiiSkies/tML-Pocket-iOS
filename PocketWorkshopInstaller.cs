@@ -6,11 +6,11 @@ namespace RotatingArtLauncher.Workshop;
 
 // TMOD validation and multi-branch selection follow upstream TmodReader and
 // WorkshopContentInstaller. No downloaded assemblies are loaded by the launcher.
-internal sealed record WorkshopMod(string Name,string Version,string Loader);
+internal sealed record WorkshopMod(string Name,string Version,string Loader) { internal string Title {get;init;} = Name; internal string[] Dependencies {get;init;} = []; }
 internal static class PocketWorkshopInstaller
 {
     const long Limit=1024L*1024*1024;
-    internal static WorkshopMod Read(string file)
+    internal static WorkshopMod Read(string file,bool verifyHash=true,bool metadata=false)
     {
         using var input=File.OpenRead(file);using var r=new BinaryReader(input,Encoding.UTF8);
         string Text(){int size=r.Read7BitEncodedInt();if(size<0||size>1024*1024||size>input.Length-input.Position)throw new InvalidDataException("Invalid TMOD string.");var b=r.ReadBytes(size);return new UTF8Encoding(false,true).GetString(b);}
@@ -21,16 +21,42 @@ internal static class PocketWorkshopInstaller
         var name=Text();var version=Text();
         if(!Regex.IsMatch(name,@"\A[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]{0,127}\z")||!System.Version.TryParse(version,out _)||!System.Version.TryParse(loader,out _))throw new InvalidDataException("Invalid TMOD identity/version.");
         int count=r.ReadInt32();if(count<1||count>100000)throw new InvalidDataException("Invalid TMOD file table.");
-        long packed=0;bool info=false;var paths=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        long packed=0;bool info=false;long infoOffset=0;int infoSize=0,infoPacked=0;var paths=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for(int i=0;i<count;i++) {
             var path=WorkshopService.WorkshopArchivePath(Text());int size=r.ReadInt32(),compressed=r.ReadInt32();
             if(size<0||compressed<0||!paths.Add(path))throw new InvalidDataException("Invalid TMOD entry.");
-            packed=checked(packed+compressed);if(packed>length)throw new InvalidDataException("Invalid TMOD entry lengths.");if(path=="Info")info=true;
+            packed=checked(packed+compressed);if(packed>length)throw new InvalidDataException("Invalid TMOD entry lengths.");if(path=="Info"){if(info)throw new InvalidDataException("Duplicate TMOD Info entry.");info=true;infoOffset=packed-compressed;infoSize=size;infoPacked=compressed;}
         }
         if(!info||input.Position+packed!=input.Length)throw new InvalidDataException("Incomplete TMOD payload.");
+        long dataStart=input.Position;
         input.Position=start;
-        if(!CryptographicOperations.FixedTimeEquals(hash,SHA1.HashData(input)))throw new InvalidDataException("TMOD SHA-1 integrity check failed.");
-        return new(name,version,loader);
+        if(verifyHash&&!CryptographicOperations.FixedTimeEquals(hash,SHA1.HashData(input)))throw new InvalidDataException("TMOD SHA-1 integrity check failed.");
+        var result=new WorkshopMod(name,version,loader);
+        if(!metadata)return result;
+        if(infoSize>1024*1024||infoPacked>1024*1024)throw new InvalidDataException("TMOD metadata exceeds 1 MB.");
+        input.Position=dataStart+infoOffset;byte[] bytes=r.ReadBytes(infoPacked);
+        if(bytes.Length!=infoPacked)throw new InvalidDataException("Incomplete TMOD metadata.");
+        if(infoPacked!=infoSize) {
+            using var compressedInfo=new MemoryStream(bytes);using var inflater=new DeflateStream(compressedInfo,CompressionMode.Decompress);using var decoded=new MemoryStream();
+            var buffer=new byte[8192];int readCount;while((readCount=inflater.Read(buffer))>0){if(decoded.Length+readCount>infoSize)throw new InvalidDataException("TMOD metadata expands beyond its declared size.");decoded.Write(buffer,0,readCount);}bytes=decoded.ToArray();
+        }
+        if(bytes.Length!=infoSize)throw new InvalidDataException("TMOD metadata length mismatch.");
+        using var infoStream=new MemoryStream(bytes);using var reader=new BinaryReader(infoStream,Encoding.UTF8);
+        string InfoText(){int size=reader.Read7BitEncodedInt();if(size<0||size>infoStream.Length-infoStream.Position)throw new InvalidDataException("Invalid TMOD metadata string.");return new UTF8Encoding(false,true).GetString(reader.ReadBytes(size));}
+        var deps=new List<string>();string title=name;
+        while(true) {
+            string tag=InfoText();if(tag.Length==0)break;
+            switch(tag) {
+                case "displayName":title=InfoText();break;
+                case "author":case "description":case "version":case "homepage":case "eacPath":case "buildVersion":case "modSource":InfoText();break;
+                case "side":reader.ReadByte();break;
+                case "dllReferences":case "modReferences":case "weakReferences":case "sortBefore":case "sortAfter":
+                    int entries=0;string entry;while((entry=InfoText()).Length>0){if(++entries>4096)throw new InvalidDataException("TMOD reference list exceeds its limit.");if(tag=="modReferences")deps.Add(entry);}break;
+                case "noCompile":case "!playableOnPreview":case "translationMod":case "!hideCode":case "!hideResources":case "includeSource":case "includePDB":break;
+                default:throw new InvalidDataException("Unsupported TMOD metadata field: "+tag);
+            }
+        }
+        return result with {Title=title,Dependencies=deps.ToArray()};
     }
     internal static bool Compatible(string candidate,string active)
     {

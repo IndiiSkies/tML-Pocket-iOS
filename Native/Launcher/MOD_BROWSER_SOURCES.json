@@ -9,7 +9,8 @@
     "ui/launcher/src/features/native/workshop-download-button.tsx": "2b6416760124dbd62106e33fdd85c15a5539f0d0762ff242ec95368d6bee59b9",
     "android/app/src/main/java/app/com/tmlpocket/feature/mods/TmodMetadata.kt": "7ca02784b43facf8caf7382f0ba728659de66ddc44d44ca09ddb168979da7479",
     "android/app/src/main/java/app/com/tmlpocket/feature/mods/WorkshopContentInstaller.kt": "49f6bcfb9a7441aa9a43b4c626a2e118233baecdd90750e73a3af07b9a7a6fad",
-    "ui/launcher/src/domain/title-search.ts": "dc449d95bd20a8be2700aab489bd8c369533310efc24c2d5a2c5a96c933bc2e2"
+    "ui/launcher/src/domain/title-search.ts": "dc449d95bd20a8be2700aab489bd8c369533310efc24c2d5a2c5a96c933bc2e2",
+    "android/app/src/main/java/app/com/tmlpocket/feature/mods/ModRepository.kt": "9a647fda56a6ac28e6df480e834176cf0ea1015f2720d77d716b3fa478298aae"
   },
   "adapters": [
     "PocketWorkshopView.swift",
@@ -18,7 +19,9 @@
     "../../PocketSteamCdnPool.cs",
     "../../PocketWorkshopConnection.cs",
     "../../PocketWorkshopInstaller.cs",
-    "../../PocketWorkshopTitleSearch.cs"
+    "../../PocketWorkshopTitleSearch.cs",
+    "../../PocketModSelection.cs",
+    "../../PocketLauncherMods.cs"
   ],
   "steamkit_ios": {
     "package": "SteamKit2 3.5.0",
@@ -26,5 +29,12 @@
     "prepared_sha256": "eb81ce77554d1c07e769eb6b1215804d7dda3154ada5bff1ae09ee34a7d1780d",
     "preparation": "scripts/prepare-workshop/Program.cs",
     "change": "Use client creation UTC time instead of unsupported Process.StartTime for the client job-ID seed; no game binary changes."
+  },
+  "legacy_archive": {
+    "site": "https://mirror.sgkoi.dev/t1/",
+    "api": "https://mirror.sgkoi.dev/api/t1/mods",
+    "reference_client": "https://mirror.sgkoi.dev/t1/app.js",
+    "reference_client_sha256": "0566786e31197c134697ab3d0b458584801a932600bae83f4aa6a6deca8b5afb",
+    "adapter": "../../PocketLegacyMirror.cs"
   }
 }

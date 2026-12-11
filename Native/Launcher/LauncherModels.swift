@@ -30,6 +30,7 @@ struct LauncherSnapshot: Codable {
     var runtime = "JITless"
     var runtimeModes = ["JITless"]
     var runtimeNote = ""
+    var modsError = ""
     var mods: [LauncherMod] = []
     var name = "tModLoader Preview"
     var version = ""
@@ -42,5 +43,11 @@ struct LauncherMod: Codable, Identifiable {
     let id: String
     let name: String
     let bytes: Int64
+    let internalName: String
+    let version: String
+    let enabled: Bool
+    let locked: Bool
+    let error: String?
+    let dependencies: [String]
 }
 

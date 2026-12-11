@@ -23,19 +23,19 @@ def string(value):
     return bytes(prefix) + encoded
 
 
-def write_mod(destination, name, display_name, assembly, side=None):
+def write_mod(destination, name, display_name, assembly, side=None, loader_version=LOADER_VERSION):
     fields = ("version", MOD_VERSION, "displayName", display_name,
-              "buildVersion", LOADER_VERSION, "")
+              "buildVersion", loader_version, "")
     info = b"".join(map(string, fields[:-1]))
     if side is not None:
         info += string("side") + bytes([side])
     info += string("")
-    entries = {"Info": info, name + ".All.dll": assembly}
+    entries = {"Info": info, name + (".All.dll" if loader_version.startswith("0.") else ".dll"): assembly}
     table = b"".join(string(path) + struct.pack("<ii", len(data), len(data))
                      for path, data in entries.items())
     payload = string(name) + string(MOD_VERSION) + struct.pack("<i", len(entries))
     payload += table + b"".join(entries.values())
-    header = b"TMOD" + string(LOADER_VERSION) + hashlib.sha1(payload).digest()
+    header = b"TMOD" + string(loader_version) + hashlib.sha1(payload).digest()
     destination.write_bytes(header + bytes(256) + struct.pack("<i", len(payload)) + payload)
 
 

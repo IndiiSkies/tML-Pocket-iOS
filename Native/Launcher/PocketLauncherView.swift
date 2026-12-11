@@ -379,23 +379,31 @@ struct PocketLauncherView: View {
             if modTab == "Installed" {
                 HStack { Text("Mods").font(.headline); Spacer(); Text("Resources [not implemented]").font(.caption).foregroundStyle(palette.muted) }
                 panel {
-                    HStack { Image(systemName: "magnifyingglass"); TextField("Search installed filenames", text: $query).autocorrectionDisabled() }.padding(16)
+                    HStack { Image(systemName: "magnifyingglass"); TextField("Search installed mods", text: $query).autocorrectionDisabled() }.padding(16)
                 }
+                Text("Changes save immediately for the next mod load. Required mods enable together; disabling a requirement also disables its dependent mods.").font(.caption).foregroundStyle(palette.muted)
+                if !model.state.modsError.isEmpty { Text(model.state.modsError).foregroundStyle(.red).textSelection(.enabled) }
                 if model.state.mods.isEmpty {
-                    empty("No local mod files", icon: "puzzlepiece.extension", detail: "Import .tmod files or copy them into the selected game's Mods folder. Enable and configure them in the game's Mods menu.")
+                    empty("No local mod files", icon: "puzzlepiece.extension", detail: "Import .tmod files or copy them into the selected game's Mods folder. Use the switches below to enable installed mods.")
                 } else {
                     panel {
                         VStack(spacing: 0) {
-                            ForEach(model.state.mods.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }) { mod in
+                            ForEach(model.state.mods.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.internalName.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query) }) { mod in
                                 HStack {
                                     Image(systemName: "puzzlepiece.extension").foregroundStyle(palette.accent)
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(mod.name).fontWeight(.medium)
-                                        Text(mod.id).font(.caption).foregroundStyle(palette.muted)
+                                        Text(mod.internalName + (mod.version.isEmpty ? "" : " · v" + mod.version)).font(.caption).foregroundStyle(palette.muted)
                                     }
                                     Spacer()
+                                    if mod.locked { Text("Launcher patch").font(.caption).foregroundStyle(palette.muted) }
+                                    Toggle("Enabled",isOn:Binding(get:{mod.enabled},set:{model.send("setModEnabled",id:mod.id,value:$0 ? "on":"off")}))
+                                        .labelsHidden().disabled(model.state.busy || mod.locked || mod.error != nil || !model.state.modsError.isEmpty)
+                                        .accessibilityLabel("Enable " + mod.name).accessibilityIdentifier("mods.enabled.\(mod.id)")
                                     Text(ByteCountFormatter.string(fromByteCount: mod.bytes, countStyle: .file)).font(.caption).foregroundStyle(palette.muted)
                                 }.padding(16)
+                                if let error=mod.error { Text(error).font(.caption).foregroundStyle(.red).padding(.horizontal,16).padding(.bottom,8) }
+                                if !mod.dependencies.isEmpty { Text("Requires: " + mod.dependencies.joined(separator:", ")).font(.caption).foregroundStyle(palette.muted).padding(.horizontal,16).padding(.bottom,8) }
                                 Divider().overlay(palette.line)
                             }
                         }
@@ -406,9 +414,9 @@ struct PocketLauncherView: View {
                 action("Open game to manage mods", icon: "play.fill", type: "launch", enabled: selected?.prepared == true)
                 panel {
                     VStack(spacing: 0) {
-                        supported("Enable, disable & configure mods", detail: "Use the existing Mods menu in the game")
+                        supported("Enable & disable mods", detail: "Use the switches above. Configuration options remain in the game's Mods menu.")
                         supported("Remove mod files", detail: "Use Files in the game's Mods folder")
-                        unavailable("Launcher dependency management", detail: "Dependency metadata and updates outside the game")
+                        supported("Required dependencies", detail: "Installed requirements enable together. Missing or outdated requirements show an error.")
                     }
                 }
             } else if modTab == "Download" {

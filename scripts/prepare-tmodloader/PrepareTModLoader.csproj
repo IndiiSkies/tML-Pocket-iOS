@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup><None Include="../../mods/PocketUIBridge/Modern/managed-hooks.txt" Link="modern-bridge-hooks.txt" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../legacy-texture-streaming/LegacyTextureStreaming.csproj" />
     <ProjectReference Include="../legacy-diagnostics/LegacyDiagnostics.csproj" />

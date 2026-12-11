@@ -18,9 +18,23 @@ internal static class PocketGameBridge
     public static void Prepare(string assembly, InputProfile profile)
     {
         statePath = null; hotbar = null; stateFlags = 0; lastStateRead = 0;
-        if (!TModLoaderCompatibility.IsLegacy(assembly)) return;
-        var source = Path.Combine(Foundation.NSBundle.MainBundle.BundlePath, "Assets", "Bridge", ModName + ".tmod");
-        if (!File.Exists(source)) throw new IOException("The bundled Pocket UI bridge is missing.");
+        bool pocket = CustomControls.IsPocket(profile.Get("ControlStyle"));
+        if (!TModLoaderCompatibility.IsLauncherGame(assembly)) return;
+        var loader = PocketBridgePackages.LoaderVersion(assembly);
+        string source;
+        try { source = PocketBridgePackages.Select(Foundation.NSBundle.MainBundle.BundlePath, loader); }
+        catch (PocketBridgeUnavailableException) when (!pocket) {
+            // Do not let a bridge left in the shared modern Mods directory fail
+            // later inside tModLoader with an opaque incompatible-mod dialog.
+            var mods = Path.Combine(TModLoaderCompatibility.SaveDirectory(assembly), "Mods");
+            var selection = Path.Combine(mods, "enabled.json");
+            if (File.Exists(Path.Combine(mods, ModName + ".tmod")) && File.Exists(selection)) {
+                using var document = JsonDocument.Parse(File.ReadAllBytes(selection));
+                if (document.RootElement.EnumerateArray().Any(v => v.GetString() == ModName)) throw;
+            }
+            return;
+        }
+        PocketModernBridgeRuntime.Prepare(assembly, Foundation.NSBundle.MainBundle.BundlePath, loader);
         statePath = Path.Combine(TModLoaderCompatibility.SaveDirectory(assembly), ModName, "state");
         hotbar = null; lastRead = 0; lastInsets = null;
         PrepareDirectory(TModLoaderCompatibility.SaveDirectory(assembly), File.ReadAllBytes(source),

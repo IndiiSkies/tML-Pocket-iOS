@@ -3,6 +3,45 @@ using RotatingArtLauncher;
 var root = Path.Combine(Path.GetTempPath(), "pocket-bridge-check-" + Guid.NewGuid());
 try
 {
+    var checkout=Directory.GetCurrentDirectory();
+    if(File.Exists(Path.Combine(checkout,"Assets/Bridge/packages.json"))) {
+        var actual=PocketBridgePackages.Select(checkout,"0.11.8.11");
+        if(Path.GetFileName(actual)!="PocketUIBridge.tmod")throw new Exception("Bundled bridge selection failed");
+    }
+    var packageRoot=Path.Combine(root,"bundle","Assets","Bridge");Directory.CreateDirectory(packageRoot);
+    string fixture=Path.Combine(packageRoot,"legacy.tmod");
+    using(var writer=new BinaryWriter(File.Create(fixture))){writer.Write("TMOD"u8);writer.Write("0.11.8.11");}
+    string hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(fixture)));
+    File.WriteAllText(Path.Combine(packageRoot,"packages.json"), "{\"packages\":[{\"file\":\"legacy.tmod\",\"builtWith\":\"0.11.8.11\",\"loaderVersions\":[\"0.11.8.11\"],\"sha256\":\""+hash+"\"}]}");
+    var bundle=Path.Combine(root,"bundle");
+    if(PocketBridgePackages.Select(bundle,"0.11.8.11")!=fixture)throw new Exception("Wrong package");
+    foreach(string unsupported in new[]{"0.11.8.10","2026.3.3.0","2026.6.2.0"}) {
+        try{PocketBridgePackages.Select(bundle,unsupported);throw new Exception("Cross-version bridge accepted");}catch(PocketBridgeUnavailableException e){if(!e.Message.Contains(unsupported))throw;}
+    }
+    var catalogPath=Path.Combine(packageRoot,"packages.json");
+    var catalog=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(catalogPath))!;
+    var modernFixture=Path.Combine(packageRoot,"modern.tmod");
+    using(var writer=new BinaryWriter(File.Create(modernFixture))){writer.Write("TMOD"u8);writer.Write("2026.3.3.0");}
+    var modernHash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(modernFixture)));
+    catalog["packages"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject{["file"]="modern.tmod",["builtWith"]="2026.3.3.0",["loaderVersions"]=new System.Text.Json.Nodes.JsonArray("2026.3.3.0"),["sha256"]=modernHash});
+    File.WriteAllText(catalogPath,catalog.ToJsonString());
+    if(PocketBridgePackages.Select(bundle,"2026.3.3.0")!=modernFixture||PocketBridgePackages.Select(bundle,"0.11.8.11")!=fixture)throw new Exception("Loader selected another version's bridge");
+    File.AppendAllText(fixture,"tamper");
+    try{PocketBridgePackages.Select(bundle,"0.11.8.11");throw new Exception("Tampered bridge accepted");}catch(IOException){}
+    var legacyAssembly=Path.Combine(root,"tModLoader.Legacy.exe");File.WriteAllText(Path.Combine(root,".ral-tmodloader"),"tModLoader-0.11.8.11-ios-v1");
+    if(PocketBridgePackages.LoaderVersion(legacyAssembly)!="0.11.8.11")throw new Exception("Legacy loader detection");
+    var self=typeof(PocketGameBridge).Assembly.Location;
+    if(PocketBridgePackages.LoaderVersion(self)!="2026.9.9.0")throw new Exception("Assembly loader detection");
+    Foundation.NSBundle.Root=bundle;
+    PocketGameBridge.Prepare(self,new InputProfile());
+    try { PocketGameBridge.Prepare(self,new InputProfile {Style="Pocket controls"});throw new Exception("Missing bridge silently accepted"); } catch(PocketBridgeUnavailableException) {}
+    var incompatibleMods=Path.Combine(Path.GetDirectoryName(self)!,"save","Mods");Directory.CreateDirectory(incompatibleMods);
+    try {
+        File.WriteAllText(Path.Combine(incompatibleMods,"PocketUIBridge.tmod"),"preserve");File.WriteAllText(Path.Combine(incompatibleMods,"enabled.json"),"[\"PocketUIBridge\"]");
+        try {PocketGameBridge.Prepare(self,new InputProfile());throw new Exception("Enabled incompatible bridge accepted");}catch(PocketBridgeUnavailableException){}
+        if(File.ReadAllText(Path.Combine(incompatibleMods,"PocketUIBridge.tmod"))!="preserve")throw new Exception("Unsupported bridge was overwritten");
+    } finally {Directory.Delete(Path.GetDirectoryName(incompatibleMods)!,true);}
+    Console.WriteLine("PASS: loader detection, exact compatible bridge selection, unsupported versions and package integrity");
     var mods = Path.Combine(root, "Mods"); Directory.CreateDirectory(mods);
     var enabled = Path.Combine(mods, "enabled.json");
     File.WriteAllText(enabled, "[\"CalamityMod\",\"ExampleMod\"]");

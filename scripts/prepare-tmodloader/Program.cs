@@ -1,6 +1,12 @@
 using System.Security.Cryptography;
 using RotatingArtLauncher;
 
+if (args is ["--modern-bridge-hooks", var modernGame, var modernHooks, var modernManifest, var modernOutput])
+{
+    DesktopPatches.PrepareModernBridgeHooks(modernGame,modernHooks,modernManifest,modernOutput);
+    return 0;
+}
+
 if (args is ["--legacy-hdr", var hdrSource, var hdrDependencies, var hdrOutput])
 {
     DesktopPatches.PrepareLegacyHdr(hdrSource,hdrDependencies,hdrOutput);
@@ -155,6 +161,16 @@ try
     File.Copy(Path.Combine(source, "Libraries", "steamworks.net.anycpu", "2025.162.4", "runtimes", "osx",
         "lib", "net8.0", "Steamworks.NET.dll"), Path.Combine(staging, "Steamworks.NET.dll"));
     DesktopPatches.Apply(game, reLogic, fna, detours, staging);
+    var bridgeOutput=staging+".bridge-hooks";
+    try {
+        var bridgeManifest=Path.Combine(AppContext.BaseDirectory,"modern-bridge-hooks.txt");
+        DesktopPatches.PrepareModernBridgeHooks(Path.Combine(staging,"tModLoader.dll"),Path.Combine(source,"Libraries/TerrariaHooks/0.0.0.0/TerrariaHooks.dll"),bridgeManifest,bridgeOutput);
+        foreach(var file in Directory.EnumerateFiles(bridgeOutput))File.Copy(file,Path.Combine(staging,Path.GetFileName(file)),true);
+        var entries=new Dictionary<string,string>();
+        foreach(var name in new[]{"tModLoader.dll","TerrariaHooks.dll","LegacyTextureStreaming.dll"})entries[name]=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(staging,name)))).ToLowerInvariant();
+        File.WriteAllText(Path.Combine(staging,".pocket-bridge-runtime.json"),System.Text.Json.JsonSerializer.Serialize(new{loader="2026.3.3.0",hooks=File.ReadAllLines(bridgeManifest),files=entries}));
+    } finally {if(Directory.Exists(bridgeOutput))Directory.Delete(bridgeOutput,true);}
+
     File.WriteAllText(Path.Combine(staging, TModLoaderCompatibility.ProfileFile), TModLoaderCompatibility.Profile);
     Directory.Move(staging, output);
 }

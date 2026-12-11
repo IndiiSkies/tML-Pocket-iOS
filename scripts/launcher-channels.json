@@ -177,6 +177,67 @@
         "Narrow SteamKit iOS process-clock and managed HTTP transport adaptations; pinned game binaries unchanged"
       ],
       "validation": "Simulator verified live catalog/thumbnails, Recipe Browser search/details, 1.36 MB real download/progress, explicit legacy-loader incompatibility error and global Downloads panel. Tests passed for title ranking, filters/paths, hashes, identity, multi-loader package selection, cancellation preserving existing files; live filtered page 2, details, CDN and modern package install into temporary test folder. Simulator/device builds and pinned package verifier passed; packaged launcher/SteamKit/bridge bytes and Swift Mach-O sections match current builds. Dependency graph downloads and every sort mode not individually exercised in simulator. Final full simulator install verified live catalog and exact Recipe Browser title ranked first."
+    },
+    "legacy_mod_mirror": {
+      "artifact": "dist/tModLoader-Preview-0.1.27-48-legacy-mod-mirror.ipa",
+      "ipa_bytes": 293288566,
+      "artifact_sha256": "5fb296af3db09bdfd49368f924c14504cf78cc71ff18aa2e9d4a3adeb3f579e1",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Terraria 1.3 profiles default to SGKoi archive; choosing Steam version 1.3 switches sources",
+        "Native source menu retains Steam for newer profiles and manual use",
+        "SGKoi search, historic download/name/update sorting, side filters, page navigation and details",
+        "Bounded HTTPS downloads, metadata/hash/loader validation and dependency installation",
+        "Pinned game runtime, existing saves and mod enablement unchanged"
+      ],
+      "validation": "Simulator blank 1.3/all-time search showed 7,861 entries; native RecipeBrowser v0.8.9.1 / loader 0.11.8.3 download/install passed (503,153 bytes). Test library restored afterward. Live tests passed for empty query, page 2/side filter, RecipeBrowser, RecipeBrowserToMagicStorage and dependencies in temporary folder; identifier/host validation and sparse metadata regression passed. Simulator/device builds, package/current-build comparisons and pinned verifier passed. Final full simulator install also verified Steam remains available; empty query + Period All time + version 1.3 automatically switched to SGKoi and returned 7,861 entries."
+    },
+    "mod_switches": {
+      "artifact": "dist/tModLoader-Preview-0.1.27-48-mod-switches.ipa",
+      "ipa_bytes": 293311024,
+      "artifact_sha256": "a6356ef66351f6abe6742577876377356a9f278309d0bf77ccf02c4438eb2516",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Native Installed-tab switches save canonical Mods/enabled.json using internal TMOD names",
+        "Enable installed required dependencies; disable selected dependents; protect launcher patches",
+        "Read legacy/compressed metadata and preserve invalid configuration with visible errors"
+      ],
+      "validation": "Simulator enabled and disabled real Recipe Browser through native switches; enabled.json verified both ways without opening game; test library restored. Dependency/missing/version/cycle/duplicate/protected/configuration preservation tests passed. Simulator/device builds and pinned package verifier passed; package 293311024 bytes; packaged launcher/SteamKit/bridge match current device build."
+    },
+    "bridge_versions": {
+      "artifact": "dist/tModLoader-Preview-0.1.27-48-bridge-versions.ipa",
+      "ipa_bytes": 293313510,
+      "artifact_sha256": "a3fac4fe2f286c5aa8e58576b1d40b0d7d490417ece6b00afd42fbe12468357e",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Detect selected loader version and select explicitly compatible PocketUIBridge package from bundled catalog",
+        "Validate bridge hash/header before changing installed mods; descriptive unsupported-loader error",
+        "Reuse loader detection for mod browser; refresh catalog hash during bridge build"
+      ],
+      "limitations": "Only the existing 0.11.8.11 bridge is bundled. Modern loader bridge builds are not supplied by this change.",
+      "validation": "Version detection, separate-version fixture selection, actual bundled catalog/hash, unsupported-loader, tampering and enabled-incompatible preservation tests passed. Simulator/device builds and launcher startup passed. Pinned runtime/package verifier passed; packaged launcher/catalog/bridge match device build."
+    },
+    "multiversion_bridge": {
+      "artifact": "dist/tModLoader-Preview-0.1.27-48-multiversion-bridge.ipa",
+      "ipa_bytes": 294304337,
+      "artifact_sha256": "f0f86c01a248f552c57f1ddc640ae8eacdd964bba6f7a5071c3666701a33534a",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "bridge_loader_versions": [
+        "0.11.8.11",
+        "2026.3.3.0"
+      ],
+      "changes": [
+        "Separate compiled legacy and modern TMODs, automatically selected from detected loader build",
+        "Modern ModSystem/ModPlayer, resource and inventory API adapters; source layouts retained",
+        "20 managed UI hooks for modern iOS runtime; verified automatic upgrade of known existing prepared runtime with original backups",
+        "Fresh modern preparation includes hooks and verified capability marker",
+        "Detect loader build from informational version instead of Terraria assembly version"
+      ],
+      "validation": "Modern actual-loader tests passed for TMOD/assembly reader, namespace and lifecycle types, all 20 hook add/remove operations, verified automatic runtime upgrade, retry, unknown-input preservation and fresh preparation. Simulator selected/installed modern bridge, applied runtime update, completed sandbox/content setup and reached main menu; live bridge protocol version 2 confirmed. Test-only modern resources archived and original legacy launcher selection restored. Legacy bridge bytes unchanged. Simulator/device builds and pinned package verifier passed; packaged launcher/catalog/both bridges match device build. World inventory/editor interactions were not exercised in the modern simulator."
     }
   }
 }

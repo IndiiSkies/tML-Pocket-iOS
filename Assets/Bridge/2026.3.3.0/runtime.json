@@ -1,0 +1,51 @@
+{
+  "loader": "2026.3.3.0",
+  "hooks": [
+    "Terraria.GameContent.UI.ResourceSets.On_ClassicPlayerResourcesDisplaySet::DrawLife",
+    "Terraria.GameContent.UI.ResourceSets.On_ClassicPlayerResourcesDisplaySet::DrawMana",
+    "Terraria.GameContent.UI.ResourceSets.On_FancyClassicPlayerResourcesDisplaySet::DrawLifeBar",
+    "Terraria.GameContent.UI.ResourceSets.On_FancyClassicPlayerResourcesDisplaySet::DrawManaBar",
+    "Terraria.GameInput.On_LockOnHelper::Toggle",
+    "Terraria.GameInput.On_LockOnHelper::Update",
+    "Terraria.On_IngameOptions::Draw",
+    "Terraria.On_IngameOptions::Open",
+    "Terraria.On_Main::DoUpdate_HandleInput",
+    "Terraria.On_Main::Draw",
+    "Terraria.On_Main::DrawBuffIcon",
+    "Terraria.On_Main::DrawCursor",
+    "Terraria.On_Main::DrawInterface_Resources_Buffs",
+    "Terraria.On_Main::DrawMenu",
+    "Terraria.On_Main::DrawThickCursor",
+    "Terraria.On_Player::LookForTileInteractions",
+    "Terraria.On_Player::QuickGrapple",
+    "Terraria.UI.On_IngameFancyUI::Close",
+    "Terraria.UI.On_UserInterface::Draw",
+    "Terraria.UI.On_UserInterface::Update"
+  ],
+  "files": [
+    {
+      "file": "tModLoader.dll",
+      "source": "e8c9dc49ceb167a83ec848137e958ad7e81b4d4cc04905eb2a97fd6a1329c3c4",
+      "target": "70fed241397778a792281fe0914a531d4027521c532567d85bc01fea22249b83",
+      "patch": "tModLoader.dll.delta.gz",
+      "patchSha256": "032bc4d04290afba85a40082e118ad897f2a630916b1407d62347b4afcf895c4",
+      "length": 21818368
+    },
+    {
+      "file": "TerrariaHooks.dll",
+      "source": "133db2ce55b2ae64fa72ee3866baa78f4ad5d94b5fb5fc724a28510037a7e15a",
+      "target": "2de7c3fcec91938243d50c0f5ba520ab32cd6b9862a306957bfeed9e2b6a3434",
+      "patch": "TerrariaHooks.dll.delta.gz",
+      "patchSha256": "27e84818fc4d90f20c06223ef3ec68e585951d1ff9fc413d53047ecfd86ee489",
+      "length": 9468416
+    },
+    {
+      "file": "LegacyTextureStreaming.dll",
+      "source": "ad549a505735d001d4cb4624aea622607bb91f4dd5ac8f37b0dfab3b024a733e",
+      "target": "2d7c1e50f03a4333ae7f3ff958ab84a79bc80b3d65fa64abc06346b40cd8e5ad",
+      "patch": "LegacyTextureStreaming.dll.delta.gz",
+      "patchSha256": "a3870af34228ab61fd89b623489587faf84b7869dc2cf17e42c8160a18344745",
+      "length": 33280
+    }
+  ]
+}

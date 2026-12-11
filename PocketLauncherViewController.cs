@@ -143,6 +143,7 @@ internal sealed partial class PocketLauncherViewController : UIViewController
                 Publish();
                 break;
             case "launch" when selected is not null: BeginLaunch(selected); break;
+            case "setModEnabled" when selected is not null && TModLoaderCompatibility.IsPrepared(selected.AssemblyPath): SetInstalledModEnabled(id,value); break;
             case "importMods" when selected is not null && TModLoaderCompatibility.IsPrepared(selected.AssemblyPath): PickMods(selected); break;
             case "runtime" when selected is not null && TModLoaderCompatibility.IsLegacy(selected.AssemblyPath):
                 if (value is not ("JITless" or "JIT")) throw new IOException("Unsupported runtime.");
@@ -190,16 +191,6 @@ internal sealed partial class PocketLauncherViewController : UIViewController
             return "This package does not include the JIT backend. Install the dual-runtime Preview build to play with JIT. Your runtime choice is saved.";
 #endif
         }
-    }
-
-    private PocketMod[] ReadMods()
-    {
-        if (selected is null || !TModLoaderCompatibility.IsPrepared(selected.AssemblyPath)) return [];
-        var path = Path.Combine(TModLoaderCompatibility.SaveDirectory(selected.AssemblyPath), "Mods");
-        if (!Directory.Exists(path)) return [];
-        return Directory.EnumerateFiles(path).Where(file => Path.GetExtension(file).Equals(".tmod", StringComparison.OrdinalIgnoreCase))
-            .Select(file => new FileInfo(file)).OrderBy(file => file.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(file => new PocketMod(file.Name, Path.GetFileNameWithoutExtension(file.Name), file.Length)).ToArray();
     }
 
     private IEnumerable<PocketSetting> ReadSettings(GameEntry game)
@@ -282,7 +273,7 @@ internal sealed partial class PocketLauncherViewController : UIViewController
                 JitAvailable = JitAvailable, JitEnabled = enabled,
                 Runtime = selected is not null ? InputProfile.Load(selected).Get("Runtime", "JITless") : "JITless",
                 RuntimeModes = selected is not null && TModLoaderCompatibility.IsLegacy(selected.AssemblyPath) ? ["JITless", "JIT"] : ["JITless"],
-                RuntimeNote = RuntimeNote, Mods = ReadMods(), Workshop = workshop.ToJsonString(), WorkshopLoader = WorkshopLoader,
+                RuntimeNote = RuntimeNote, Mods = ReadMods(), ModsError = modSelectionError, Workshop = workshop.ToJsonString(), WorkshopLoader = WorkshopLoader,
                 Name = LauncherName,
                 Version = $"{NSBundle.MainBundle.ObjectForInfoDictionary("CFBundleShortVersionString")} / build {NSBundle.MainBundle.ObjectForInfoDictionary("CFBundleVersion")}",
                 DataLocation = selected is not null && TModLoaderCompatibility.IsPrepared(selected.AssemblyPath)
@@ -379,7 +370,7 @@ internal sealed partial class PocketLauncherViewController : UIViewController
                     return errors;
                 });
                 ShowMessage($"Imported {urls.Length - failures.Count} of {urls.Length} mods",
-                    "Enable imported mods in the game's Mods menu.\n" + string.Join("\n", failures));
+                    "Enable imported mods in the launcher's Installed tab.\n" + string.Join("\n", failures));
             }
             catch (Exception error) { ShowMessage("Couldn’t import mods", error.Message); }
             finally { SetBusy(false); Publish(); }

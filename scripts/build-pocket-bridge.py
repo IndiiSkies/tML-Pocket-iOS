@@ -94,6 +94,12 @@ def main():
                         *["-r:" + str(args.game / name) for name in ("tModLoader.Legacy.exe", "FNA.dll", "ReLogic.dll", "Newtonsoft.Json.dll", "TerrariaHooks.dll", "log4net.dll")],
                         *map(str, sources)], check=True)
         legacy.write_mod(args.output, "PocketUIBridge", "Pocket UI Bridge", dll.read_bytes(), side=1)
+    if args.output.resolve() == (ROOT / "Assets/Bridge/PocketUIBridge.tmod").resolve():
+        catalog = ROOT / "Assets/Bridge/packages.json"
+        data = json.loads(catalog.read_text())
+        entry = next(p for p in data["packages"] if p["file"] == "PocketUIBridge.tmod")
+        entry["sha256"] = hashlib.sha256(args.output.read_bytes()).hexdigest()
+        catalog.write_text(json.dumps(data, indent=2) + "\n")
     print(f"Built {args.output} ({args.output.stat().st_size:,} bytes)")
 
 if __name__ == "__main__":

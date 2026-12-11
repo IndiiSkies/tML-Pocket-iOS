@@ -37,7 +37,7 @@ internal static partial class DesktopPatches
         var supported = new List<string>();
         var failures = new List<string>();
         var binders = new List<(string Key, MethodDefinition Binder)>();
-        foreach (var type in hooks.GetTypes().Where(t => t.FullName.StartsWith("On.", StringComparison.Ordinal)).ToArray())
+        foreach (var type in hooks.GetTypes().Where(t => (t.FullName.StartsWith("On.", StringComparison.Ordinal) || t.Name.StartsWith("On_", StringComparison.Ordinal))).ToArray())
         foreach (var add in type.Methods.Where(m => m.Name.StartsWith("add_", StringComparison.Ordinal)).ToArray())
         {
             var name = add.Name[4..];
