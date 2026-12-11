@@ -10,7 +10,9 @@ internal static class ControlAppearance
     private static extern void ApplyArtwork(IntPtr view, [MarshalAs(UnmanagedType.LPUTF8Str)] string id, [MarshalAs(UnmanagedType.LPUTF8Str)] string label);
     [DllImport("__Internal", EntryPoint = "ral_control_skin_state")]
     private static extern void State(IntPtr view, double x, double y, int pressed);
-    public static void UpdateState(UIView view, CGPoint direction, bool pressed, bool aimAndUse = true) => State(view.Handle, (double)direction.X, (double)direction.Y, (pressed ? 1 : 0) | (aimAndUse ? 2 : 0));
+    [DllImport("__Internal", EntryPoint = "ral_potion_radial_select")]
+    public static extern int PotionSelection(double x, double y, double radius);
+    public static void UpdateState(UIView view, CGPoint direction, bool pressed, bool aimAndUse = true) => State(view.Handle, (double)direction.X, (double)direction.Y, (pressed ? 1 : 0) | (aimAndUse ? 2 : 0) | PocketGameBridge.StateFlags());
 
     public static CGSize Size(ControlPlacement item, CGSize fallback, CGSize viewport)
     {

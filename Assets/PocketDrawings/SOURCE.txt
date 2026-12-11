@@ -1,0 +1,10 @@
+Original geometric drawing recipes from the installed tML Pocket Android launcher:
+assets/launcher/touch-drawings.json (338 recipes).
+Rendering reference: TouchDrawings.kt and UiTextureAssets.cs from tmlpocket2.
+Source project license: GPL-3.0, see the launcher's LICENSE.
+
+These are the launcher's generated-art fallback used for desktop/GOG imports;
+they do not require a copy of Terraria's mobile APK. Original SVG paths, viewport,
+colors, round caps/joins, stroke widths and Android #AARRGGBB alpha are preserved.
+Regenerate PDFs and native-size index: python3 scripts/export-pocket-drawings.py
+Swift Core Graphics rasterizes each PDF once at its original recipe dimensions.

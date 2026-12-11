@@ -1,0 +1,19 @@
+Native Mod Browser ports tML Pocket Launcher sources (GPL-3.0):
+managed/MobileLauncher.Stores/WorkshopService.cs
+managed/MobileLauncher.Stores/SteamCdnPool.cs
+ui/launcher/src/features/native/workshop.tsx
+ui/launcher/src/features/native/workshop-download-button.tsx
+android/app/src/main/java/app/com/tmlpocket/feature/mods/WorkshopContentInstaller.kt
+android/app/src/main/java/app/com/tmlpocket/feature/mods/TmodMetadata.kt
+
+Adapted to native iOS SwiftUI and the launcher's managed download/install adapter.
+Full GPL-3.0 text: MobileLauncher.Gameplay.GPL-3.0.txt.
+SteamKit2 3.5.0: https://github.com/SteamRE/SteamKit (LGPL-2.1)
+See SteamKit2.LGPL-2.1.txt and SteamKit2-third-party.txt.
+protobuf-net 3.4.30: https://github.com/protobuf-net/protobuf-net (Apache-2.0)
+ZstdSharp.Port 0.8.8: https://github.com/oleg-st/ZstdSharp (MIT)
+
+This distribution adapts SteamKit2's SteamClient constructor for iOS: the
+Process.StartTime job-ID seed becomes the client's creation UTC time. The
+reproducible transformation is in scripts/prepare-workshop/Program.cs.
+The original SteamKit2 package is retained as the source dependency.

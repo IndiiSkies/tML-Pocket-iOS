@@ -1,0 +1,8 @@
+{
+  "source": "MobileLauncher.Gameplay/Localization",
+  "license": "GPL-3.0",
+  "sha256": {
+    "en-US_Mods.MobileJoystick.hjson": "0f0d2a967155d39477010db26f51854719078256312528f98a52016d8d974f7c",
+    "zh-Hans_Mods.MobileJoystick.hjson": "ff2a026cf6d2fcd7ee8323a7d8b82bf111cffb8b1c89084dcbe689adb10f51ef"
+  }
+}

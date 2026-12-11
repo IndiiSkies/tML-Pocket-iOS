@@ -22,6 +22,8 @@ internal sealed class PocketSnapshot
     public PocketMod[] Mods { get; init; } = [];
     public string Name { get; init; } = "tModLoader Preview";
     public string Version { get; init; } = "";
+    public string Workshop { get; init; } = "{}";
+    public string WorkshopLoader { get; init; } = "";
     public string DataLocation { get; init; } = "";
 }
 

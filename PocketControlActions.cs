@@ -24,7 +24,7 @@ internal static class PocketControlActions
         new("TargetLock", "Lock", "", "custom:unbound", false, "Target-lock game hook"),
         new("SwapUseInteract", "Swap use/interact", "", "custom:unbound", false, "Use-profile game hook"),
         new("CycleUseProfile", "Cycle use profile", "", "custom:unbound", false, "Use-profile game hook"),
-        new("QuickPotions", "Quick potions wheel", "", "custom:unbound", false, "Radial potion selection"),
+        new("QuickPotions", "Quick potions wheel", "", "custom:quick-potions"),
         new("Loadout1", "Loadout 1", "", "Inventory", false, "Not available in Terraria 1.3"),
         new("Loadout2", "Loadout 2", "", "Inventory", false, "Not available in Terraria 1.3"),
         new("Loadout3", "Loadout 3", "", "Inventory", false, "Not available in Terraria 1.3"),

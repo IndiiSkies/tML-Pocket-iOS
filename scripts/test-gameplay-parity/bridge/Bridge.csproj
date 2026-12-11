@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><EnableDefaultCompileItems>false</EnableDefaultCompileItems><NoWarn>0649</NoWarn></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Newtonsoft.Json"><HintPath>../../../.artifacts/debug-preview/staged/BundledGames/tModLoader-1.3/Newtonsoft.Json.dll</HintPath></Reference>
+    <Compile Include="../../../mods/PocketUIBridge/NativeGameplaySettings.cs" Link="NativeGameplaySettings.cs" />
+    <Compile Include="../../../mods/PocketUIBridge/NativeGameplaySelection.cs" Link="NativeGameplaySelection.cs" />
+    <Compile Include="../../../mods/PocketUIBridge/NativeControlsConfig.cs" Link="NativeControlsConfig.cs"/>
+    <Compile Include="SourceConfigStubs.cs"/>
+    <Compile Include="SelectionStubs.cs"/>
+    <Compile Include="Stubs.cs"/><Compile Include="Program.cs"/>
+  </ItemGroup>
+</Project>

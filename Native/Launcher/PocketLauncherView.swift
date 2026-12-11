@@ -52,6 +52,7 @@ struct PocketLauncherView: View {
     @Namespace private var navigation
 
     private var palette: PocketPalette { PocketPalette(light: theme == "Light" || (theme == "System" && scheme == .light)) }
+    private var workshopState: PocketWorkshopState { (try? JSONDecoder().decode(PocketWorkshopState.self, from: Data(model.state.workshop.utf8))) ?? PocketWorkshopState() }
     private var selected: LauncherGame? { model.selected }
     private var hasBundledPreview: Bool { !model.state.bundledPreviewID.isEmpty }
     private var hasTerraria: Bool { hasBundledPreview || model.state.games.contains(where: { !$0.prepared && $0.terraria }) }
@@ -188,11 +189,12 @@ struct PocketLauncherView: View {
             }
             Button { sheet = "Help" } label: { Image(systemName: "info.circle").font(.system(size: 19)) }
                 .frame(width: 44, height: 44).accessibilityLabel("Page help")
-            VStack(spacing: 3) {
-                Image(systemName: "arrow.down.to.line").font(.system(size: 19))
-                Text("[not implemented]").font(.system(size: 7))
-            }.frame(width: 66, height: 44).foregroundStyle(palette.muted)
-                .accessibilityElement(children: .ignore).accessibilityLabel("Downloads [not implemented]")
+            Button { sheet = "Downloads" } label: {
+                VStack(spacing: 3) {
+                    Image(systemName: "arrow.down.to.line").font(.system(size: 19))
+                    if workshopState.downloading == true { Text("Active").font(.system(size: 7)) }
+                }.frame(width: 66, height: 44)
+            }.accessibilityLabel("Downloads").accessibilityIdentifier("launcher.downloads")
         }.padding(.horizontal, 20).frame(minHeight: 48)
             .overlay(alignment: .bottom) { palette.edge.frame(height: 1) }
     }
@@ -275,7 +277,7 @@ struct PocketLauncherView: View {
                 }.frame(minHeight: 28)
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                     tool("Mod management", detail: "Import local mod files", icon: "puzzlepiece.extension") { page = .mods; modTab = "Installed" }
-                    tool("Get mods", detail: "In-game Mod Browser", icon: "arrow.down.to.line") { page = .mods; modTab = "Download" }
+                    tool("Get mods", detail: "Browse Steam Workshop", icon: "arrow.down.to.line") { page = .mods; modTab = "Download" }
                     tool("Control management", detail: "Bindings & input", icon: "slider.horizontal.3") { page = .controls }
                     tool("Game directory", detail: "Resources & saves", icon: "folder") { page = .settings; settingTab = "Storage & downloads" }
                 }
@@ -297,7 +299,7 @@ struct PocketLauncherView: View {
                 HStack(spacing: 24) {
                     VStack(alignment: .leading, spacing: 8) { Text("\(model.state.mods.count)"); Text("Installed mod files").foregroundStyle(palette.muted) }
                     Button { page = .controls } label: { VStack(spacing: 8) { Image(systemName: "slider.horizontal.3"); Text("Control management") } }
-                    VStack(alignment: .leading, spacing: 8) { Text("[not implemented]"); Text("Download tasks").foregroundStyle(palette.muted) }
+                    Button { sheet = "Downloads" } label: { VStack(alignment: .leading, spacing: 8) { Text(workshopState.downloading == true ? "1 active" : "0 active"); Text("Download tasks").foregroundStyle(palette.muted) } }
                 }.font(.system(size: 12))
             }.padding(20)
         }
@@ -410,9 +412,7 @@ struct PocketLauncherView: View {
                     }
                 }
             } else if modTab == "Download" {
-                panel { supported("Legacy Mod Browser", detail: "Available in the existing game. Open the game, then choose Mod Browser from its menu.") }
-                action("Open game for Mod Browser", icon: "play.fill", type: "launch", enabled: selected?.prepared == true)
-                panel { unavailable("Launcher Workshop catalog", detail: "Browsing and downloading Workshop files directly in this launcher") }
+                PocketWorkshopView(model: model)
             } else {
                 panel { supported("Mod packs", detail: "Available in the existing game's Mods → Mod Packs menu.") }
                 action("Open game for mod packs", icon: "play.fill", type: "launch", enabled: selected?.prepared == true)
@@ -639,6 +639,14 @@ struct PocketLauncherView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     switch sheet {
                     case "Select game": gameSelector
+                    case "Downloads":
+                        Text(workshopState.message?.isEmpty == false ? workshopState.message! : "No active downloads.")
+                        if let error = workshopState.error, !error.isEmpty { Text(error).foregroundStyle(.red).textSelection(.enabled) }
+                        if workshopState.downloading == true {
+                            if let percent = workshopState.progress, percent >= 0 { ProgressView(value: Double(percent), total: 100) } else { ProgressView() }
+                            Button("Cancel download", role: .cancel) { model.send("workshopCancel") }
+                        }
+                        Button("Browse mods") { sheet = nil; page = .mods; modTab = "Download" }
                     case "Help":
                         Text("Import a prepared game folder in Games, select it in the launch dock, then Launch. Import .tmod files in Mods. Input and display settings are saved per game.")
                         Text("Features labeled [not implemented] have no backend action.")

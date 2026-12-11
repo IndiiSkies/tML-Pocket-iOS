@@ -27,10 +27,16 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="*.cs" />
+    <PackageReference Include="SteamKit2" Version="3.5.0" ExcludeAssets="compile;runtime" />
+    <PackageReference Include="protobuf-net" Version="3.4.30" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
+    <PackageReference Include="System.IO.Hashing" Version="10.0.12" />
+    <Reference Include="SteamKit2"><HintPath>.artifacts/workshop-ios/SteamKit2.dll</HintPath></Reference>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <TrimmerRootAssembly Include="$(AssemblyName)" />
     <LinkerArgument Include="-Wl,-export_dynamic" />
     <BundleResource Include="Assets/**/*;LICENSE" />
+    <BundleResource Include=".artifacts/native-gameplay-fonts/**/*" LogicalName="Assets/PocketGameFonts/%(RecursiveDir)%(Filename)%(Extension)" />
     <BundleResource Include="scripts/legacy-baseline.json" LogicalName="Assets/legacy-baseline.json" />
   </ItemGroup>
   <PropertyGroup Condition="'$(TerrariaAotDirectory)' != ''">
@@ -56,9 +62,20 @@
       <ForceLoad>true</ForceLoad>
     </NativeReference>
   </ItemGroup>
+  <Target Name="PrepareWorkshopIos" BeforeTargets="ResolveAssemblyReferences" DependsOnTargets="ResolvePackageAssets"
+          Inputs="$(NuGetPackageRoot)steamkit2/3.5.0/lib/net10.0/SteamKit2.dll;scripts/prepare-workshop/Program.cs;scripts/prepare-workshop/PrepareWorkshop.csproj"
+          Outputs=".artifacts/workshop-ios/SteamKit2.dll">
+    <Exec Command="dotnet run --project scripts/prepare-workshop/PrepareWorkshop.csproj -- &quot;$(NuGetPackageRoot)steamkit2/3.5.0/lib/net10.0/SteamKit2.dll&quot; &quot;.artifacts/workshop-ios/SteamKit2.dll&quot;" />
+  </Target>
+  <!-- SteamKit's desktop machine-info probes declare macOS-only frameworks.
+       iOS uses its generic machine-info path; never link private desktop APIs. -->
+  <Target Name="RemoveSteamDesktopFrameworks" AfterTargets="_LoadLinkerOutput">
+    <ItemGroup><_LinkerFrameworks Remove="DiskArbitration;IOKit" /></ItemGroup>
+  </Target>
+  <ItemGroup><PocketGameplaySwift Include="Native/Gameplay/*.swift" /></ItemGroup>
   <Target Name="BuildSwiftLauncher" BeforeTargets="ResolveNativeReferences"
           Condition="'$(RuntimeIdentifier)' != ''"
-          Inputs="Native/Launcher/PocketNativeEditor.swift;Native/Launcher/PocketControlLayers.swift;Native/Launcher/PocketControlSkin.swift;Native/Launcher/LauncherModels.swift;Native/Launcher/LauncherBridge.swift;Native/Launcher/CampfireSplash.swift;Native/Launcher/PocketLauncherView.swift;scripts/build-swift-launcher.sh"
+          Inputs="@(PocketGameplaySwift);Native/Launcher/PocketRadialGesture.swift;Native/Launcher/PocketRadialOverlay.swift;Native/Launcher/PocketDrawnArtwork.swift;Native/Launcher/PocketRawImage.swift;Native/Launcher/PocketTexturePack.swift;Native/Launcher/PocketTextureManifest.swift;Native/Launcher/PocketNativeEditor.swift;Native/Launcher/PocketControlLayers.swift;Native/Launcher/PocketControlSkin.swift;Native/Launcher/PocketWorkshopView.swift;Native/Launcher/LauncherModels.swift;Native/Launcher/LauncherBridge.swift;Native/Launcher/CampfireSplash.swift;Native/Launcher/PocketLauncherView.swift;scripts/build-swift-launcher.sh"
           Outputs="$(NativeBuildDir)/PocketLauncher.framework/PocketLauncher">
     <Exec Command="bash &quot;$(MSBuildProjectDirectory)/scripts/build-swift-launcher.sh&quot; &quot;$(RuntimeIdentifier)&quot; &quot;$(NativeBuildDir)/PocketLauncher.framework&quot;" />
   </Target>

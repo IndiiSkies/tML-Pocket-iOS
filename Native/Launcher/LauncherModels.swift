@@ -33,6 +33,8 @@ struct LauncherSnapshot: Codable {
     var mods: [LauncherMod] = []
     var name = "tModLoader Preview"
     var version = ""
+    var workshop = "{}"
+    var workshopLoader = ""
     var dataLocation = ""
 }
 

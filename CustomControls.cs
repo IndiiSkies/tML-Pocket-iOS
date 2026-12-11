@@ -33,7 +33,7 @@ internal static class CustomControls
 
     // Native port of Pocket controls-editor.tsx defaultControls / controlBounds.
     // Only actions supplied by our existing SDL input path are included.
-    public static List<ControlPlacement> PocketDefaults(bool simple = false)
+    public static List<ControlPlacement> PocketDefaults(bool simple = false, bool legacyGeometry = false)
     {
         const double width = 1920, height = 1080, scale = 1.8;
         var left = Math.Max(width * .19, 166 * scale + 9 * scale);
@@ -47,9 +47,9 @@ internal static class CustomControls
         Add("Interact", "Interact", "Mouse Right", left - 106 * scale, stickY - 84 * scale, 64 * scale);
         Add("Aim mode", "Aim + use", "", left - 96 * scale, stickY + 80 * scale, 48 * scale);
         Add("Inventory", "Inventory", "Escape", 110, 70, 68);
-        Add("Pause", "Pause", "", 110, 150, 68);
+        Add("Pause", "Pause", "", 110, legacyGeometry ? 150 : 427, 68);
         Add("Heal", "Heal", "H", left + 110 * scale, stickY - 84 * scale, 64 * scale);
-        Add("Map", "Map", "M", width - 60, 60, 64);
+        Add("Map", "Map", "M", width - 60, legacyGeometry ? 60 : 180, 64);
         Add("custom:grapple", "Grapple", "E", right - 106 * scale, stickY - 84 * scale, 64 * scale, true);
         Add("custom:mount", "Mount", "R", right + 126 * scale, stickY + 7 * scale, 48 * scale, true);
         Add("custom:smart-cursor", "Smart cursor", "Left Ctrl", right + 104 * scale, stickY + 80 * scale, 48 * scale, true);
@@ -62,8 +62,8 @@ internal static class CustomControls
         items[^1].Action = "ShowKeyboard"; items[^1].ShowWhenInventory = true;
         Add("custom:editor", "Controls", "", 75, 330, 64, true);
         items[^1].Action = "EditControls"; items[^1].ShowWhenInventory = true;
-        Add("custom:chat", "Chat", "Return", width - 215, 60, 64, true);
-        Add("custom:minimap", "Map style", "Tab", width - 138, 60, 64, true);
+        Add("custom:chat", "Chat", "Return", width - 215, legacyGeometry ? 60 : 180, 64, true);
+        Add("custom:minimap", "Map style", "Tab", width - 138, legacyGeometry ? 60 : 180, 64, true);
         return items;
         void Add(string id, string label, string binding, double x, double y, double size, bool custom = false)
         {
@@ -84,6 +84,18 @@ internal static class CustomControls
         if (new[] { "Move stick", "Aim stick", "Jump", "custom:grapple" }.All(id => saved.Any(x => x.Id == id)))
             foreach (var item in PocketDefaults().Where(x => new[] { "custom:mana", "custom:buff", "custom:keyboard", "custom:editor", "custom:chat", "custom:minimap" }.Contains(x.Id)))
                 if (!saved.Any(x => x.Id == item.Id)) saved.Add(item);
+        // Only migrate untouched coordinates from our previous generated preset.
+        // User-positioned, resized, hidden and rebound controls keep their choices.
+        var oldDefaults = PocketDefaults(legacyGeometry: true);
+        var newDefaults = PocketDefaults();
+        foreach (var item in saved)
+        {
+            var old = oldDefaults.FirstOrDefault(x => x.Id == item.Id);
+            var next = newDefaults.FirstOrDefault(x => x.Id == item.Id);
+            if (old is not null && next is not null && Math.Abs(item.X - old.X) < 0.000001 && Math.Abs(item.Y - old.Y) < 0.000001 &&
+                Math.Abs(item.Width - old.Width) < 0.000001 && Math.Abs(item.Height - old.Height) < 0.000001)
+            { item.X = next.X; item.Y = next.Y; }
+        }
         return saved;
     }
 
@@ -156,5 +168,6 @@ internal static class Hotkey
 
 [JsonSerializable(typeof(List<ControlPlacement>))]
 [JsonSerializable(typeof(PocketEditorPayload))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
 internal partial class CustomControlsJsonContext : JsonSerializerContext { }

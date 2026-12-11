@@ -27,7 +27,12 @@ internal sealed class GameControls : IDisposable
     private readonly HashSet<int> queuedPulses = [];
     private UIView? controlEditor;
     private UIView? pausePanel;
+    private UIView? selectionPanel;
+    private UIView? sourceControlPanel;
+    private string? failedSelection;
     private UIView? pauseSnapshot;
+    private long pauseOpenedAt;
+    private bool pauseEnteredOptions;
     private string? requestedUtility;
     private NSLayoutConstraint? keyboardLeading;
     private bool keyboardOpenedManually;
@@ -109,17 +114,47 @@ internal sealed class GameControls : IDisposable
             if (CustomControls.IsPocket(profile.Get("ControlStyle")) && activeScene is TouchScene.Gameplay or TouchScene.Inventory) OpenPocketPause();
             else TogglePauseMenu?.Invoke();
         }
+        requestedUtility ??= PocketGameBridge.TakeNativeUtility();
         if (requestedUtility is { } request)
         {
             requestedUtility = null;
-            if (request == "ShowKeyboard") ToggleKeyboard(null, EventArgs.Empty);
+            if (request == "QuickHeal") Pulse(profile.Get("Heal", "H"));
+            else if (request == "QuickMana") Pulse("J");
+            else if (request == "QuickBuff") Pulse("B");
+            else if (request == "ShowKeyboard") ToggleKeyboard(null, EventArgs.Empty);
             else if (request == "EditControls") OpenControlEditor();
+            else if (request is "PointerTrackpad" or "PointerDirect")surface?.SetNativePointerMode(request=="PointerTrackpad");
             else if (request == "Pause") pauseRequested = true;
         }
 
         activeScene = ReadTouchScene?.Invoke() ?? TouchScene.Gameplay;
+        if(sourceControlPanel is null&&surface is not null&&PocketGameBridge.NativeUiRoot is not null&&CustomControls.IsPocket(profile.Get("ControlStyle"))&&gameView is { } sourceView) {
+            sourceControlPanel=PocketNativePanel.Pause(sourceView.Bounds,sourceView.Window?.RootViewController,command=>{
+                if(command is "source-ready" or "source-unavailable"){surface?.SetSourceOwnership(command=="source-ready");return true;}return false;
+            },initialPage:"game",kind:"live-controls");
+            sourceView.AddSubview(sourceControlPanel);
+        }
+        var selectionRequest = PocketGameBridge.NativeSelectionRequested();
+        if (selectionPanel is null && pausePanel is null && controlEditor is null && selectionRequest is not null && selectionRequest != failedSelection && CustomControls.IsPocket(profile.Get("ControlStyle")) && gameView is { } selectionView) {
+            Release(); StopTextInput();
+            selectionPanel = PocketNativePanel.Pause(selectionView.Bounds, selectionView.Window?.RootViewController, command => {
+                if (command is "native-dismiss" or "native-unavailable") {
+                    if (command == "native-unavailable") failedSelection = selectionRequest;
+                    selectionPanel?.RemoveFromSuperview(); selectionPanel?.Dispose(); selectionPanel = null;
+                    return true;
+                }
+                return command == "native-ready";
+            }, initialPage: "selection");
+            selectionView.AddSubview(selectionPanel);
+        }
         surface?.SetScene(activeScene);
-        if (pausePanel is not null && activeScene != TouchScene.Options) ClosePocketPause(resume: false);
+        surface?.RefreshGameArtwork();
+        if (pausePanel is null && controlEditor is null && activeScene == TouchScene.Options && CustomControls.IsPocket(profile.Get("ControlStyle")) && PocketGameBridge.NativeMenuRequested()) OpenPocketPause();
+        if (pausePanel is not null)
+        {
+            if (activeScene == TouchScene.Options) pauseEnteredOptions = true;
+            else if (pauseEnteredOptions || Environment.TickCount64 - pauseOpenedAt > 3000) ClosePocketPause(resume: false);
+        }
         var observed = SdlInput.DesktopInputSerial();
         if (surface is { } overlay && desktopInputSerial != observed)
         {
@@ -142,7 +177,7 @@ internal sealed class GameControls : IDisposable
 
     private void UpdateUtilityVisibility()
     {
-        var editing = controlEditor is not null || pausePanel is not null;
+        var editing = controlEditor is not null || pausePanel is not null || selectionPanel is not null;
         // Keep menu pointer input alive, but draw no game controls over the
         // title/character/world menus. A real text field can still use its IME.
         if (keyboardButton is not null) keyboardButton.Hidden = editing || ((activeScene == TouchScene.Menu || CustomControls.IsPocket(profile.Get("ControlStyle"))) && !textInputActive);
@@ -267,6 +302,7 @@ internal sealed class GameControls : IDisposable
     private void RemoveSurface()
     {
         controlEditor?.RemoveFromSuperview(); controlEditor?.Dispose(); controlEditor = null;
+        sourceControlPanel?.RemoveFromSuperview();sourceControlPanel?.Dispose();sourceControlPanel=null;
         if (surface is not null)
             SdlInput.ObserveDesktopInput(false);
         surface?.RemoveFromSuperview();
@@ -304,9 +340,10 @@ internal sealed class GameControls : IDisposable
         return snapshot;
     }
 
-    private void OpenPocketPause()
+    private void OpenPocketPause(string initialPage = "pause")
     {
         if (gameView is not { } view || pausePanel is not null || TogglePauseMenu is null) return;
+        if (PocketGameBridge.NativeUiRoot is null) { TogglePauseMenu(); return; }
         Release(); StopTextInput();
         surface?.SetControlsVisible(false);
         if (keyboardButton is not null) keyboardButton.Hidden = true;
@@ -314,14 +351,27 @@ internal sealed class GameControls : IDisposable
         // Snapshot the rendered world, not the engine's options widgets.
         pauseSnapshot = view.SnapshotView(afterScreenUpdates: true);
         if (pauseSnapshot is not null) { pauseSnapshot.Frame = view.Bounds; pauseSnapshot.AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight; view.AddSubview(pauseSnapshot); }
-        TogglePauseMenu();
+        pauseOpenedAt = Environment.TickCount64; pauseEnteredOptions = false;
         pausePanel = PocketNativePanel.Pause(view.Bounds, view.Window?.RootViewController, command =>
         {
+            if (command == "native-dismiss") { ClosePocketPause(resume: false); return true; }
+            if (command == "native-ready") { pauseSnapshot?.RemoveFromSuperview(); pauseSnapshot?.Dispose(); pauseSnapshot = null; return true; }
+            if (command == "native-unavailable") { if (ReadTouchScene?.Invoke() != TouchScene.Options) TogglePauseMenu?.Invoke(); ClosePocketPause(resume: false); ShowControlToast("Native gameplay assets or PocketUIBridge are unavailable."); return true; }
             if (command == "resume") { ClosePocketPause(resume: true); return true; }
             if (command == "controls") { ClosePocketPause(resume: true); OpenControlEditor(); return true; }
             if (command == "settings") { ClosePocketPause(resume: false); return true; }
+            if (command == "achievements")
+            {
+                if (!PocketGameBridge.OpenAchievements()) { ShowControlToast("PocketUIBridge is not responding."); return false; }
+                ClosePocketPause(resume: false); return true;
+            }
+            if (command == "save-exit")
+            {
+                if (PocketGameBridge.SaveAndExit()) return true;
+                ShowControlToast("PocketUIBridge is not responding. Open game Settings to save and exit."); return false;
+            }
             return false;
-        });
+        },initialPage:initialPage);
         view.AddSubview(pausePanel);
     }
 
@@ -336,6 +386,7 @@ internal sealed class GameControls : IDisposable
     private void OpenControlEditor()
     {
         if (gameView is not { } view || controlEditor is not null) return;
+        if(CustomControls.IsPocket(profile.Get("ControlStyle"))&&PocketGameBridge.NativeUiRoot is not null){OpenPocketPause("controls");return;}
         Release(); StopTextInput();
         if (surface is null)
         {
@@ -475,6 +526,7 @@ internal sealed class GameControls : IDisposable
         RemoveKeyboardButton();
         pausePanel?.RemoveFromSuperview(); pausePanel?.Dispose(); pausePanel = null;
         pauseSnapshot?.RemoveFromSuperview(); pauseSnapshot?.Dispose(); pauseSnapshot = null;
+        selectionPanel?.RemoveFromSuperview(); selectionPanel?.Dispose(); selectionPanel = null;
     }
 
     private sealed class TouchSurface : UIView
@@ -489,7 +541,7 @@ internal sealed class GameControls : IDisposable
 
         private readonly IReadOnlyDictionary<string, int> bindings;
         private readonly UIView renderView;
-        private readonly string pointerMode;
+        private string pointerMode;
         private readonly InputProfile inputProfile;
         private List<ControlPlacement> placements = [];
         private readonly Dictionary<string, UILabel> customButtons = [];
@@ -512,6 +564,9 @@ internal sealed class GameControls : IDisposable
         private bool Gameplay => scene == TouchScene.Gameplay;
         private bool aimAndUse = true;
         private bool controlsVisible = true;
+        private bool sourceOwned;
+        public void SetNativePointerMode(bool trackpad){ClearTouches();pointerMode=trackpad?"Trackpad":"Aim only";}
+        public void SetSourceOwnership(bool owned){if(sourceOwned==owned)return;ClearTouches();sourceOwned=owned;UpdateVisibility();}
 
         private readonly record struct Contact(string Target, CGPoint Position, InventoryPress? Press = null);
         private bool pendingInventoryTap;
@@ -635,6 +690,7 @@ internal sealed class GameControls : IDisposable
 
         private void UpdateVisibility()
         {
+            if(sourceOwned){movement.Hidden=aim.Hidden=aimMode.Hidden=pause.Hidden=true;foreach(var button in buttons)button.Hidden=true;foreach(var button in customButtons.Values)button.Hidden=true;return;}
             movement.Hidden = !controlsVisible || (!Gameplay && !InventoryEnabled(MoveStick)) || Removed(MoveStick);
             aim.Hidden = !controlsVisible || (!Gameplay && !InventoryEnabled(AimStick)) || !twinStick || Removed(AimStick);
             aimMode.Hidden = !controlsVisible || !twinStick || Removed(AimMode) || (!Gameplay && !InventoryEnabled(AimMode));
@@ -736,6 +792,10 @@ internal sealed class GameControls : IDisposable
                 var target = TargetAt(point);
                 if (target is null || contacts.Values.Any(contact => contact.Target == target))
                     continue;
+                if (scene == TouchScene.Inventory && target == Pointer && PocketGameBridge.MobileInventoryActive()) {
+                    contacts[touch.Handle] = new Contact("Native inventory",point);
+                    SendInventoryContact(touch.Handle,"down",point);continue;
+                }
                 var press = scene == TouchScene.Inventory && target == Pointer
                     ? new InventoryPress(Environment.TickCount64, (double)point.X, (double)point.Y) : null;
                 contacts[touch.Handle] = new Contact(target, point, press);
@@ -783,6 +843,7 @@ internal sealed class GameControls : IDisposable
                 if (!contacts.TryGetValue(touch.Handle, out var contact))
                     continue;
                 var point = touch.LocationInView(this);
+                if (contact.Target == "Native inventory") SendInventoryContact(touch.Handle,"move",point);
                 if (contact.Press is { } press)
                 {
                     var frame = SdlInput.FrameSerial();
@@ -821,9 +882,10 @@ internal sealed class GameControls : IDisposable
             {
                 if (activeTouches.Remove(touch.Handle))
                     restoreTouchControls();
-                if (!contacts.Remove(touch.Handle, out var contact) || cancelled)
-                    continue;
+                if (!contacts.Remove(touch.Handle, out var contact)) continue;
                 var point = touch.LocationInView(this);
+                if (contact.Target == "Native inventory") { SendInventoryContact(touch.Handle,cancelled ? "cancel" : "up",point);continue; }
+                if (cancelled) continue;
                 if (contact.Press is { } press)
                 {
                     press.Update(Environment.TickCount64);
@@ -835,6 +897,12 @@ internal sealed class GameControls : IDisposable
                     }
                 }
                 var releasedControl = placements.FirstOrDefault(x => x.Id == contact.Target);
+                if (releasedControl?.Action == "QuickPotions" && Widget(contact.Target) is { } radialWidget)
+                {
+                    var frame = radialWidget.Frame;
+                    var choice = ControlAppearance.PotionSelection((double)(point.X - frame.GetMidX()), (double)(point.Y - frame.GetMidY()), (double)Math.Min(frame.Width, frame.Height) / 2);
+                    if (choice is >= 1 and <= 3) requestUtility?.Invoke(choice == 1 ? "QuickHeal" : choice == 2 ? "QuickMana" : "QuickBuff");
+                }
                 if (releasedControl is not null && Widget(contact.Target)?.Frame.Contains(point) == true)
                 {
                     if (releasedControl.Action is "ShowKeyboard" or "EditControls" or "Pause") requestUtility?.Invoke(releasedControl.Action);
@@ -852,8 +920,14 @@ internal sealed class GameControls : IDisposable
             changed();
         }
 
+        private void SendInventoryContact(nint finger,string phase,CGPoint point) {
+            MovePointer(point);
+            var p = renderView.ConvertPointFromView(point,this);var bounds = renderView.Bounds;
+            if (bounds.Width > 0 && bounds.Height > 0) PocketGameBridge.InventoryPointer(finger.ToString(),phase,(double)((p.X-bounds.X)/bounds.Width),(double)((p.Y-bounds.Y)/bounds.Height));
+        }
         public void ClearTouches()
         {
+            foreach (var (finger,contact) in contacts) if (contact.Target == "Native inventory") SendInventoryContact(finger,"cancel",contact.Position);
             pendingInventoryTap = false;
             pendingInventoryRightTap = false;
             contacts.Clear();
@@ -862,11 +936,26 @@ internal sealed class GameControls : IDisposable
 
         public void ResetActiveTouches() => activeTouches.Clear();
 
+        private int artworkState;
+        public void RefreshGameArtwork()
+        {
+            if(sourceOwned)return;
+            var state = PocketGameBridge.StateFlags();
+            if (state == artworkState) return;
+            artworkState = state; UpdateSticks();
+        }
+
         private void UpdateSticks()
         {
             if (CustomControls.IsPocket(inputProfile.Get("ControlStyle")))
                 foreach (var item in placements.Where(x => x.UseArtwork && x.Id != MoveStick && x.Id != AimStick))
-                    if (Widget(item.Id) is { } widget) ControlAppearance.UpdateState(widget, CGPoint.Empty, contacts.Values.Any(x => x.Target == item.Id), aimAndUse);
+                    if (Widget(item.Id) is { } widget)
+                    {
+                        var contact = contacts.Values.FirstOrDefault(x => x.Target == item.Id);
+                        var point = item.Action == "QuickPotions" && contact.Target is not null
+                            ? new CGPoint(contact.Position.X - widget.Frame.GetMidX(), contact.Position.Y - widget.Frame.GetMidY()) : CGPoint.Empty;
+                        ControlAppearance.UpdateState(widget, point, contact.Target is not null, aimAndUse);
+                    }
             movement.SetDirection(Direction(MoveStick, movement), aimAndUse);
             aim.SetDirection(Direction(AimStick, aim), aimAndUse);
         }

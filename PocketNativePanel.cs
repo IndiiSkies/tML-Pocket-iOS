@@ -19,11 +19,12 @@ internal sealed class PocketNativePanel : UIView
     private static extern void Disconnect(IntPtr controller);
     private readonly Func<string, bool> action;
     private UIViewController? host;
+    private readonly bool passThrough;
     private GCHandle context;
 
-    private PocketNativePanel(CGRect frame, UIViewController? parent, string? json, Func<string, bool> action) : base(frame)
+    private PocketNativePanel(CGRect frame, UIViewController? parent, string? json, Func<string, bool> action, bool passThrough = false) : base(frame)
     {
-        this.action = action;
+        this.action = action;this.passThrough=passThrough;
         context = GCHandle.Alloc(this, GCHandleType.Weak);
         host = Runtime.GetNSObject<UIViewController>(Create(json, Callback, GCHandle.ToIntPtr(context)), owns: true)
             ?? throw new InvalidOperationException("Could not create native Pocket UI.");
@@ -32,6 +33,8 @@ internal sealed class PocketNativePanel : UIView
         host.View!.Frame = Bounds; host.View.AutoresizingMask = AutoresizingMask;
         AddSubview(host.View); host.DidMoveToParentViewController(parent);
     }
+
+    public override bool PointInside(CGPoint point,UIEvent? uievent)=>passThrough&&host?.View is { } content?content.PointInside(content.ConvertPointFromView(point,this),uievent):base.PointInside(point,uievent);
 
     internal static UIView Editor(CGRect frame, IEnumerable<EditorControl> snapshot, UIViewController? parent,
         Func<List<ControlPlacement>, bool> save, Action cancel)
@@ -59,7 +62,18 @@ internal sealed class PocketNativePanel : UIView
         });
     }
 
-    internal static UIView Pause(CGRect frame, UIViewController? parent, Func<string, bool> action) => new PocketNativePanel(frame, parent, null, action);
+    internal static UIView Pause(CGRect frame, UIViewController? parent, Func<string, bool> action, string initialPage = "pause", string kind = "gameplay")
+    {
+        var root = PocketGameBridge.NativeUiRoot ?? throw new IOException("PocketUIBridge is unavailable.");
+        var assets = Path.Combine(NSBundle.MainBundle.BundlePath, "Assets");
+        var payload = new Dictionary<string, string> {
+            ["kind"] = kind, ["initialPage"] = initialPage, ["bridgeRoot"] = root,
+            ["fontRoot"] = Path.Combine(assets, "PocketGameFonts"),
+            ["artworkRoot"] = Path.Combine(assets, "PocketDrawings"),
+            ["stringsRoot"] = Path.Combine(assets, "PocketGameplayStrings")
+        };
+        return new PocketNativePanel(frame, parent, JsonSerializer.Serialize(payload, CustomControlsJsonContext.Default.DictionaryStringString), action, passThrough:kind=="live-controls");
+    }
     private static int Receive(IntPtr command, IntPtr handle)
     {
         try

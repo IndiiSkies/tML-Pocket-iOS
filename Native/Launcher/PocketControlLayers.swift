@@ -9,10 +9,10 @@ struct PocketControlLayer: Equatable {
 // Layer selection is shared by previews and gameplay. Only real host state is
 // passed here; held-item/target sprites are not inferred from button presses.
 enum PocketControlLayers {
-    static func layers(for id: String, pressed: Bool, aimAndUse: Bool) -> [PocketControlLayer] {
+    static func layers(for id: String, pressed: Bool, aimAndUse: Bool, smartCursor: Bool = false, hasHeldItem: Bool? = nil) -> [PocketControlLayer] {
         if id == "Move stick" || id == "Aim stick" {
             return [PocketControlLayer(name: "pad"),
-                    PocketControlLayer(name: id == "Move stick" ? "knob" : aimAndUse ? "aim-knob" : "aim-only-knob", scale: 0.5, followsStick: true)]
+                    PocketControlLayer(name: id == "Move stick" ? "knob" : aimAndUse && (hasHeldItem ?? true) ? "aim-knob" : "aim-only-knob", scale: 0.5, followsStick: true)]
         }
         let skin: (String, String)
         switch id {
@@ -22,6 +22,7 @@ enum PocketControlLayers {
         case "Aim mode": skin = ("ocean", aimAndUse ? "aim-mode" : "aim")
         case "Inventory": skin = ("", "satchel")
         case "Pause": skin = ("", "settings")
+        case "custom:quick-potions": skin = ("ocean", "quick-potions")
         case "Heal": skin = ("navy", "heal-glyph")
         case "Map": skin = ("", "map")
         case "custom:grapple": skin = ("pine", "hook")
@@ -36,14 +37,14 @@ enum PocketControlLayers {
         case "custom:zoom-out": skin = ("ocean", "reduce")
         case "custom:unbound": skin = ("navy", "$label")
         case "custom:mount": skin = ("pine", "mount")
-        // No cross-runtime smart-cursor readback yet: use the neutral glyph.
-        case "custom:smart-cursor": skin = ("ocean", "smart")
+        // PocketUIBridge supplies the actual game-owned toggle state.
+        case "custom:smart-cursor": skin = ("ocean", smartCursor ? "smart-on" : "smart")
         default: skin = ("navy", "$label")
         }
         var layers: [PocketControlLayer] = []
         if pressed { layers.append(PocketControlLayer(name: "pressed")) }
         else if !skin.0.isEmpty { layers.append(PocketControlLayer(name: skin.0)) }
-        let glyphScale: CGFloat = ["Heal", "custom:mana", "custom:buff"].contains(id) ? 1 : skin.0.isEmpty ? 0.8 : 0.675
+        let glyphScale: CGFloat = ["Heal", "custom:mana", "custom:buff", "custom:quick-potions"].contains(id) ? 1 : skin.0.isEmpty ? 0.8 : 0.675
         layers.append(PocketControlLayer(name: skin.1, scale: glyphScale))
         return layers
     }

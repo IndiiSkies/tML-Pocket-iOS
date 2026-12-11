@@ -1,0 +1,17 @@
+{
+  "source": "MobileLauncher.Gameplay",
+  "license": "GPL-3.0",
+  "sha256": {
+    "Patches/Vanilla/Menus/MobileSelectionLayout.cs": "3d6573326b53924e44ff0aff4b19aa1c4d27db963f18d97f274d7f8f29f58f14",
+    "UI/Menus/MobileMenuPanelGeometry.cs": "a438c7fb11031ca70a8ce1a5fc921ca267b9fb144d803bc4b8bd3a0c235cb83e",
+    "UI/Menus/MobileMenuLayout.cs": "dd91d087fd940bb7561782a0d2ba8c633c8eea156e466c9c0dd2dda16d3dd4ee",
+    "Patches/Vanilla/Menus/MobilePauseMenu.cs": "d8889ef2afb41444827fea2ebc7ecd7129ee92c4aa7d05816459f2c56cd6e253",
+    "Configuration/MobileUiScale.cs": "31fd9e8dc1c5081377ddfad85a3041ad8aec6d0b78d5fa2d013b62bf54846ea9",
+    "UI/Common/MobileUiMetrics.cs": "26ed09e0ca522f22e9fb1e30788bb230cf0711363aad9e2212f8339086c03afe",
+    "Patches/Vanilla/Inventory/MobileInventoryLayout.cs": "b70f04e8e4764ab264969ec494d283df99789d908b16dafe26229aa9d412a1c1",
+    "UI/Common/MobileMenuFrame.cs": "68583ad84d4f09be12b04f6e8eb24ce6aae6102956852d4d23da4f212eb8689c",
+    "UI/Common/MobileInterfaceLayoutProfile.cs": "f51c69f4c9ee6ef30dbb04e3cbc2c7bf7153b3bdbf15461df7d0ec8b52f5937e",
+    "Patches/Vanilla/Menus/MobileMultiplayerLayout.cs": "06cfe72af2611f10ad604cd62c0b6262df0d031732f75f8246745af8e9c8107d"
+  },
+  "notes": "ProfileTransformReference.cs contains verbatim Transform/MaximumScaleFor methods with dependency-only stubs."
+}

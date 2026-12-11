@@ -46,3 +46,14 @@ Console.WriteLine("PASS: additive layout migration, native actions and unsupport
 
 if (args.Length > 0)
     File.WriteAllText(args[0], System.Text.Json.JsonSerializer.Serialize(new PocketEditorPayload(CustomControls.PocketDefaults(), CustomControls.PocketDefaults(true), CustomControls.PocketDefaults(), PocketControlActions.All), CustomControlsJsonContext.Default.PocketEditorPayload));
+
+var oldDefaults = CustomControls.PocketDefaults(legacyGeometry: true);
+var oldPause = oldDefaults.Single(x => x.Id == "Pause");
+oldPause.Hidden = true; oldPause.Binding = "P";
+var migratedToolbar = CustomControls.PocketLayout(CustomControls.Write(oldDefaults));
+var pauseNow = migratedToolbar.Single(x => x.Id == "Pause");
+Check(pauseNow.Y > oldPause.Y && pauseNow.Hidden && pauseNow.Binding == "P", "default pause migration must preserve visibility and binding");
+oldPause.X += .02;
+var customPause = CustomControls.PocketLayout(CustomControls.Write(oldDefaults)).Single(x => x.Id == "Pause");
+Check(customPause.X == oldPause.X && customPause.Y == oldPause.Y, "user-positioned pause control must not migrate");
+Console.WriteLine("PASS: default toolbar coordinates migrate while customized positions, bindings and hidden choices survive");

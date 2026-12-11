@@ -11,6 +11,16 @@ final class PocketControlSkin: UIView {
     var direction = CGPoint.zero
     var pressed = false
     var aimAndUse = true
+    var smartCursor = false
+    var hasHeldItem: Bool?
+    private var radial: PocketRadialOverlay?
+    func updateRadial() {
+        guard controlID == "custom:quick-potions", pressed else { radial?.removeFromSuperview(); radial = nil; return }
+        let side = min(bounds.width, bounds.height) * 2.7
+        if radial == nil { radial = PocketRadialOverlay(frame: .zero); addSubview(radial!) }
+        radial!.frame = CGRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
+        radial!.selected = PocketRadialGesture.slot(x: direction.x, y: direction.y, radius: Double(min(bounds.width, bounds.height) / 2))
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -24,7 +34,28 @@ final class PocketControlSkin: UIView {
     }
     required init?(coder: NSCoder) { fatalError("Not supported") }
 
+    private static let textureAliases = ["pad": "JoystickPad", "knob": "JoystickKnob", "aim-knob": "AttackAimUse", "aim-only-knob": "AttackAimOnly",
+            "navy": "PhonePurpleCircle", "ocean": "PhoneTealCircle", "pine": "PhoneGreenCircle", "pressed": "PhonePressedCircle",
+            "jump": "PhoneJumpGlyph", "use": "PhoneUseGlyph", "interact": "PhoneInteractGlyph", "aim-mode": "PhoneAimModeGlyph",
+            "aim": "PhoneAimCross", "satchel": "BackpackIcon", "settings": "Settings", "map": "Map", "hook": "PhoneEmptyGrappleGlyph",
+            "mount": "PhoneMountGlyph", "chat": "Chat", "minimap": "MapStyle", "keyboard": "KeyboardGlyph",
+            "quick-potions": "QuickPotions", "heal-glyph": "Heal", "mana-glyph": "Mana", "buff-glyph": "Buff", "smart": "PhoneSmartCursorGlyph", "smart-on": "PhoneSmartCursorOnGlyph", "magnify": "PhoneZoomInGlyph", "reduce": "PhoneZoomOutGlyph"]
+
     private func artwork(_ name: String, in rect: CGRect, context: CGContext) {
+        // Prefer the original texture whenever its generated source is available.
+        if let alias = Self.textureAliases[name] {
+            if PocketTexturePack.shared.draw(alias, center: CGPoint(x: rect.midX, y: rect.midY), size: min(rect.width, rect.height), context: context) { return }
+            if let image = PocketTexturePack.shared.recipeImage(named: "MobileControls/" + alias) {
+                context.saveGState()
+                context.translateBy(x: rect.minX, y: rect.maxY); context.scaleBy(x: 1, y: -1)
+                context.draw(image, in: CGRect(origin: .zero, size: rect.size))
+                context.restoreGState(); return
+            }
+        }
+        if name == "smart-on" {
+            // The exact selected-state texture is unavailable until original assets are supplied.
+            artwork("smart", in: rect, context: context); return
+        }
         if name == "pad" {
             // Android's base is a filled, translucent disc, not a hollow ring.
             context.setFillColor(UIColor(white: 0.34, alpha: 0.76).cgColor)
@@ -55,7 +86,7 @@ final class PocketControlSkin: UIView {
         guard let context = UIGraphicsGetCurrentContext() else { return }
         let side = min(bounds.width, bounds.height)
         let face = CGRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
-        for layer in PocketControlLayers.layers(for: controlID, pressed: pressed, aimAndUse: aimAndUse) {
+        for layer in PocketControlLayers.layers(for: controlID, pressed: pressed, aimAndUse: aimAndUse, smartCursor: smartCursor, hasHeldItem: hasHeldItem) {
             let size = side * layer.scale
             let dx = layer.followsStick ? direction.x * side * 0.23 : 0
             let dy = layer.followsStick ? direction.y * side * 0.23 : 0
@@ -97,7 +128,9 @@ public func controlSkinState(_ pointer: UnsafeMutableRawPointer, _ x: Double, _ 
         let point = CGPoint(x: x, y: y)
         let active = pressed & 1 != 0
         let aimAndUse = pressed & 2 != 0
-        guard skin.direction != point || skin.pressed != active || skin.aimAndUse != aimAndUse else { return }
-        skin.direction = point; skin.pressed = active; skin.aimAndUse = aimAndUse; skin.setNeedsDisplay()
+        let smartCursor = pressed & 4 != 0
+        let hasHeldItem: Bool? = pressed & 16 != 0 ? pressed & 8 != 0 : nil
+        guard skin.smartCursor != smartCursor || skin.hasHeldItem != hasHeldItem || skin.direction != point || skin.pressed != active || skin.aimAndUse != aimAndUse else { return }
+        skin.smartCursor = smartCursor; skin.hasHeldItem = hasHeldItem; skin.direction = point; skin.pressed = active; skin.aimAndUse = aimAndUse; skin.updateRadial(); skin.setNeedsDisplay()
     }
 }

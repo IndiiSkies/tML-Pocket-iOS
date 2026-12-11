@@ -1,0 +1,53 @@
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Terraria;
+var root=Path.Combine(Path.GetTempPath(),"pocket-game-bridge-"+Guid.NewGuid());Directory.CreateDirectory(root);
+try {
+ string session=Guid.NewGuid().ToString("N");File.WriteAllText(Path.Combine(root,"ui-session"),session);
+ var queue=Path.Combine(root,"ui-requests");Directory.CreateDirectory(queue);
+ var bridge=new PocketUIBridge(root);
+ void Request(long sequence,string action,int category=3,string key="",float value=0,string token=null){
+  File.WriteAllText(Path.Combine(queue,sequence.ToString("D20")+".json"),JsonConvert.SerializeObject(new{version=2,session=token??session,sequence,action,category,key,value}));
+ }
+ JObject State()=>JObject.Parse(File.ReadAllText(Path.Combine(root,"ui-state.json")));
+ Request(1,"settings");bridge.Tick();if((string)State()["page"]!="settings")throw new Exception("Could not open settings");
+ Request(2,"change",key:"Music",value:.25f);bridge.Tick();if(Main.musicVolume!=.25f || (long)State()["acknowledged"]!=2)throw new Exception("Mutation or ack failed");
+ Request(3,"change",key:"Music",value:1.1f);bridge.Tick();if(Main.musicVolume!=.25f)throw new Exception("Accepted outside range");
+ Request(4,"change",key:"autoSave",value:0);bridge.Tick();if(!Main.autoSave)throw new Exception("Accepted arbitrary reflected field");
+ Request(5,"change",key:"Music",value:.9f,token:"previous-launch");bridge.Tick();if(Main.musicVolume!=.25f || (long)State()["acknowledged"]!=4)throw new Exception("Cross-session request accepted");
+ Request(2,"change",key:"Music",value:.9f);bridge.Tick();if(Main.musicVolume!=.25f)throw new Exception("Replayed request accepted");
+ Request(6,"change",category:0,key:"Autosave",value:0);bridge.Tick();if(!Main.autoSave)throw new Exception("Cross-category request accepted");
+ Request(7,"back");bridge.Tick();if(Main.SaveCalls!=1 || (string)State()["page"]!="pause")throw new Exception("Return did not persist before closing");
+ Request(8,"settings",0);Request(9,"change",0,"Autosave",0);bridge.Tick();if(Main.autoSave)throw new Exception("Toggle not applied");
+ Main.SaveSucceeds=false;Request(10,"back");bridge.Tick();if((string)State()["page"]!="settings" || State()["error"].Type==JTokenType.Null)throw new Exception("Closed settings after failed save");
+ Request(11,"settings",2);Request(12,"change",2,"Parallax",12.9f);bridge.Tick();if(Main.bgScroll!=12 || Main.caveParallax!=1f-12/500f)throw new Exception("Original parallax integer conversion differs");
+ Main.SaveSucceeds=true;Main.playerInventory=true;Main.ingameOptionsWindow=false;
+ Request(13,"pause");bridge.Tick();if(!Main.ingameOptionsWindow || !Main.playerInventory)throw new Exception("Pause did not preserve original inventory state");
+ Request(14,"resume");bridge.Tick();if(Main.ingameOptionsWindow || !Main.playerInventory || (string)State()["page"]!="game")throw new Exception("Resume did not restore the real game state");
+ Request(15,"tick");bridge.Tick();if(Main.Sounds!=1)throw new Exception("Menu tick was not routed to the game audio API");
+ Request(16,"pause");Request(17,"achievements");bridge.Tick();if((string)State()["page"]!="fancy")throw new Exception("Fancy UI not opened");
+ bridge.FancyClosed();bridge.Tick();if((string)State()["page"]!="pause" || !(bool)State()["present"] || !Main.ingameOptionsWindow)throw new Exception("Fancy UI did not return to mobile pause");
+ var data=new Terraria.IO.PlayerFileData{IsFavorite=true};var row=new Terraria.GameContent.UI.Elements.UICharacterListItem(data);
+ Terraria.GameContent.UI.States.UICharacterSelect.FixtureItems=new(){row};Main.gameMenu=true;Main.menuMode=1;
+ bridge.Tick();var id=(string)State()["entries"][0]["id"];
+ Request(18,"selection",key:id,value:5);bridge.Tick();if(row.Deletes!=0)throw new Exception("Favorite delete protection bypassed");
+ Request(19,"selection",key:id,value:6);bridge.Tick();if(row.Favorites!=1 || !row.FavoriteSender || data.IsFavorite)throw new Exception("Did not invoke the original favorite button");
+ Request(20,"selection",key:id,value:4);bridge.Tick();if(row.Plays!=1)throw new Exception("Did not invoke the original Play handler");
+ Request(21,"selection",key:"stale-item",value:5);bridge.Tick();if(row.Deletes!=0)throw new Exception("Stale item reached a delete handler");
+ Request(22,"selection",key:id,value:7);bridge.Tick();if((string)State()["page"]!="native")throw new Exception("Missing version-specific handler did not return to the original UI");
+ Main.gameMenu=false;Request(23,"save-exit");bridge.Tick();
+ if(WorldGen.Saves!=1)throw new Exception("Initial world save was not dispatched");
+ Main.gameMenu=true;bridge.Tick();Main.gameMenu=false;Request(24,"save-exit");bridge.Tick();
+ if(WorldGen.Saves!=2)throw new Exception("A completed save locked Save & exit in the next world");
+ Request(25,"pause");bridge.Tick();Request(26,"bestiary");bridge.Tick();
+ var unavailable=(string)State()["error"];
+ if(string.IsNullOrEmpty(unavailable)||!unavailable.Contains("Running game:")||!unavailable.Contains("OpenBestiary")||(string)State()["page"]!="pause")throw new Exception("Missing Bestiary API did not retain pause and explain the runtime failure");
+ Main.BestiaryUI=new Terraria.UI.UIState();Request(27,"bestiary");bridge.Tick();
+ if(Terraria.UI.IngameFancyUI.BestiaryOpens!=1 || (string)State()["page"]!="fancy" || State()["error"].Type!=JTokenType.Null)throw new Exception("Available runtime Bestiary API was not invoked");
+ bridge.FancyClosed();bridge.Tick();Terraria.UI.IngameFancyUI.ThrowBestiary=true;Request(28,"bestiary");bridge.Tick();
+ if(!((string)State()["error"]).Contains("fixture bestiary failure")||(string)State()["page"]!="pause")throw new Exception("Bestiary API exception did not retain pause and expose the cause");
+ Console.WriteLine("PASS: available Bestiary uses the loaded UIState API; invocation exceptions report their real cause");
+ Console.WriteLine("PASS: unavailable Bestiary reports loaded runtime and missing API without dismissing pause");
+ Console.WriteLine("PASS: repeated world sessions reset Save & exit after returning to the title screen");
+ Console.WriteLine("PASS: actual bridge request processor applies real-field settings, rejects stale/replayed/out-of-range/wrong-category mutations and saves before return");
+}finally{Directory.Delete(root,true);}

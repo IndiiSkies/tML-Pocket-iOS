@@ -10,7 +10,7 @@ namespace RotatingArtLauncher;
 
 // Swift owns presentation; only this allowlisted adapter can invoke our existing
 // launcher APIs. Reference Pocket services are never loaded or called.
-internal sealed class PocketLauncherViewController : UIViewController
+internal sealed partial class PocketLauncherViewController : UIViewController
 {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void ActionCallback(IntPtr json, IntPtr context);
@@ -99,6 +99,7 @@ internal sealed class PocketLauncherViewController : UIViewController
     {
         if (disposing)
         {
+            workshopQuery?.Cancel();workshopDownload?.Cancel();
             timer?.Invalidate();
             timer = null;
             if (host is not null) Disconnect(host.Handle);
@@ -130,7 +131,13 @@ internal sealed class PocketLauncherViewController : UIViewController
         {
             case "refresh": RefreshLibrary(); break;
             case "importFolder": PickFolder(); break;
+            case "workshopQuery": QueryWorkshop(value); break;
+            case "workshopDetails": QueryWorkshop("{}",id); break;
+            case "workshopDownload": DownloadWorkshop(id,value=="dependencies"); break;
+            case "workshopCancel": workshopQuery?.Cancel(); workshopDownload?.Cancel(); break;
             case "select":
+                if(workshopDownload!=null)throw new IOException("Cancel or finish the Workshop download before switching games.");
+                ResetWorkshop();
                 selected = games.FirstOrDefault(game => GameId(game) == id) ?? throw new IOException("That game is no longer in the library.");
                 NSUserDefaults.StandardUserDefaults.SetString(selected.AssemblyPath, "PocketLauncher.selectedGame");
                 Publish();
@@ -275,7 +282,7 @@ internal sealed class PocketLauncherViewController : UIViewController
                 JitAvailable = JitAvailable, JitEnabled = enabled,
                 Runtime = selected is not null ? InputProfile.Load(selected).Get("Runtime", "JITless") : "JITless",
                 RuntimeModes = selected is not null && TModLoaderCompatibility.IsLegacy(selected.AssemblyPath) ? ["JITless", "JIT"] : ["JITless"],
-                RuntimeNote = RuntimeNote, Mods = ReadMods(),
+                RuntimeNote = RuntimeNote, Mods = ReadMods(), Workshop = workshop.ToJsonString(), WorkshopLoader = WorkshopLoader,
                 Name = LauncherName,
                 Version = $"{NSBundle.MainBundle.ObjectForInfoDictionary("CFBundleShortVersionString")} / build {NSBundle.MainBundle.ObjectForInfoDictionary("CFBundleVersion")}",
                 DataLocation = selected is not null && TModLoaderCompatibility.IsPrepared(selected.AssemblyPath)
@@ -301,6 +308,8 @@ internal sealed class PocketLauncherViewController : UIViewController
 
     private void BeginLaunch(GameEntry game)
     {
+        if(workshopDownload!=null){ShowMessage("Download in progress","Finish or cancel the Workshop download before launching.");return;}
+        workshopQuery?.Cancel();
         if (InputProfile.Load(game).Get("Runtime", "JITless") == "JIT" && !JitAvailable)
         {
             ShowMessage("JIT selection saved", RuntimeNote);

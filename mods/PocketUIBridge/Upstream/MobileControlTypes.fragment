@@ -1,0 +1,135 @@
+using System;
+using System.Collections.Generic;
+using Microsoft.Xna.Framework;
+using Terraria;
+namespace MobileJoystick;
+
+public enum MobileControlAction
+{
+	Jump,
+	Grapple,
+	Heal,
+	Mana,
+	Buff,
+	Mount,
+	SmartInteract,
+	SmartCursor,
+	AimModeToggle,
+	TargetLockToggle,
+	Interact,
+	UseItem,
+	Inventory,
+	Map,
+	MapStyle,
+	Settings,
+	Chat,
+	ZoomIn,
+	ZoomOut,
+	QuickPotions,
+	Zoom,
+	RadialMenu,
+	Unbound = 22,
+	SwapUseInteract,
+	CycleUseProfile,
+	QuickMount,
+	AutoSelect,
+	Loadout1,
+	Loadout2,
+	Loadout3,
+	SwitchLoadout,
+	ModKeybind,
+	LauncherControl,
+	KeyboardKey,
+	ToggleGameControls,
+	MapAlphaCycle,
+	TogglePointerMode,
+	PerformanceDisplay,
+	ShowKeyboard
+}
+
+internal readonly struct MobileControlButton
+{
+	public MobileControlButton(MobileControlAction action, string textureName, Vector2 center, float radius,
+		string id = null, bool multitouch = true, IReadOnlyList<MobileControlAction> radialActions = null, string modKeybind = null, IReadOnlyList<string> radialModKeybinds = null,
+		MobileLauncherControl launcher = null, Vector2 dimensions = default, string keyboardKey = null, IReadOnlyList<string> radialKeyboardKeys = null,
+		string customTexture = null, MobileLauncherControl appearance = null, string name = null)
+	{
+		Action = action;
+		TextureName = textureName;
+		CustomTexture = customTexture;
+		Appearance = appearance;
+		Name = name;
+		Center = center;
+		Radius = radius;
+		Id = id;
+		Multitouch = multitouch;
+		RadialActions = radialActions;
+		ModKeybind = modKeybind;
+		RadialModKeybinds = radialModKeybinds;
+		KeyboardKey = keyboardKey;
+		RadialKeyboardKeys = radialKeyboardKeys;
+		Launcher = launcher;
+		Dimensions = dimensions;
+	}
+
+	public MobileControlAction Action { get; }
+
+	public string TextureName { get; }
+	public string CustomTexture { get; }
+	public MobileLauncherControl Appearance { get; }
+	public string Name { get; }
+
+	public Vector2 Center { get; }
+
+	public float Radius { get; }
+
+	public string Id { get; }
+
+	public bool Multitouch { get; }
+
+	public IReadOnlyList<MobileControlAction> RadialActions { get; }
+
+	public string ModKeybind { get; }
+	public IReadOnlyList<string> RadialModKeybinds { get; }
+	public string KeyboardKey { get; }
+	public IReadOnlyList<string> RadialKeyboardKeys { get; }
+	public MobileLauncherControl Launcher { get; }
+	public Vector2 Dimensions { get; }
+
+	public Rectangle Bounds => new((int)(Center.X - Radius), (int)(Center.Y - Radius), (int)(Radius * 2f), (int)(Radius * 2f));
+
+	public bool Contains(Vector2 point) => Launcher != null ? Launcher.Contains(point, Center, Dimensions) : Action is MobileControlAction.Inventory or MobileControlAction.Chat or MobileControlAction.Map or MobileControlAction.MapStyle
+		? Bounds.Contains(point.ToPoint())
+		: Vector2.DistanceSquared(point, Center) <= Radius * Radius;
+}
+
+internal readonly record struct MobileControlStick(string Id, MobileJoystickRole Role, Vector2 Center, float Radius, string TextureName = null, string CustomTexture = null, MobileLauncherControl Appearance = null);
+
+internal readonly struct MobileControlLayout
+{
+	public MobileControlLayout(Vector2 joystickCenter, float joystickRadius, Vector2 attackCenter, float attackRadius, MobileControlButton[] buttons, float scale, IReadOnlyList<MobileControlStick> sticks = null)
+	{
+		JoystickCenter = joystickCenter;
+		JoystickRadius = joystickRadius;
+		AttackCenter = attackCenter;
+		AttackRadius = attackRadius;
+		Buttons = buttons;
+		Scale = scale;
+		Sticks = sticks ?? new[] { new MobileControlStick(null, MobileJoystickRole.Move, joystickCenter, joystickRadius, "JoystickKnob"),
+			new MobileControlStick(null, MobileJoystickRole.Aim, attackCenter, attackRadius, "AttackAimUse") };
+	}
+
+	public Vector2 JoystickCenter { get; }
+
+	public float JoystickRadius { get; }
+
+	public Vector2 AttackCenter { get; }
+
+	public float AttackRadius { get; }
+
+	public MobileControlButton[] Buttons { get; }
+
+	public float Scale { get; }
+	public IReadOnlyList<MobileControlStick> Sticks { get; }
+}
+

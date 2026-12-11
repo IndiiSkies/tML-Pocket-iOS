@@ -107,22 +107,30 @@ final class PocketEditorModel: ObservableObject {
     }
 }
 
+@MainActor
+private struct PocketRecipeImage: View {
+    let name: String
+    var frame = false
+    var body: some View {
+        if let image = PocketTexturePack.shared.recipeImage(named: name) {
+            if frame {
+                Image(decorative: image, scale: 1).resizable(capInsets: EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8), resizingMode: .stretch).interpolation(.none)
+            } else { Image(decorative: image, scale: 1).resizable().interpolation(.none).scaledToFit() }
+        }
+    }
+}
+
 private struct PocketPanelStyle: ViewModifier {
     func body(content: Content) -> some View {
         content.padding(10)
-            .background(LinearGradient(colors: [Color(red: 0.29, green: 0.35, blue: 0.55), Color(red: 0.14, green: 0.18, blue: 0.32)], startPoint: .top, endPoint: .bottom))
-            .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color(red: 0.08, green: 0.12, blue: 0.24), lineWidth: 3))
-            .overlay(RoundedRectangle(cornerRadius: 3).inset(by: 3).stroke(.white.opacity(0.17), lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .background(PocketRecipeImage(name: "MenuChrome/Panel", frame: true))
             .shadow(color: .black.opacity(0.3), radius: 2, y: 2)
     }
 }
 private struct PocketMenuButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.padding(.horizontal, 7).padding(.vertical, 4).frame(minHeight: 26)
-            .background(LinearGradient(colors: configuration.isPressed ? [.yellow.opacity(0.5), .brown.opacity(0.5)] : [Color(red: 0.34, green: 0.4, blue: 0.62), Color(red: 0.22, green: 0.27, blue: 0.46)], startPoint: .top, endPoint: .bottom))
-            .overlay(RoundedRectangle(cornerRadius: 3).stroke(.black.opacity(0.65), lineWidth: 2))
-            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .background(PocketRecipeImage(name: configuration.isPressed ? "MenuChrome/SelectionSelected" : "MenuChrome/PauseButton", frame: true))
     }
 }
 
@@ -364,23 +372,24 @@ struct PocketNativeEditor: View {
 }
 
 struct PocketNativePause: View {
+    @State private var saving = false
     @ObservedObject var events: PocketPanelEvents
     var body: some View {
         VStack(spacing: 7) {
-            row("Resume", symbol: "play.fill", action: "resume")
-            row("Game controls", symbol: "hand.raised", action: "controls")
-            row("Settings", symbol: "gearshape", action: "settings")
-            row("Achievements", symbol: "trophy", action: nil)
-            row("Bestiary", symbol: "book", action: nil)
-            row("Save & exit", symbol: "rectangle.portrait.and.arrow.right", action: nil)
+            row("Resume", symbol: "PauseResume", action: "resume")
+            row("Game controls", symbol: "PauseControls", action: "controls")
+            row("Settings", symbol: "PauseSettings", action: "settings")
+            row("Achievements", symbol: "PauseAchievements", action: "achievements")
+            row("Bestiary", symbol: "PauseBestiary", action: nil)
+            row("Save & exit", symbol: "PauseSaveExit", action: "save-exit")
         }.frame(width: 240).modifier(PocketPanelStyle())
             .frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.5))
             .font(.custom("ChalkboardSE-Regular", size: 15)).foregroundColor(.white).buttonStyle(PocketMenuButton())
     }
     private func row(_ title: String, symbol: String, action: String?) -> some View {
-        Button { if let action { _ = events.send(action) } } label: {
-            HStack { Image(systemName: symbol).frame(width: 22); Text(title); Spacer(); if action == nil { Text("[not implemented]").font(.system(size: 8)) } }
-        }.disabled(action == nil)
+        Button { if let action, events.send(action), action == "save-exit" { saving = true } } label: {
+            HStack { PocketRecipeImage(name: "MenuChrome/" + symbol).frame(width: 22, height: 22); Text(saving && action == "save-exit" ? "Saving…" : title); Spacer(); if action == nil { Text("[not implemented]").font(.system(size: 8)) } }
+        }.disabled(action == nil || saving)
     }
 }
 
@@ -391,7 +400,9 @@ final class PocketNativePanelController: UIViewController {
     private var hosting: UIHostingController<AnyView>?
     init(editor json: String?, callback: PocketPanelCallback?, context: UnsafeMutableRawPointer?) {
         let events = PocketPanelEvents(); events.callback = callback; events.context = context; self.events = events
-        if let json, let payload = try? JSONDecoder().decode(PocketEditorPayload.self, from: Data(json.utf8)) {
+        if let json, let payload = try? JSONDecoder().decode(PocketGameplayPayload.self, from: Data(json.utf8)), payload.kind == "gameplay" {
+            content = AnyView(PocketGameplayMenuHost(payload: payload, events: events).ignoresSafeArea())
+        } else if let json, let payload = try? JSONDecoder().decode(PocketEditorPayload.self, from: Data(json.utf8)) {
             content = AnyView(PocketNativeEditor(model: PocketEditorModel(payload: payload, events: events)))
         } else if json == nil { content = AnyView(PocketNativePause(events: events)) }
         else { content = AnyView(VStack { Text("Could not read control layout"); Button("Close") { _ = events.send("cancel") } }) }
@@ -408,11 +419,21 @@ final class PocketNativePanelController: UIViewController {
 @_cdecl("ral_pocket_panel_create")
 public func pocketPanelCreate(_ json: UnsafePointer<CChar>?, _ callback: PocketPanelCallback?, _ context: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer {
     let address = MainActor.assumeIsolated {
-        UInt(bitPattern: Unmanaged.passRetained(PocketNativePanelController(editor: json.map { String(cString: $0) }, callback: callback, context: context)).toOpaque())
+        let text=json.map { String(cString:$0) }
+        let controller:UIViewController
+        if let text,let payload=try? JSONDecoder().decode(PocketGameplayPayload.self,from:Data(text.utf8)),payload.kind=="live-controls" {
+            let events=PocketPanelEvents();events.callback=callback;events.context=context
+            controller=PocketSourceControlsController(payload:payload,events:events)
+        }else{controller=PocketNativePanelController(editor:text,callback:callback,context:context)}
+        return UInt(bitPattern:Unmanaged.passRetained(controller).toOpaque())
     }
     return UnsafeMutableRawPointer(bitPattern: address)!
 }
 @_cdecl("ral_pocket_panel_disconnect")
 public func pocketPanelDisconnect(_ pointer: UnsafeMutableRawPointer) {
-    MainActor.assumeIsolated { let controller = Unmanaged<PocketNativePanelController>.fromOpaque(pointer).takeUnretainedValue(); controller.events.callback = nil; controller.events.context = nil }
+    MainActor.assumeIsolated {
+        let controller=Unmanaged<UIViewController>.fromOpaque(pointer).takeUnretainedValue()
+        if let source=controller as? PocketSourceControlsController {source.disconnect()}
+        if let panel=controller as? PocketNativePanelController {panel.events.callback=nil;panel.events.context=nil}
+    }
 }

@@ -20,3 +20,8 @@ check(names("Heal") == ["navy", "heal-glyph"], "Potion background was drawn twic
 check(names("custom:mana", true) == ["pressed", "mana-glyph"], "Mana must retain its glyph over the pressed base")
 check(PocketControlLayers.layers(for: "Heal", pressed: false, aimAndUse: true).last?.scale == 1, "Prealigned potion glyph should not shrink twice")
 print("PASS: potion sprite backgrounds split from conditional bases")
+
+precondition(PocketControlLayers.layers(for: "custom:smart-cursor", pressed: false, aimAndUse: true, smartCursor: true).last?.name == "smart-on")
+precondition(PocketControlLayers.layers(for: "Aim stick", pressed: false, aimAndUse: true, hasHeldItem: false).last?.name == "aim-only-knob")
+precondition(PocketControlLayers.layers(for: "Aim stick", pressed: false, aimAndUse: true, hasHeldItem: true).last?.name == "aim-knob")
+print("PASS: bridge-sourced smart cursor and held-item conditional layers")

@@ -49,6 +49,134 @@
       "added_device_udid": "00008160-001479D40E30000A",
       "provisioned_device_count": 22,
       "previous_devices_preserved": true
+    },
+    "native_controls_debug": {
+      "artifact": "dist/tModLoader-Preview-0.1.27-48-swiftui-debug-bundled.ipa",
+      "ipa_bytes": 274385975,
+      "artifact_sha256": "7f823d6d9167cf926b193cb7390fdb350cea2aac61500b37eac203e02898019d",
+      "private_non_release": true,
+      "complete_android_parity": false,
+      "changes": [
+        "Native controls and original texture support",
+        "Save/exit and achievements through pause-safe UI bridge",
+        "Android column-first hotbar order and fitting",
+        "Default toolbar migration preserving custom layouts",
+        "Functional armor, vanity, dye and trash inventory slots",
+        "338 original generated drawing recipes rendered through native Core Graphics for control and menu artwork"
+      ],
+      "remaining": [
+        "Dynamic item artwork and complete Android game UI/control parity unfinished"
+      ]
+    },
+    "source_gameplay_ui": {
+      "artifact": "dist/tModLoader-Preview-0.1.27-48-source-gameplay-ui.ipa",
+      "ipa_bytes": 290299144,
+      "artifact_sha256": "94d4524ade34085bb8b4df0edcbe9fb607457f4cf6ceb1db5dab7492c7c904f1",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "runtime_fallbacks": "Pinned Terraria 1.3 engine for missing 1.4 APIs and unprepared menu hooks",
+      "changes": [
+        "Source-translated native selection, pause/settings and control/interface editors",
+        "Original control input/rendering and inventory layout through PocketUIBridge",
+        "Source bitmap fonts, drawing recipes, transactional Apply and native touch contacts"
+      ],
+      "validation": "scripts/test-gameplay-parity/README.md"
+    },
+    "source_gameplay_ui_inventory_fix": {
+      "artifact": "dist/tModLoader-Preview-0.1.27-48-inventory-fixes.ipa",
+      "ipa_bytes": 290301853,
+      "artifact_sha256": "90e3cec6a7674fdb7f8bdf8821c2eb62d8a72afd89a76e90e8381a580965e866",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Source housing page with legacy NPC and room APIs",
+        "Inventory touch and simulator mouse edges retained before gameplay consumption",
+        "Native crafting fallback retains source Bag and Settings toolbar",
+        "Selection handoff suppresses engine selector while native UI prepares; first tap accepted",
+        "Source inventory Tools popup and unavailable legacy feature glyphs",
+        "Save and exit reset across successive world sessions"
+      ],
+      "validation": "scripts/test-gameplay-parity/README.md"
+    },
+    "source_gameplay_ui_bestiary_errors": {
+      "artifact": "dist/tModLoader-Preview-0.1.27-48-bestiary-errors.ipa",
+      "ipa_bytes": 290303440,
+      "artifact_sha256": "3f12dbb470f6ab422f10351a355ee73fa9b2d174de62fca8f9078e389c19ff8c",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Bestiary probes loaded runtime APIs and opens the provided UI when available",
+        "Missing Bestiary APIs and API exceptions show verbose UIKit errors without dismissing pause",
+        "All source bridge action errors are presented on screen once per request"
+      ],
+      "validation": "Missing API, available UIState and throwing API regressions passed; Swift simulator/device builds passed; pinned package verifier passed"
+    },
+    "source_gameplay_ui_bestiary_visible_error": {
+      "artifact": "dist/tModLoader-Preview-0.1.27-48-bestiary-visible-error.ipa",
+      "ipa_bytes": 290304077,
+      "artifact_sha256": "c1deb9676c9fed7aeeab67414eea35e6763227c240ffbe9b9cddf0124a41b775",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Bestiary added to native transport allowlist",
+        "Transport failures show UIKit errors before returning to engine UI",
+        "Runtime Bestiary capability and exception details shown on screen"
+      ],
+      "validation": "Production native transport and bridge regressions passed; simulator/device builds and pinned package checks passed; clicking Bestiary visibly showed Game action failed with runtime v1.3.5.3 and missing API details in the simulator"
+    },
+    "source_crafting_ui": {
+      "artifact": "dist/tModLoader-Preview-0.1.27-48-source-crafting.ipa",
+      "ipa_bytes": 290314355,
+      "artifact_sha256": "4195ce2d87dfc35ca314bc83af770a263aab452299f68221446f08b0834a4cb8",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Source crafting recipe grid and compact mode replace whole-tab engine fallback",
+        "Original category/search/paging and held craft action with runtime crafting APIs",
+        "Native iOS search prompt and source crafting interface editor region"
+      ],
+      "validation": "Bridge, simulator/device builds and source geometry/input regressions passed. Simulator verified source recipe grid, recipe selection, one Wood Platform craft (wood 24 to 23, platforms 2 to 4), compact mode, native search entry/filtering, search clear and category picker. Category selection and pagination not exercised in the final simulator run. Original Autopause restored and world saved."
+    },
+    "hud_target_lock_fix": {
+      "artifact": "dist/tModLoader-Preview-0.1.27-48-hud-target-lock.ipa",
+      "ipa_bytes": 290316533,
+      "artifact_sha256": "7f045cc4d77de9db6e1f18b83de30883f6cb18de056a6807fca01f07f897683e",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Upstream classic health/mana toolbar placement and buff grid through prepared managed draw hooks",
+        "Saved Life/Mana/Buffs profiles and inverse hover-coordinate mapping",
+        "Legacy target-lock usability scoped to helper calls with input-mode restoration"
+      ],
+      "validation": "Source/input parity suite, 25 HUD scale/viewport cases, target-lock scope/exception tests and simulator/device builds passed; pinned package checks passed. Combat acquisition not yet verified. Installed final bridge hash verified. Health/mana toolbar clearance checked in simulator controls preview; no active buff or combat target-acquisition visual check. World saved after testing."
+    },
+    "team_selection_fix": {
+      "artifact": "dist/tModLoader-Preview-0.1.27-48-team-selection.ipa",
+      "ipa_bytes": 290316893,
+      "artifact_sha256": "2d5c3dd3972664fe4301b08e956354f448bca3bd6b5fe5efbbcda8b6a31458a4",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Preserve source PvP/team layout, eligibility checks and network packets",
+        "UI-clock expiry cap for source-owned team/PvP cooldowns without double-counting engine ticks",
+        "Restore upstream team/PvP tooltips with remaining cooldown time"
+      ],
+      "validation": "Bridge/device build, complete parity suite and owned cooldown regression tests passed; pinned package verification and embedded bridge hash passed. Simulator verified team 0 to red to green to team 0 with inventory Autopause enabled. Original Autopause restored and world saved/exited. Multiplayer server synchronization not tested."
+    },
+    "native_mod_browser": {
+      "artifact": "dist/tModLoader-Preview-0.1.27-48-mod-browser.ipa",
+      "ipa_bytes": 293268806,
+      "artifact_sha256": "70f4c76316f35ca18f463cbccc735845635a72578778669e2ddced2e0c098b9b",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Native SwiftUI Steam Workshop mod browser following reference catalog and title ranking",
+        "Anonymous Steam queries, tags/sorts, 21-item paging, mod details and dependency download choice",
+        "Verified direct/manifest CDN downloads, progress, cancellation and global Downloads panel",
+        "TMOD integrity/identity/loader selection and atomic installation with explicit incompatibility errors",
+        "Narrow SteamKit iOS process-clock and managed HTTP transport adaptations; pinned game binaries unchanged"
+      ],
+      "validation": "Simulator verified live catalog/thumbnails, Recipe Browser search/details, 1.36 MB real download/progress, explicit legacy-loader incompatibility error and global Downloads panel. Tests passed for title ranking, filters/paths, hashes, identity, multi-loader package selection, cancellation preserving existing files; live filtered page 2, details, CDN and modern package install into temporary test folder. Simulator/device builds and pinned package verifier passed; packaged launcher/SteamKit/bridge bytes and Swift Mach-O sections match current builds. Dependency graph downloads and every sort mode not individually exercised in simulator. Final full simulator install verified live catalog and exact Recipe Browser title ranked first."
     }
   }
 }

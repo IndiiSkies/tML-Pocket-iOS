@@ -1,52 +1,50 @@
-# Pocket UI Bridge — Terraria 1.3 preview
+# PocketUIBridge for the pinned legacy runtime
 
-A client-side tModLoader **0.11.8.11** mod. This is game-owned UI, not a native
-inventory replica. `ItemSlot.Handle` operates on the actual player's bag and
-coin/ammo arrays; hotbar taps change the actual selected slot on the game thread.
-No engine, FNA, streaming helper or runtime changes are required.
+PocketUIBridge connects native iOS menus and direct UIKit touch contacts to the
+actual MobileLauncher.Gameplay control and inventory systems. The upstream files
+in `Upstream/` are kept verbatim; `scripts/build-pocket-bridge.py` adapts their
+API references at compilation for the pinned Terraria 1.3.5.3/tModLoader runtime.
+`Native/Gameplay/SOURCES.json` records source paths and SHA-256 provenance.
 
-Build from the pinned, staged preview game:
+Native menus use the upstream layout, bitmap fonts, drawing recipes, selection
+handlers, settings, touch editor and interface editor. The bridge renders live
+items, characters, equipment and control previews using the game textures. It
+executes gameplay actions and item transfers on the game thread. It does not
+need the mobile Terraria APK, GPU readback, new native detours or changed FNA.
 
-```sh
-python3 scripts/build-pocket-bridge.py
+The touch editor preserves complete presets, imported metadata, bindings,
+radials, draft history and deferred copies. Apply is acknowledged after atomic
+persistence. Interface editing uses original region/element placement, history,
+and source PNG size/format rules. Custom materials are premultiplied on upload.
+The native touch connector keeps per-contact press/release edges and rejects
+stale sessions/connections. A missing native lease restores the engine path.
+
+The supported inventory uses source bag/equipment/coins/ammo/PvP geometry and
+legacy engine ItemSlot callbacks. Housing adapts the source phone page to the legacy NPC APIs. Containers, shops,
+other paths without matching APIs retain the real engine UI.
+Feature availability belongs to the loaded runtime, not the launcher: the pinned
+1.3 runtime lacks Journey, Bestiary and modern loadouts. Bestiary now probes the
+loaded game API (including BestiaryUI/OpenUIState), opens it when available, and
+otherwise returns a verbose on-screen error with runtime identity and cause.
+Bridge action errors remain on the pause screen and are presented once per request. No substitute
+creation, multiplayer or title menu is invented for absent prepared hooks.
+
+Save & exit calls `WorldGen.SaveAndQuit` on the game thread. Achievements uses
+`IngameFancyUI.OpenAchievements` and restores the source pause page on return.
+
+The file bridge lives under the game's `PocketUIBridge/` save directory. Native
+requests are allowlisted, ordered, bounded and bound to a fresh launch session.
+Transient ownership leases expire; persistent controls/options/interface JSON
+remain separate from saves. UIKit and the game VM never share managed objects.
+
+Build and verify:
+
+```
+python3 scripts/build-pocket-bridge.py --output .artifacts/launcher-validation/PocketUIBridge-source-port.tmod
+bash scripts/test-gameplay-parity/check.sh --with-game-fonts
 ```
 
-Output: `Assets/Bridge/PocketUIBridge.tmod` (bundled by the launcher).
-The launcher installs/updates this one mod before launching legacy tModLoader,
-adds it to `Mods/enabled.json` on first installation, and preserves other mods
-and subsequent manual enable/disable choices. Select **Pocket controls** to
-activate the custom UI, or **Original controls** to retain vanilla inventory and
-hotbar. Switching takes effect at the next game launch. Enable the mod manually
-in tModLoader's Mods screen if you previously disabled it.
+Compilation and source parity tests are separate from end-to-end simulator
+validation. See `scripts/test-gameplay-parity/README.md` for the current evidence.
 
-Implemented: two-column ten-slot hotbar, selected-slot highlight, 50 bag slots,
-coins/ammo, engine item pickup/placement/stack handling, pointer/long-hold input
-through the existing launcher controls, native safe-area insets, and no custom
-UI in title menus or options. Engine slot textures/items are used directly.
-
-Custom equipment, crafting and layout editor: **[not implemented]**.
-The custom bag offers **Open vanilla inventory** for the complete original UI,
-including equipment, crafting and mod-specific panels. That choice lasts until
-the inventory is closed. Containers, shops and NPC dialogs retain vanilla UI.
-This initial bridge does not claim complete Android inventory parity.
-
-## File bridge, protocol 1
-
-Files live under the game's save folder `PocketUIBridge/`; neither VM loads
-objects or assemblies from the other VM. The game polls at most five times per
-second at 60 FPS and performs commands from `PostUpdateInput` on its main thread.
-
-* `enabled`: launcher-owned marker; present means Pocket UI is enabled.
-* `insets`: launcher-owned `left|top|right|bottom` normalized safe-area fractions.
-* `command`: optional UTF-8 `1|sequence|select|slot` or
-  `1|sequence|inventory|0_or_1`. Monotonic sequence numbers, strict allowlist,
-  bounded file size and slot checks prevent stale/invalid commands. Write a
-  temporary file and rename it; do not edit it in place.
-* `state`: game-owned `1|menu_or_world|inventory_0_or_1|selected_slot|x|y|w|h`.
-  The rectangle describes the hotbar in normalized UI coordinates. Native input
-  uses it to keep all rows tappable in Aim only mode. Snapshots older than two
-  seconds are ignored. Missing snapshots fail back to the existing HUD routing.
-
-Transient commands/state are cleared at each launch. The mod owns all item
-interaction, rendering and conditional visibility. The bridge provides no
-arbitrary reflection, code execution, inventory serialization or item spawning.
+The crafting tab uses the source grid/actions instead of native-inventory fallback. Search is UIKit text entry; items, recipe availability, crafting and mod callbacks remain on the game thread.

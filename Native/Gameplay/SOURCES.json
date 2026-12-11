@@ -1,0 +1,228 @@
+{
+  "upstream": "MobileLauncher.Gameplay",
+  "license": "GPL-3.0",
+  "status": "Source-based native menus/editors and original game-rendered controls/inventory, with pinned-runtime fallbacks. See scripts/test-gameplay-parity/README.md for validation.",
+  "native_adapters": [
+    "PocketGameplayCanvas.swift",
+    "PocketGameplayAssets.swift",
+    "PocketGameplayTransport.swift",
+    "PocketGameplayMenuController.swift",
+    "PocketGameplayRecipeExport.swift",
+    "PocketSourceTouchView.swift",
+    "PocketSourceControlsTransport.swift",
+    "PocketSourceInterfaceTransport.swift",
+    "PocketInventoryPng.swift"
+  ],
+  "files": {
+    "PocketMobileGeometry.swift": {
+      "Patches/Vanilla/Menus/MobileSelectionLayout.cs": "3d6573326b53924e44ff0aff4b19aa1c4d27db963f18d97f274d7f8f29f58f14",
+      "UI/Menus/MobileMenuPanelGeometry.cs": "a438c7fb11031ca70a8ce1a5fc921ca267b9fb144d803bc4b8bd3a0c235cb83e",
+      "UI/Menus/MobileMenuLayout.cs": "dd91d087fd940bb7561782a0d2ba8c633c8eea156e466c9c0dd2dda16d3dd4ee",
+      "Configuration/MobileUiScale.cs": "31fd9e8dc1c5081377ddfad85a3041ad8aec6d0b78d5fa2d013b62bf54846ea9",
+      "UI/Common/MobileMenuFrame.cs": "68583ad84d4f09be12b04f6e8eb24ce6aae6102956852d4d23da4f212eb8689c"
+    },
+    "PocketInterfaceProfile.swift": {
+      "UI/Common/MobileInterfaceLayoutProfile.cs": "f51c69f4c9ee6ef30dbb04e3cbc2c7bf7153b3bdbf15461df7d0ec8b52f5937e"
+    },
+    "PocketInventoryLayout.swift": {
+      "Patches/Vanilla/Inventory/MobileInventoryLayout.cs": "b70f04e8e4764ab264969ec494d283df99789d908b16dafe26229aa9d412a1c1",
+      "Controls/MobileJoystickLayout.cs": "47002fd6709e7d281aaf4abd3c30b089ee2b4c3e65858ebe7a7e45abae966429"
+    },
+    "PocketMobileSelectionState.swift": {
+      "Patches/Vanilla/Menus/MobileSelectionSystem.cs": "815483cd7c4636258e32a26874da35e79047ec34cfac5eac6bc869b76f5dee14"
+    },
+    "PocketSelectionScene.swift": {
+      "Patches/Vanilla/Menus/MobileSelectionSystem.cs": "815483cd7c4636258e32a26874da35e79047ec34cfac5eac6bc869b76f5dee14"
+    },
+    "PocketPauseScene.swift": {
+      "Patches/Vanilla/Menus/MobilePauseMenu.cs": "d8889ef2afb41444827fea2ebc7ecd7129ee92c4aa7d05816459f2c56cd6e253",
+      "UI/Menus/MobileMenuSystem.cs": "26556bb539f0eb4afea2149c81926a2835daff7c3cb25c803147052e290f2a24"
+    },
+    "PocketBitmapFont.swift": {
+      "UI/Common/MobileUiMetrics.cs": "26ed09e0ca522f22e9fb1e30788bb230cf0711363aad9e2212f8339086c03afe",
+      "Patches/Vanilla/Menus/MobileSelectionSystem.cs": "815483cd7c4636258e32a26874da35e79047ec34cfac5eac6bc869b76f5dee14",
+      "UI/Menus/MobileMenuSystem.cs": "26556bb539f0eb4afea2149c81926a2835daff7c3cb25c803147052e290f2a24"
+    },
+    "PocketGameplayRenderer.swift": {
+      "UI/Common/MobileMenuFrame.cs": "68583ad84d4f09be12b04f6e8eb24ce6aae6102956852d4d23da4f212eb8689c",
+      "UI/Menus/MobileMenuSystem.cs": "26556bb539f0eb4afea2149c81926a2835daff7c3cb25c803147052e290f2a24",
+      "Patches/Vanilla/Menus/MobileSelectionSystem.cs": "815483cd7c4636258e32a26874da35e79047ec34cfac5eac6bc869b76f5dee14"
+    },
+    "PocketSettingsScene.swift": {
+      "UI/Menus/MobileMenuSystem.cs": "26556bb539f0eb4afea2149c81926a2835daff7c3cb25c803147052e290f2a24"
+    },
+    "PocketMenuInput.swift": {
+      "UI/Menus/MobileMenuSystem.cs": "26556bb539f0eb4afea2149c81926a2835daff7c3cb25c803147052e290f2a24"
+    },
+    "PocketTouchEditorLayout.swift": {
+      "UI/Menus/MobileMenuSystem.cs": "26556bb539f0eb4afea2149c81926a2835daff7c3cb25c803147052e290f2a24"
+    },
+    "PocketTouchEditorScene.swift": {
+      "UI/Menus/MobileMenuSystem.cs": "26556bb539f0eb4afea2149c81926a2835daff7c3cb25c803147052e290f2a24"
+    },
+    "PocketTouchEditorProperties.swift": {
+      "UI/Menus/MobileMenuSystem.cs": "26556bb539f0eb4afea2149c81926a2835daff7c3cb25c803147052e290f2a24"
+    },
+    "PocketTouchEditorState.swift": {
+      "UI/Menus/MobileMenuSystem.cs": "26556bb539f0eb4afea2149c81926a2835daff7c3cb25c803147052e290f2a24"
+    },
+    "PocketInterfaceEditorState.swift": {
+      "UI/Menus/MobileInterfaceLayoutEditor.cs": "676609ac2f85deb3d140d191d9271940920973982d8191232b33d65df799c21f",
+      "UI/Common/MobileInterfaceLayoutProfile.cs": "f51c69f4c9ee6ef30dbb04e3cbc2c7bf7153b3bdbf15461df7d0ec8b52f5937e"
+    },
+    "PocketInterfaceGestures.swift": {
+      "UI/Menus/MobileMenuSystem.cs": "26556bb539f0eb4afea2149c81926a2835daff7c3cb25c803147052e290f2a24",
+      "UI/Menus/MobileInventoryElementEditor.cs": "8239e8effd38ffa0a824139d5a9aa57c8265f9c650b4e2a93393ccd77b80e901"
+    },
+    "PocketCustomControlValidation.swift": {
+      "Configuration/MobileCustomControls.cs": "60d10e58f4e93d77e8ddc72d018a3836699fd7c49119606e84c0a6fa4bcea893"
+    },
+    "PocketInterfaceEditorScene.swift": {
+      "UI/Menus/MobileInterfaceLayoutEditor.cs": "676609ac2f85deb3d140d191d9271940920973982d8191232b33d65df799c21f",
+      "UI/Menus/MobileInventoryElementEditor.cs": "8239e8effd38ffa0a824139d5a9aa57c8265f9c650b4e2a93393ccd77b80e901"
+    },
+    "PocketSourceInterfaceTransport.swift": {
+      "UI/Menus/MobileInterfaceLayoutEditor.cs": "676609ac2f85deb3d140d191d9271940920973982d8191232b33d65df799c21f",
+      "UI/Menus/MobileInventoryElementEditor.cs": "8239e8effd38ffa0a824139d5a9aa57c8265f9c650b4e2a93393ccd77b80e901"
+    },
+    "PocketSourceControlsTransport.swift": {
+      "UI/Menus/MobileMenuSystem.cs": "26556bb539f0eb4afea2149c81926a2835daff7c3cb25c803147052e290f2a24"
+    },
+    "PocketSourceTouchView.swift": {}
+  },
+  "bridge_verbatim_sources": {
+    "MobileHudArtwork.cs": {
+      "path": "Patches/Vanilla/Hud/MobileHudArtwork.cs",
+      "sha256": "b757ea18ad2d4409302b39a2a6baa53fa858eaed98c73a46026f1fc2866a4273"
+    },
+    "MobileUiScale.cs": {
+      "path": "Configuration/MobileUiScale.cs",
+      "sha256": "31fd9e8dc1c5081377ddfad85a3041ad8aec6d0b78d5fa2d013b62bf54846ea9"
+    },
+    "MobileControlArtwork.cs": {
+      "path": "Rendering/MobileControlArtwork.cs",
+      "sha256": "28864f956c7360d7e97aadf54eba93bd854856288e6988ad4d8300f9efe0e17b"
+    },
+    "MobileRadialControl.cs": {
+      "path": "Input/MobileRadialControl.cs",
+      "sha256": "d609f5a2aeb1921ccbcf85bade301d1865c0718f6304ea704c3f0041d38cf69f"
+    },
+    "MobileCustomControls.cs": {
+      "path": "Configuration/MobileCustomControls.cs",
+      "sha256": "60d10e58f4e93d77e8ddc72d018a3836699fd7c49119606e84c0a6fa4bcea893"
+    },
+    "MobileJoystickRadialDrawing.cs": {
+      "path": "Controls/MobileJoystickRadialDrawing.cs",
+      "sha256": "848995961418ad43e72de50c3f89918672450a27b1ca1bf33cf80792892e5d0f"
+    },
+    "MobileWorldInteraction.cs": {
+      "path": "Input/MobileWorldInteraction.cs",
+      "sha256": "864c18436a6facc6ea9b4c80901960957a7dc486bae213c4b6196c06f7438755"
+    },
+    "DefaultControlTextures.cs": {
+      "path": "TexturePacks/DefaultControlTextures.cs",
+      "sha256": "982194fad4360c0a029a2b540721fcac5a5e8373b5337bfd3bdaf473758625c6"
+    },
+    "MobileKeyboardBindings.cs": {
+      "path": "Input/MobileKeyboardBindings.cs",
+      "sha256": "9c82cdfafd5060f0fdaa353acea862ef2f3d2476bf20fb874f31c78dab4cf03a"
+    },
+    "MobileJoystickLayout.cs": {
+      "path": "Controls/MobileJoystickLayout.cs",
+      "sha256": "47002fd6709e7d281aaf4abd3c30b089ee2b4c3e65858ebe7a7e45abae966429"
+    },
+    "MobileJoystickGrapple.cs": {
+      "path": "Input/MobileJoystickGrapple.cs",
+      "sha256": "1766518f7191337dc20fd281d9fd199e6c06f19db38b70e346dfd3908117aa55"
+    },
+    "MobileMenuFrame.cs": {
+      "path": "UI/Common/MobileMenuFrame.cs",
+      "sha256": "68583ad84d4f09be12b04f6e8eb24ce6aae6102956852d4d23da4f212eb8689c"
+    },
+    "MobileJoystickInput.cs": {
+      "path": "Input/MobileJoystickInput.cs",
+      "sha256": "dd0b88d7a670514afef1becfaf694382c5fd756cfd3a8d6a18ec2737851a075f"
+    },
+    "MobileMapControls.cs": {
+      "path": "Patches/Vanilla/Map/MobileMapControls.cs",
+      "sha256": "724bed52aa95468a4d370c6925e908974e9f32bca602770fbd35f6fdd634ca10"
+    },
+    "LauncherControlArtwork.cs": {
+      "path": "Rendering/LauncherControlArtwork.cs",
+      "sha256": "77f9c119e8303df7b2ddd3aa355bcefa77efe75714a4d341c70056883d895095"
+    },
+    "ControlTexturePackManifest.cs": {
+      "path": "TexturePacks/ControlTexturePackManifest.cs",
+      "sha256": "0c53cf8e4b4ff2c218778b5bca88862e842f20eeaf37f2fce611600d9fd52f46"
+    },
+    "NativeControlTheme.cs": {
+      "path": "Rendering/NativeControlTheme.cs",
+      "sha256": "8c1c356d9a952cb9d2c7c2e9c52ebde25ad7f76f95f7ffdd7722028938d47389"
+    },
+    "MobileModKeybinds.cs": {
+      "path": "Input/MobileModKeybinds.cs",
+      "sha256": "5d9ec0b05e97ec8d542995c6e5e460e5b00078d22b82a90f6e33fb5103236a5e"
+    },
+    "MobileJoystickPlayer.cs": {
+      "path": "Input/MobileJoystickPlayer.cs",
+      "sha256": "5da2653dbf6d9bbd7988d25830e272f5328a8ea05cd13f69cf5c9e338ff3f5f4"
+    },
+    "MobileAimOnlyCursor.cs": {
+      "path": "Input/MobileAimOnlyCursor.cs",
+      "sha256": "c11b0c9c0a7feee34bfccc12563b484149fe9343e0b110564dcb2efe188e0928"
+    },
+    "MobileInteractAim.cs": {
+      "path": "Input/MobileInteractAim.cs",
+      "sha256": "c26024e37feae7536d544cddcc217507b34a25c3b237170b855499ffbc2bb29b"
+    },
+    "RalControlStyle.cs": {
+      "path": "Rendering/RalControlStyle.cs",
+      "sha256": "2cd5097dccc9a89734a4aa1bef372af519bf61b60635dfdf37e4533a4e80da88"
+    },
+    "MobileInventoryLayout.cs": {
+      "path": "Patches/Vanilla/Inventory/MobileInventoryLayout.cs",
+      "sha256": "b70f04e8e4764ab264969ec494d283df99789d908b16dafe26229aa9d412a1c1"
+    },
+    "LauncherControlBindings.cs": {
+      "path": "Input/LauncherControlBindings.cs",
+      "sha256": "8a32d93692892dbd14fd99f25b8b984dd49f8f1a0f9af9b67230eb28dfebdff9"
+    },
+    "MobileInterfaceLayoutProfile.cs": {
+      "path": "UI/Common/MobileInterfaceLayoutProfile.cs",
+      "sha256": "f51c69f4c9ee6ef30dbb04e3cbc2c7bf7153b3bdbf15461df7d0ec8b52f5937e"
+    },
+    "MobileGrappleControl.cs": {
+      "path": "Input/MobileGrappleControl.cs",
+      "sha256": "0ea8126a69f2bd6f04f3576b5d4138651e038c80f888f5fe637ee7280b8c1d5f"
+    },
+    "MobileLauncherInput.cs": {
+      "path": "Input/MobileLauncherInput.cs",
+      "sha256": "66e61e827d0aa5668289291fcb6ac2b0507ac660f512960cc8f973ca084a4c7c"
+    },
+    "MobileLauncherControl.cs": {
+      "path": "Configuration/MobileLauncherControl.cs",
+      "sha256": "501e84d417a33b397de962cb55f393d4eb68786d163a5fa571a86b31d351b0f1"
+    }
+  },
+  "bridge_inventory_adapters": {
+    "NativeInventoryHousing.cs": {
+      "path": "Patches/Vanilla/Inventory/MobileInventoryPages.cs",
+      "sha256": "144fd909ebc6ea66ae5413ce1a1e08d2f8789c5a2d3c6017c481a94b2d5d8d7e"
+    },
+    "NativeInventoryTools.cs": {
+      "path": "Patches/Vanilla/Inventory/MobileInventoryTools.cs",
+      "sha256": "659c3d80a01d46d8ee59645d7568e42be4693f6733caec7a64f7db4731c4dbcd"
+    },
+    "NativeInventoryCrafting.cs": {
+      "path": "Patches/Vanilla/Inventory/MobileInventoryCrafting.cs",
+      "sha256": "896297d8b33564afbe26e57a900747bbdab7df2b04b3c97a9b2598f3aa8c3521",
+      "adaptation": "Original grid, category order, search, paging, compact toggle and held action; runtime ItemFilters when present, legacy item predicates otherwise; actual engine crafting callbacks and native iOS text entry."
+    }
+  },
+  "bridge_hud_adapter": {
+    "file": "NativeHudLayout.cs",
+    "path": "Patches/Vanilla/Hud/MobileResourceLayoutSystem.cs",
+    "sha256": "6c0bd2bdeb2aa04150afff0b261a4c43f581b40aade762fe8f3685914484d8c1",
+    "adaptation": "Classic life/mana and buff-grid placements through pinned managed hooks, including inverse mouse transforms and saved region profiles."
+  }
+}

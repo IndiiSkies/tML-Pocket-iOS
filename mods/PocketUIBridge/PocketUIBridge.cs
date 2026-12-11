@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Diagnostics;
 using System.IO;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -9,28 +10,40 @@ using Terraria.ModLoader;
 using Terraria.UI;
 
 // Runs in the game's VM. Never reflect inventory into the launcher's VM.
-public sealed class PocketUIBridge : Mod
+public sealed partial class PocketUIBridge : Mod
 {
-    bool enabled, vanillaInventory;
+    bool enabled, vanillaInventory, saving;
     string root;
-    int tick;
+    long lastPoll;
     long sequence;
     Vector4 hotbarBounds, insets;
+    readonly Item[] trashSlot = new Item[1];
     public override void Load()
     {
         if (Main.dedServ) return;
         root = Path.Combine(Main.SavePath, "PocketUIBridge");
         Directory.CreateDirectory(root);
         enabled = File.Exists(Path.Combine(root, "enabled"));
+        LoadNativeUi();SourceInstance=this;
     }
-    public override void PostUpdateInput()
+    public override void Unload() { UnsubscribeNativeUi(); DisposeSourceInventory();SourceInstance=null; }
+    public override void UpdateUI(GameTime gameTime)
     {
         if (Main.dedServ || root == null) return;
-        if (!Main.playerInventory) vanillaInventory = false;
-        // The file protocol works with both separate CoreCLR and Mono runtimes.
-        if (++tick % 12 != 0) return;
+        if (!Main.playerInventory) {vanillaInventory = false;if(housingCursor){housingCursor=false;Main.instance.mouseNPC=-1;}}
+        if (Main.gameMenu) saving = false;
+        // UpdateUI runs before the focus/pause early return; native menu commands
+        // must remain live while the game is paused. Both game VMs use this API.
+        long now = Stopwatch.GetTimestamp();
+        if (now - lastPoll < Stopwatch.Frequency / 5) return;
+        lastPoll = now;
         try
         {
+            PollNativeUi();
+            PublishSourceControlLayout();
+            PollSourceInventoryProfile();
+            MobileJoystick.CustomControlTextures.Cleanup();
+            PublishInventoryOwner(CustomInventory());
             string insetPath = Path.Combine(root, "insets");
             if (File.Exists(insetPath) && new FileInfo(insetPath).Length <= 256)
             {
@@ -55,6 +68,17 @@ public sealed class PocketUIBridge : Mod
                     {
                         if (fields[2] == "select" && int.TryParse(fields[3], out slot) && slot >= 0 && slot < 10)
                             Main.LocalPlayer.selectedItem = slot;
+                        else if (fields[2] == "achievements" && fields[3] == "1")
+                        {
+                            Main.playerInventory = false; Main.ingameOptionsWindow = false;
+                            IngameFancyUI.OpenAchievements();
+                        }
+                        else if (fields[2] == "save-exit" && fields[3] == "1" && !saving)
+                        {
+                            if (!SaveNativeSettings()) return;
+                            saving = true; Main.playerInventory = false; Main.ingameOptionsWindow = false;
+                            WorldGen.SaveAndQuit();
+                        }
                         else if (fields[2] == "inventory" && (fields[3] == "0" || fields[3] == "1"))
                             Main.playerInventory = fields[3] == "1";
                     }
@@ -63,7 +87,8 @@ public sealed class PocketUIBridge : Mod
             string state = "1|" + (Main.gameMenu ? "menu" : "world") + "|" +
                 (Main.playerInventory ? "1" : "0") + "|" + Main.LocalPlayer.selectedItem.ToString(CultureInfo.InvariantCulture) + "|" +
                 hotbarBounds.X.ToString("R", CultureInfo.InvariantCulture) + "|" + hotbarBounds.Y.ToString("R", CultureInfo.InvariantCulture) + "|" +
-                hotbarBounds.Z.ToString("R", CultureInfo.InvariantCulture) + "|" + hotbarBounds.W.ToString("R", CultureInfo.InvariantCulture);
+                hotbarBounds.Z.ToString("R", CultureInfo.InvariantCulture) + "|" + hotbarBounds.W.ToString("R", CultureInfo.InvariantCulture) + "|" + (Main.SmartCursorEnabled ? "1" : "0") + "|" +
+                (Main.LocalPlayer.inventory[Main.LocalPlayer.selectedItem].type > 0 ? "1" : "0");
             File.WriteAllText(Path.Combine(root, "state.tmp"), state);
             string destination = Path.Combine(root, "state");
             // Single game-thread writer; native readers tolerate an absent snapshot.
@@ -81,86 +106,74 @@ public sealed class PocketUIBridge : Mod
     {
         // Keep complete engine UI for containers, shops and NPC services.
         return CanDraw() && Main.playerInventory && !vanillaInventory &&
-            Main.LocalPlayer.chest == -1 && Main.npcShop == 0 && Main.npcChatText == "" && !Main.ingameOptionsWindow;
+            Main.LocalPlayer.chest == -1 && Main.npcShop == 0 && !Main.InGuideCraftMenu && Main.npcChatText == "" && !Main.ingameOptionsWindow;
     }
     public override void ModifyInterfaceLayers(List<GameInterfaceLayer> layers)
     {
+        if(enabled&&SourceEditingControls&&nativeUiOwned&&Stopwatch.GetTimestamp()<nativeUiExpires) {
+            // Original MobileMenuSystem.ModifyInterfaceLayers ordering: retain
+            // the engine's HUD fallback but remove the options early-exit layers.
+            layers.RemoveAll(layer=>layer.Name=="Vanilla: Ingame Options"||layer.Name=="Vanilla: Interface Logic 3"||layer.Name=="Vanilla: Settings Button"||layer.Name=="Vanilla: Builder Accessories Bar"||layer.Name=="Vanilla: Cursor"||layer.Name=="Vanilla: Radial Hotbars"||layer.Name=="Vanilla: Hotbar"||layer.Name=="Vanilla: Inventory");
+            if(uiPage=="interface-editor"&&interfacePreview?.inventory==true)layers.RemoveAll(layer=>layer.Name=="Vanilla: Resource Bars"||layer.Name=="Vanilla: Map / Minimap"||layer.Name=="Vanilla: Info Accessories Bar"||layer.Name=="Vanilla: NPC / Sign Dialog");
+            if(uiPage=="touch-editor"&&editorPreview?.hud==false||uiPage=="interface-editor"&&interfacePreview?.pause==true&&!interfacePreview.inventory&&!interfacePreview.external)layers.Clear();
+            bool background=uiPage=="touch-editor"?editorPreview?.background??true:interfacePreview?.background??true;
+            if(!background)layers.Insert(0,new LegacyGameInterfaceLayer("PocketUIBridge: Source editor background",()=>{Main.spriteBatch.Draw(Main.magicPixel,new Rectangle(0,0,Main.screenWidth,Main.screenHeight),new Color(29,33,41));return true;},InterfaceScaleType.None));
+            layers.Add(new LegacyGameInterfaceLayer("PocketUIBridge: Source editor preview",()=>{DrawEditorPreview();DrawSourceInterfacePreview();return true;},InterfaceScaleType.None));return;
+        }
         if (!CanDraw()) return;
+        if(SourceNativeInputLive&&Main.playerInventory&&!CustomInventory()) {
+            // Prepared interface layers run for the paused legacy inventory too.
+            // Claim toolbar input before vanilla slots, then draw it above them.
+            layers.Insert(0,new LegacyGameInterfaceLayer("PocketUIBridge: Native inventory toolbar input",()=>{MobileJoystick.MobileTouchInput.BeginFrame();ProcessSourceFallbackToolbar();return true;},InterfaceScaleType.None));
+            layers.Add(new LegacyGameInterfaceLayer("PocketUIBridge: Native inventory toolbar",DrawLiveSourceControls,InterfaceScaleType.None));
+        }
+        if(SourceNativeInputLive&&!Main.playerInventory)layers.Add(new LegacyGameInterfaceLayer("PocketUIBridge: Original source controls",DrawLiveSourceControls,InterfaceScaleType.None));
         int hotbar = layers.FindIndex(layer => layer.Name == "Vanilla: Hotbar");
         if (hotbar >= 0 && !Main.playerInventory)
             layers[hotbar] = new LegacyGameInterfaceLayer("PocketUIBridge: Hotbar", DrawHotbar, InterfaceScaleType.UI);
+        if (CustomInventory())
+        {
+            // MobileInventorySystem.ModifyInterfaceLayers: inventory hides the
+            // minimap/resource HUD and the native settings/info-accessory layers.
+            foreach (var layer in layers)
+                if (layer.Name == "Vanilla: Map / Minimap" || layer.Name == "Vanilla: Resource Bars" || layer.Name == "Vanilla: Settings Button" || layer.Name == "Vanilla: Info Accessories Bar") layer.Active = false;
+        }
         int inventory = layers.FindIndex(layer => layer.Name == "Vanilla: Inventory");
         if (inventory >= 0 && CustomInventory())
-            layers[inventory] = new LegacyGameInterfaceLayer("PocketUIBridge: Inventory", DrawInventory, InterfaceScaleType.UI);
-    }
-    void Slot(Item[] items, int index, int context, Vector2 point, float scale, bool select)
-    {
-        float old = Main.inventoryScale;
-        Main.inventoryScale = scale;
-        try
-        {
-            Rectangle bounds = new Rectangle((int)point.X, (int)point.Y, (int)(52 * scale), (int)(52 * scale));
-            Vector2 mouse = new Vector2(Main.mouseX, Main.mouseY);
-            if (bounds.Contains((int)mouse.X, (int)mouse.Y))
-            {
-                Main.LocalPlayer.mouseInterface = true;
-                if (select)
-                {
-                    if (Main.mouseLeft && Main.mouseLeftRelease) Main.LocalPlayer.selectedItem = index;
-                    ItemSlot.MouseHover(items, context, index);
-                }
-                else ItemSlot.Handle(items, context, index);
-            }
-            ItemSlot.Draw(Main.spriteBatch, items, context, index, point, Color.White);
-            if (select && Main.LocalPlayer.selectedItem == index)
-            {
-                Color color = new Color(255, 220, 75);
-                Main.spriteBatch.Draw(Main.magicPixel, new Rectangle(bounds.X, bounds.Y, bounds.Width, 2), color);
-                Main.spriteBatch.Draw(Main.magicPixel, new Rectangle(bounds.X, bounds.Bottom - 2, bounds.Width, 2), color);
-                Main.spriteBatch.Draw(Main.magicPixel, new Rectangle(bounds.X, bounds.Y, 2, bounds.Height), color);
-                Main.spriteBatch.Draw(Main.magicPixel, new Rectangle(bounds.Right - 2, bounds.Y, 2, bounds.Height), color);
-            }
-        }
-        finally { Main.inventoryScale = old; }
+            layers[inventory] = new LegacyGameInterfaceLayer("PocketUIBridge: Inventory", DrawSourceInventory, InterfaceScaleType.UI);
     }
     bool DrawHotbar()
     {
-        if (!CanDraw() || Main.playerInventory) return true;
-        float scale = Math.Min(0.85f, (Main.screenHeight * (1 - insets.Y - insets.W) - 100) / 280f);
-        Vector2 origin = new Vector2(82 + insets.X * Main.screenWidth, 42 + insets.Y * Main.screenHeight);
-        hotbarBounds = new Vector4(origin.X / Main.screenWidth, origin.Y / Main.screenHeight,
-            112 * scale / Main.screenWidth, 280 * scale / Main.screenHeight);
-        for (int i = 0; i < 10; i++)
-            Slot(Main.LocalPlayer.inventory, i, ItemSlot.Context.HotbarItem,
-                origin + new Vector2((i % 2) * 56 * scale, (i / 2) * 56 * scale), scale, true);
+        if(!CanDraw()||Main.playerInventory||Main.mapFullscreen)return true;
+        float old=Main.inventoryScale;
+        Main.spriteBatch.End();Main.spriteBatch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearClamp,DepthStencilState.None,RasterizerState.CullCounterClockwise);
+        try{DrawSourceHotbarLayout(Main.screenWidth,Main.screenHeight,false);}
+        finally{Main.inventoryScale=old;Main.spriteBatch.End();Main.spriteBatch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearClamp,DepthStencilState.None,RasterizerState.CullCounterClockwise,null,Main.UIScaleMatrix);}
         return true;
     }
-    bool DrawInventory()
-    {
-        if (!CustomInventory()) return true;
-        float width = Main.screenWidth * (1 - insets.X - insets.Z);
-        float height = Main.screenHeight * (1 - insets.Y - insets.W);
-        float scale = Math.Min(0.85f, Math.Min((width - 104) / 720f, (height - 125) / 300f));
-        Vector2 origin = new Vector2(82 + insets.X * Main.screenWidth, 44 + insets.Y * Main.screenHeight);
-        Player player = Main.LocalPlayer;
-        for (int i = 0; i < 50; i++)
-            Slot(player.inventory, i, ItemSlot.Context.InventoryItem, origin + new Vector2(i % 10, i / 10) * (56 * scale), scale, false);
-        for (int i = 0; i < 4; i++)
-        {
-            Slot(player.inventory, 50 + i, ItemSlot.Context.InventoryCoin, origin + new Vector2(10, i) * (56 * scale), scale, false);
-            Slot(player.inventory, 54 + i, ItemSlot.Context.InventoryAmmo, origin + new Vector2(11, i) * (56 * scale), scale, false);
+    void DrawSourceHotbarLayout(int width,int height,bool editing) {
+        var player=Main.LocalPlayer;if(!player.active||player.dead||player.ghost)return;
+        var config=MobileJoystick.MobileJoystickConfig.Instance;
+        var h=MobileJoystick.MobileJoystickLayout.CreateHotbarLayout(config,width,height);
+        var all=Rectangle.Union(Rectangle.Union(h.InventoryButton,h.SettingsButton),Rectangle.Union(h.GetSlot(0),h.GetSlot(9)));
+        if(!editing)hotbarBounds=new Vector4(all.X/(float)width,all.Y/(float)height,all.Width/(float)width,all.Height/(float)height);
+        inventoryUsed=false;
+        if(config.ControlLayout!=MobileJoystick.MobileControlLayoutMode.Custom) {
+            foreach(var button in new[]{h.InventoryButton,h.SettingsButton}) {
+                bool backpack=button==h.InventoryButton;
+                MobileJoystick.NativeControlTheme.Legacy(Main.spriteBatch,backpack?"BackpackIcon":"Settings",button.Center.ToVector2(),button.Width*.8f,Color.White*config.Opacity);
+                if(!editing&&Click(button)){if(backpack)Main.playerInventory=!Main.playerInventory;else {Terraria.IngameOptions.Open();uiPage="pause";nativeNeedsPresentation=true;}}
+            }
         }
-        // Equipment, crafting and mod-specific inventory panels remain available in vanilla.
-        Vector2 label = origin + new Vector2(0, 12 + 5 * 56 * scale);
-        Utils.DrawBorderString(Main.spriteBatch, "Custom equipment / crafting [not implemented]", label, Color.White, 0.7f);
-        label.Y += 24;
-        Utils.DrawBorderString(Main.spriteBatch, "Open vanilla inventory >", label, Color.Yellow, 0.7f);
-        Vector2 mouse = new Vector2(Main.mouseX, Main.mouseY);
-        if (new Rectangle((int)origin.X, (int)label.Y, (int)Math.Min(width - 40, 470), 32).Contains((int)mouse.X, (int)mouse.Y))
-        {
-            player.mouseInterface = true;
-            if (Main.mouseLeft && Main.mouseLeftRelease) { vanillaInventory = true; Main.mouseLeftRelease = false; }
+        for(int i=0;i<10;i++) {
+            var slot=h.GetSlot(i);var item=player.inventory[i];bool selected=player.selectedItem==i;
+            string material=selected?(item.favorited?"SlotFavoriteSelected":"SlotSelected"):item.favorited?"SlotFavorite":item.type<=0?"Slot":"SlotOccupied";
+            InventorySurface(slot,material,selected?Color.White:Color.White*.86f);
+            if(item.type>0){float previous=Main.inventoryScale;try{Main.inventoryScale=slot.Width/52f*.9f;ItemSlot.Draw(Main.spriteBatch,ref item,ItemSlot.Context.ChatItem,new Vector2(slot.X+slot.Width*.05f,slot.Y+slot.Height*.05f),Color.White);}finally{Main.inventoryScale=previous;}}
+            if(editing||!Hover(slot))continue;
+            player.mouseInterface=true;ItemSlot.MouseHover(player.inventory,0,i);
+            if(Main.mouseRight&&Main.mouseRightRelease&&item.type>0){ItemSlot.RightClick(player.inventory,0,i);Recipe.FindRecipes();Main.mouseRightRelease=false;}
+            if(Main.mouseLeft&&Main.mouseLeftRelease){if(Main.mouseItem.type<=0)player.selectedItem=i;else{ItemSlot.LeftClick(player.inventory,0,i);Recipe.FindRecipes();}Main.mouseLeftRelease=false;}
         }
-        return true;
     }
 }
