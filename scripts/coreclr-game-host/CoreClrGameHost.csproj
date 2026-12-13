@@ -8,8 +8,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>$(DefineConstants);RAL_CORECLR_HOST</DefineConstants>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup><ProjectReference Include="../tml-preparation/TmlPreparation.csproj" />
     <Compile Include="../../GameLoadContext.cs" Link="GameLoadContext.cs" />
+    <Compile Include="../../GameIlOverlay.cs" /><Compile Include="../../GameSharedDependencies.cs" Link="GameSharedDependencies.cs" />
     <Compile Include="../../TerrariaCompatibility.cs" Link="TerrariaCompatibility.cs" />
     <Compile Include="../../CoreClrGameProtocol.cs" Link="CoreClrGameProtocol.cs" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />

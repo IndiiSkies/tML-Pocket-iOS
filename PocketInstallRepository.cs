@@ -65,8 +65,8 @@ internal sealed class PocketInstallRepository(string documents,string bundle)
                             foreach(var file in Directory.EnumerateFiles(prepared))File.Copy(file,Path.Combine(stage,Path.GetFileName(file)),true);
                             string template=PocketBridgePackages.Select(bundle,GameInstallFiles.Version(Path.Combine(stage,"tModLoader.dll")).StartsWith("1.4.3.",StringComparison.Ordinal)?"2022.9.48.2":"2026.3.3.0");
                             PortableBridge.Prepare(template,stage,release.Version,Path.Combine(stage,".pocket-PocketUIBridge.tmod"));
-                            var hashes=new JsonObject();foreach(string name in new[]{"tModLoader.dll","TerrariaHooks.dll","LegacyTextureStreaming.dll",".pocket-PocketUIBridge.tmod"})hashes[name]=GameInstallFiles.Hash(Path.Combine(stage,name));
-                            await File.WriteAllTextAsync(Path.Combine(stage,".pocket-bridge-runtime.json"),new JsonObject{["loader"]=release.Version,["portableSchema"]=1,["files"]=hashes}.ToJsonString(),ct);
+                            var hashes=new JsonObject();foreach(string name in new[]{"tModLoader.dll","TerrariaHooks.dll","LegacyTextureStreaming.dll",".pocket-PocketUIBridge.tmod","log4net.dll"})hashes[name]=GameInstallFiles.Hash(Path.Combine(stage,name));
+                            await File.WriteAllTextAsync(Path.Combine(stage,".pocket-bridge-runtime.json"),new JsonObject{["loader"]=release.Version,["portableSchema"]=1,["files"]=hashes,["managedHookSchema"]=1,["hooks"]=new JsonArray(File.ReadAllLines(Path.Combine(stage,"managed-hooks.txt")).Select(x=>(JsonNode?)JsonValue.Create(x)).ToArray())}.ToJsonString(),ct);
                             var steamworks=Directory.EnumerateFiles(Path.Combine(stage,"Libraries"),"Steamworks.NET.dll",SearchOption.AllDirectories).FirstOrDefault(p=>p.Replace('\\','/').Contains("/runtimes/osx/",StringComparison.Ordinal));
                             if(steamworks!=null)File.Copy(steamworks,Path.Combine(stage,"Steamworks.NET.dll"),true);
                         } finally {if(Directory.Exists(prepared))Directory.Delete(prepared,true);}

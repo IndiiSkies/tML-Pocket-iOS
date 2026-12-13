@@ -47,6 +47,7 @@ internal sealed class InputProfile
                 Console.Error.WriteLine($"Invalid controls file: {error.Message}");
             }
         }
+        values.TryAdd("ControlStyle", "Pocket controls");
         return new InputProfile(path, values);
     }
 

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PocketWorkshopItem: Decodable, Identifiable {
     let id: String
+    let appId: UInt32?
     let title: String
     let description: String
     let previewUrl: String
@@ -27,6 +28,7 @@ struct PocketWorkshopItem: Decodable, Identifiable {
     }
 }
 struct PocketWorkshopState: Decodable {
+    var appId: UInt32?
     var items: [PocketWorkshopItem]?
     var total: Int?
     var page: Int?
@@ -42,9 +44,14 @@ struct PocketWorkshopState: Decodable {
 // source sort/tag filters, details, dependency choice and download state.
 struct PocketWorkshopView: View {
     @ObservedObject var model: LauncherModel
+    var resources = false
+    @State private var resourceType = "packs"
+    @State private var confirmResource = false
+    @State private var lookupID: String?
     @State private var source = "automatic"
     @State private var side = ""
     @State private var search = ""
+    @FocusState private var searchFocused: Bool
     @State private var sort = "popular"
     @State private var days = 90
     @State private var category = ""
@@ -54,7 +61,14 @@ struct PocketWorkshopView: View {
     @State private var activeQuery: [String:Any] = [:]
     @State private var filters = true
     private var state: PocketWorkshopState { (try? JSONDecoder().decode(PocketWorkshopState.self, from: Data(model.state.workshop.utf8))) ?? PocketWorkshopState() }
-    private var mirror: Bool { source == "sgkoi" || source == "automatic" && model.selected?.legacy == true }
+    private var appId: UInt32 { resources ? 105600 : 1281930 }
+    private var scope: String { model.state.selectedID + (resources ? ":resources" : ":mods") }
+    private var mirror: Bool { !resources && (source == "sgkoi" || source == "automatic" && model.selected?.legacy == true) }
+    private var contentName: String { resources ? (resourceType == "packs" ? "resource packs" : "worlds") : "mods" }
+    private var installReady: Bool { model.selected?.prepared == true && !(resources && resourceType == "packs" && model.selected?.legacy == true) }
+    private var packCategories: [String] { ["From Terraria Mods","Popular Culture","Fun/Silly","High Resolution","Music","Language/Translations","Overhaul","Tweaks","Other Packs"] }
+    private var worldCategories: [String] { ["Adventure Worlds","Golf Worlds","All Items Worlds","Starter Worlds","Journey Worlds","Classic Worlds","Expert Worlds","Master Worlds","Challenge Worlds","Corruption Worlds","Crimson Worlds","Small Worlds","Medium Worlds","Large Worlds","Other Worlds"] }
+    private var shownCategories: [String] { resources ? (resourceType == "packs" ? packCategories : worldCategories) : categories }
     private var shownSorts: [(String,String)] { mirror ? [("popular","Historical downloads"),("name","Name"),("updated","Last saved update")] : sorts }
     private var loading: Bool { state.loading == true }
     private var downloading: Bool { state.downloading == true }
@@ -63,17 +77,26 @@ struct PocketWorkshopView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("tModLoader mods").font(.headline)
+                Text(resources ? "Terraria resources" : "tModLoader mods").font(.headline)
                 Spacer()
                 Button { filters.toggle() } label: { Label("Filters",systemImage:"line.3.horizontal.decrease.circle") }
             }
+            if resources {
+                Picker("Resource type",selection:$resourceType) { Text("Resource packs").tag("packs");Text("Worlds").tag("worlds") }.pickerStyle(.segmented).disabled(downloading).accessibilityIdentifier("workshop.resourceType")
+            } else {
             Picker("Source",selection:$source) { Text("Automatic").tag("automatic");Text("SGKoi · Terraria 1.3 archive").tag("sgkoi");Text("Steam Workshop").tag("steam") }.pickerStyle(.menu).accessibilityIdentifier("mods.source")
+            }
             Text(mirror ? "SGKoi archive · Terraria 1.3 · historical downloads (all time)" : "Steam Workshop").font(.caption).foregroundStyle(.secondary)
-            Text("Install into \(model.selected?.title ?? "the selected game") · tModLoader \(model.state.workshopLoader)").font(.caption).foregroundStyle(.secondary)
+            Text("Install into \(model.selected?.title ?? "the selected game")" + (model.state.workshopLoader.isEmpty ? "" : " · tModLoader \(model.state.workshopLoader)")).font(.caption).foregroundStyle(.secondary)
+            if resources {
+                Text(resourceType == "packs" ? "Resource packs install into this game's ResourcePacks folder. Enable them from the game's resource-pack menu." : "Worlds install into this game's Worlds folder, together with their matching mod-data file when provided.").font(.caption).foregroundStyle(.secondary)
+                if model.selected?.prepared != true { Text("Select an installed tModLoader game to choose the destination.").font(.caption).foregroundStyle(.secondary) }
+                if resourceType == "packs" && model.selected?.legacy == true { Text("Terraria 1.3 has no resource-pack support. Choose a 1.4+ game to install packs; worlds remain available for compatible versions.").font(.caption).foregroundStyle(.secondary) }
+            }
             HStack {
                 Image(systemName:"magnifyingglass")
-                TextField("Search mods",text:$search).autocorrectionDisabled().onSubmit { query() }.accessibilityIdentifier("workshop.search")
-                Button("Search") { query() }.disabled(loading).accessibilityIdentifier("workshop.submit")
+                TextField(resources ? "Search resources or Workshop item ID" : "Search mods",text:$search).autocorrectionDisabled().focused($searchFocused).submitLabel(.search).onSubmit { query(lookup:true) }.accessibilityIdentifier("workshop.search")
+                Button("Search") { query(lookup:true) }.disabled(loading).accessibilityIdentifier("workshop.submit")
                 if loading { ProgressView() }
             }.padding(12).background(.quaternary,in:RoundedRectangle(cornerRadius:6))
             if filters {
@@ -83,18 +106,20 @@ struct PocketWorkshopView: View {
                         Picker("Side",selection:$side) { Text("All sides").tag("");ForEach(["Both","Client","Server","NoSync"],id:\.self) { Text($0).tag($0) } }
                     } else {
                     Picker("Period",selection:$days) { Text("Today").tag(1); Text("1 week").tag(7); Text("30 days").tag(30); Text("3 months").tag(90); Text("6 months").tag(180); Text("1 year").tag(365); Text("All time").tag(0) }
-                    Picker("Category",selection:$category) { Text("All categories").tag(""); ForEach(categories,id:\.self) { Text($0).tag($0) } }
+                    Picker("Category",selection:$category) { Text("All categories").tag(""); ForEach(shownCategories,id:\.self) { Text($0).tag($0) } }
+                    if !resources {
                     Picker("Terraria version",selection:$version) { Text("All versions").tag(""); ForEach(["1.3","1.4.3","1.4.4","1.4.4-Transitive"],id:\.self) { Text($0).tag($0) } }
                     Picker("Language",selection:$language) { Text("All languages").tag(""); ForEach(["English","German","Italian","French","Spanish","Russian","Chinese","Portuguese","Polish"],id:\.self) { Text($0).tag($0) } }
+                    }
                     }
                     Button("Apply filters") { query() }.disabled(loading)
                 }.pickerStyle(.menu)
             }
             if let error=state.error,!error.isEmpty {
                 VStack(alignment:.leading,spacing:8) {
-                    Label("Mod browser request failed",systemImage:"exclamationmark.triangle").fontWeight(.semibold)
+                    Label("Workshop request failed",systemImage:"exclamationmark.triangle").fontWeight(.semibold)
                     Text(error).textSelection(.enabled)
-                    Button("Retry") { if let item=selected { model.send("workshopDetails",id:item.id) } else { query() } }
+                    Button("Retry") { if let item=selected { details(item.id) } else { query(lookup:true) } }
                 }.padding(12).background(Color.red.opacity(0.12),in:RoundedRectangle(cornerRadius:6)).accessibilityIdentifier("workshop.error")
             }
             if downloading || !(state.message ?? "").isEmpty {
@@ -117,7 +142,7 @@ struct PocketWorkshopView: View {
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),alignment:.top),count:3),alignment:.leading,spacing:12) {
                     ForEach(state.items ?? []) { item in
                         Button {
-                            selected=item;model.send("workshopDetails",id:item.id)
+                            selected=item;details(item.id)
                         } label: {
                             VStack(alignment:.leading,spacing:8) {
                                 image(item).frame(height:120).frame(maxWidth:.infinity).clipped()
@@ -130,20 +155,27 @@ struct PocketWorkshopView: View {
                         }.buttonStyle(.plain).accessibilityIdentifier("workshop.item.\(item.id)")
                     }
                 }
-                if !loading && (state.items ?? []).isEmpty { Text("No mods found. Try another search or version filter.").padding(.vertical,20) }
+                if !loading && (state.items ?? []).isEmpty { Text("No \(contentName) found. Try another search or filter.").padding(.vertical,20) }
                 if (state.items?.count ?? 0) < (state.total ?? 0) {
                     Button(loading ? "Loading…" : "Load more") { query(page:(state.page ?? 1)+1) }.disabled(loading).accessibilityIdentifier("workshop.more")
                 }
             }
         }
-        .task(id:model.state.selectedID) { selected=nil;activeQuery=[:];source="automatic";version="";query() }
+        .task(id:scope) { selected=nil;activeQuery=[:];source="automatic";version="";category="";query() }
+        .onChange(of:loading) { value in if !value && resources && state.detail?.id == lookupID && state.detail?.appId == appId { selected=state.detail;lookupID=nil } }
+        .onChange(of:state.detail?.id) { value in if resources && value == lookupID && state.detail?.appId == appId { selected=state.detail;lookupID=nil } }
+        .onChange(of:resourceType) { _ in selected=nil;category="";query() }
+        .confirmationDialog("Install this \(resourceType == "packs" ? "resource pack" : "world") into \(model.selected?.title ?? "the selected game")?",isPresented:$confirmResource,titleVisibility:.visible) {
+            Button(resourceType == "packs" ? "Install resource pack" : "Install world") { if let item=selected { model.send("workshopDownload",id:item.id,value:resourceType) } }
+            Button("Cancel",role:.cancel) {}
+        } message: { Text("A previous download of this same Workshop item will be replaced, including edits to that downloaded world. Other saves and mods are preserved.") }
         .onChange(of:source) { value in selected=nil;sort="popular";if value == "steam" {version=""};query() }
         .onChange(of:version) { value in if value == "1.3" { source="sgkoi" } }
     }
     @ViewBuilder private func image(_ item:PocketWorkshopItem)->some View {
         AsyncImage(url:item.preview) { phase in
             if let image=phase.image { image.resizable().scaledToFit() }
-            else { Image(systemName:"puzzlepiece.extension").resizable().scaledToFit().padding(32).foregroundStyle(.secondary) }
+            else { Image(systemName:resources ? (resourceType == "packs" ? "photo.on.rectangle" : "globe") : "puzzlepiece.extension").resizable().scaledToFit().padding(32).foregroundStyle(.secondary) }
         }
     }
     private func detail(_ item:PocketWorkshopItem)->some View {
@@ -162,23 +194,38 @@ struct PocketWorkshopView: View {
             if let refs=item.keyValues["modreferences"],!refs.isEmpty { Text("Required mods: \(refs)").font(.caption) }
             if let ids=item.dependencyIds,!ids.isEmpty { Text("\(ids.count) dependencies").font(.caption) }
             if item.available == false { Text("This archive entry has no downloadable .tmod file.").foregroundStyle(.secondary) }
-            Text("Packages are checked against the selected loader before installation. Some Workshop items require Steam access; errors are shown here. Enable installed mods in the game's Mods menu.").font(.caption).foregroundStyle(.secondary)
+            if !resources {
+            Text("Packages are checked against the selected loader before installation. Some Workshop items require Steam access; errors are shown here. Downloads enable mods and their installed requirements automatically. Use Installed to change selection.").font(.caption).foregroundStyle(.secondary)
+            }
             HStack {
+                if resources {
+                    Button("Download and install") { confirmResource=true }.disabled(downloading || loading || !installReady).accessibilityIdentifier("workshop.download")
+                } else {
                 Menu("Download and install") {
                     Button("Include required dependencies") { model.send("workshopDownload",id:item.id,value:"dependencies") }
                     Button("Only this mod") { model.send("workshopDownload",id:item.id) }
                 }.disabled(downloading || loading || model.selected?.prepared != true || item.available == false).accessibilityIdentifier("workshop.download")
+                }
                 if let url=item.website { Link(item.source == "sgkoi" ? "View archive" : "View on Steam",destination:url) }
             }
         }.padding(16).background(.quaternary,in:RoundedRectangle(cornerRadius:6))
     }
-    private func query(page:Int=1) {
+    private func details(_ id: String) {
+        model.send("workshopDetails",id:id,value:"{\"appId\":\(appId)}")
+    }
+    private func query(page:Int=1, lookup:Bool=false) {
+        searchFocused=false
+        let term=search.trimmingCharacters(in:.whitespacesAndNewlines)
+        if lookup && page == 1 && resources && !term.isEmpty && term.allSatisfy({$0.isNumber}) {
+            selected=nil;lookupID=search.trimmingCharacters(in:.whitespacesAndNewlines);details(lookupID!);return
+        }
         var params:[String:Any]
         if page>1 { params=activeQuery }
         else {
-            selected=nil
-            params=["source":mirror ? "sgkoi" : "steam","search":search.trimmingCharacters(in:.whitespacesAndNewlines),"sort":mirror && !["popular","name","updated"].contains(sort) ? "popular" : sort,"days":days,"side":side]
-            if !category.isEmpty { params["category"]=category };if !version.isEmpty { params["version"]=version };if !language.isEmpty { params["language"]=language }
+            selected=nil;lookupID=nil
+            params=["appId":appId,"source":mirror ? "sgkoi" : "steam","search":search.trimmingCharacters(in:.whitespacesAndNewlines),"sort":mirror && !["popular","name","updated"].contains(sort) ? "popular" : sort,"days":days,"side":side]
+            if resources { params["category"]=category.isEmpty ? (resourceType == "packs" ? "@terraria-packs" : "@terraria-worlds") : category }
+            else { if !category.isEmpty { params["category"]=category };if !version.isEmpty { params["version"]=version };if !language.isEmpty { params["language"]=language } }
             activeQuery=params
         }
         params["page"]=page

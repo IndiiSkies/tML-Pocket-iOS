@@ -9,16 +9,17 @@ private extension Color {
 // Values mirror reference/pocket-launcher/ui/launcher/src/styles/tml-theme.css.
 private struct PocketPalette {
     let light: Bool
-    var bg: Color { Color(hex: light ? 0xe4ecf8 : 0x131b37) }
-    var surface: Color { Color(hex: light ? 0xf6f9ff : 0x212b4f) }
-    var nav: Color { Color(hex: light ? 0xeef4fd : 0x171f3e) }
-    var text: Color { Color(hex: light ? 0x1d2a47 : 0xe9edff) }
-    var muted: Color { Color(hex: light ? 0x53648a : 0xbec9ee) }
-    var line: Color { Color(hex: light ? 0xb7c5df : 0x465889) }
-    var edge: Color { Color(hex: light ? 0x8b9bb6 : 0x090e21) }
-    var control: Color { Color(hex: light ? 0xe3ebf9 : 0x354881) }
-    var accent: Color { Color(hex: light ? 0x4369a6 : 0xa9c6ff) }
-    var launch: Color { Color(hex: light ? 0xa8c4ed : 0x495eab) }
+    var style: String = "tml"
+    var bg: Color { Color(hex: style == "tml" ? (light ? 0xe4ecf8 : 0x131b37) : style == "liquid" ? (light ? 0xdfefeb : 0x101f26) : (light ? 0xf5f6f3 : 0x0c0f14)) }
+    var surface: Color { Color(hex: style == "tml" ? (light ? 0xf6f9ff : 0x212b4f) : style == "liquid" ? (light ? 0xedf7f5 : 0x20373e) : (light ? 0xffffff : 0x20262f)) }
+    var nav: Color { Color(hex: style == "tml" ? (light ? 0xeef4fd : 0x171f3e) : style == "liquid" ? (light ? 0xedf7f5 : 0x20373e) : (light ? 0xfafbf8 : 0x12161c)) }
+    var text: Color { Color(hex: style == "tml" ? (light ? 0x1d2a47 : 0xe9edff) : style == "liquid" ? (light ? 0x223d40 : 0xe0eeee) : (light ? 0x24362e : 0xdce2ed)) }
+    var muted: Color { Color(hex: style == "tml" ? (light ? 0x53648a : 0xbec9ee) : style == "liquid" ? (light ? 0x405f63 : 0xb1cac8) : (light ? 0x68766d : 0x9ba6b7)) }
+    var line: Color { Color(hex: style == "tml" ? (light ? 0xb7c5df : 0x465889) : style == "liquid" ? (light ? 0x40696a : 0xb2d7d4) : (light ? 0xe1e6df : 0xffffff)).opacity(style == "liquid" ? (light ? 0.28:0.27):style == "default" && !light ? 19.0/255:1) }
+    var edge: Color { Color(hex: style == "tml" ? (light ? 0x8b9bb6 : 0x090e21) : style == "liquid" ? (light ? 0x588b82 : 0xcafaf2) : (light ? 0xffffff : 0x364337)).opacity(style == "liquid" ? (light ? 0.34:0.24):1) }
+    var control: Color { Color(hex: style == "tml" ? (light ? 0xe3ebf9 : 0x354881) : style == "liquid" ? (light ? 0xc1e5de : 0x30574f) : (light ? 0xe4eaf6 : 0x243b62)) }
+    var accent: Color { Color(hex: style == "tml" ? (light ? 0x4369a6 : 0xa9c6ff) : style == "liquid" ? (light ? 0x226f66 : 0x9de8d5) : (light ? 0x365c9b : 0xaecbff)) }
+    var launch: Color { Color(hex: style == "tml" ? (light ? 0xa8c4ed : 0x495eab) : style == "liquid" ? (light ? 0xa9dece : 0x365f56) : (light ? 0xb4d1ff : 0x242b36)) }
 }
 
 private enum Destination: String, CaseIterable {
@@ -39,6 +40,9 @@ struct PocketLauncherView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("PocketLauncher.theme") private var theme = "System"
+    @AppStorage("PocketLauncher.interface") private var interfaceStyle = "tml"
+    @AppStorage("PocketLauncher.background") private var backgroundStyle = "none"
+    @AppStorage("PocketLauncher.backgroundTint") private var backgroundTint = "#a8bea6"
     @AppStorage("PocketLauncher.motion") private var motion = true
     @State private var page: Destination = .home
     @State private var homeTab = "Dashboard"
@@ -49,9 +53,8 @@ struct PocketLauncherView: View {
     @State private var sheet: String?
     @State private var binding: LauncherSetting?
     @State private var bindingText = ""
-    @Namespace private var navigation
 
-    private var palette: PocketPalette { PocketPalette(light: theme == "Light" || (theme == "System" && scheme == .light)) }
+    private var palette: PocketPalette { PocketPalette(light: theme == "Light" || (theme == "System" && scheme == .light), style: interfaceStyle) }
     private var workshopState: PocketWorkshopState { (try? JSONDecoder().decode(PocketWorkshopState.self, from: Data(model.state.workshop.utf8))) ?? PocketWorkshopState() }
     private var selected: LauncherGame? { model.selected }
     private var hasTerraria: Bool { model.state.games.contains(where: { !$0.prepared && $0.terraria }) }
@@ -68,10 +71,10 @@ struct PocketLauncherView: View {
                 background
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
-                        if !portrait { navigationBar(portrait: false).frame(width: 76) }
+                        if !portrait { navigationBar(portrait:false,compact:size.size.height < 550).frame(width:size.size.height < 550 && size.size.width >= 600 ? 82 : size.size.width <= 760 ? 80:100) }
                         VStack(spacing: 0) {
-                            header(inlineTabs: !portrait)
-                            if portrait { tabs }
+                            header(inlineTabs:size.size.width >= 620)
+                            if size.size.width < 620 { tabs }
                             ScrollView {
                                 pageContent(wide: size.size.width > 640)
                                     .padding(.horizontal, portrait ? 12 : 20)
@@ -83,8 +86,16 @@ struct PocketLauncherView: View {
                             if page == .home { launchDock(portrait: portrait) }
                         }
                     }
-                    if portrait { navigationBar(portrait: true) }
+                    if portrait { navigationBar(portrait: true, bottomClearance: model.invertedPortrait ? max(0, size.safeAreaInsets.top - size.safeAreaInsets.bottom) : 0) }
                 }
+                .padding(.top, model.invertedPortrait ? min(0, size.safeAreaInsets.bottom - size.safeAreaInsets.top) : 0)
+                // Anchor portrait navigation to the physical edge. Only an
+                // upside-down cutout reserves space beneath the buttons.
+                .ignoresSafeArea(.container, edges: portrait && model.interfaceOrientation != .portraitUpsideDown ? .bottom : [])
+                // iOS reserves both horizontal safe-area margins. The source
+                // rail needs only the physical cutout side reserved.
+                .padding(.leading, !portrait && model.interfaceOrientation == .landscapeLeft ? -size.safeAreaInsets.leading : 0)
+                .padding(.trailing, !portrait && model.interfaceOrientation == .landscapeRight ? -size.safeAreaInsets.trailing : 0)
                 if model.state.launching {
                     CampfireSplash(profile: selected?.title ?? "tModLoader preview", message: model.state.message, motion: motion)
                         .transition(.opacity)
@@ -124,52 +135,68 @@ struct PocketLauncherView: View {
 
     private var background: some View {
         ZStack {
-            LinearGradient(colors: [palette.bg, palette.bg, palette.control.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            if interfaceStyle == "tml" {PocketSourceGradient(gradient:Gradient(stops:[.init(color:Color(hex:palette.light ? 0xf3f7fe:0x151c38),location:0),.init(color:palette.bg,location:0.45),.init(color:Color(hex:palette.light ? 0xd8e4f7:0x202a4e),location:1)]),degrees:155)} else {palette.bg}
+            if interfaceStyle == "tml" && backgroundStyle == "none" {
             Canvas { context, size in
                 let stars: [(CGFloat, CGFloat, CGFloat)] = [(17,31,2),(85,104,2),(163,49,2),(132,12,1),(42,79,1),(170,115,1)]
                 for x in stride(from: CGFloat(0), to: size.width, by: 188) {
                     for y in stride(from: CGFloat(0), to: size.height, by: 132) {
                         for (dx,dy,w) in stars {
-                            context.fill(Path(CGRect(x: x+dx, y: y+dy, width: w, height: w)), with: .color(palette.accent.opacity(0.26)))
+                            context.fill(Path(CGRect(x: x+dx, y: y+dy, width: w, height: w)), with: .color(Color(hex:palette.light ? 0x7d90b8:0xb1beef).opacity(palette.light ? 0.22:0.26)))
                         }
                     }
                 }
             }.accessibilityHidden(true)
+            }
+            PocketMediaBackground(mode:backgroundStyle,tint:.pocketHex(backgroundTint),playing:motion && !reduceMotion && !model.state.launching,light:palette.light)
         }.ignoresSafeArea()
     }
 
-    private func navigationBar(portrait: Bool) -> some View {
+    private func navigationBar(portrait:Bool,compact:Bool=false,bottomClearance:CGFloat=0) -> some View {
         Group {
             if portrait {
                 HStack(spacing: 3) { ForEach(Destination.allCases, id: \.self) { destination in navigationItem(destination) } }
                     .padding(.horizontal, 8).padding(.vertical, 6)
+                    .padding(.bottom, bottomClearance)
             } else {
                 VStack(spacing: 8) {
-                    asset("pocket-launcher.png").frame(width: 34, height: 34).padding(.bottom, 16).padding(.top, 16)
-                    ForEach(Destination.allCases, id: \.self) { destination in navigationItem(destination) }
-                    Spacer(minLength: 8)
+                    if !compact {asset("pocket-launcher.png").frame(width:42,height:42).padding(.bottom,25).padding(.top,18)}
+                    ForEach(Destination.allCases,id:\.self) { destination in
+                        if compact {Spacer(minLength:0)}
+                        navigationItem(destination,compact:compact)
+                    }
+                    Spacer(minLength:8)
                 }.padding(.horizontal, 8)
             }
-        }.background(palette.nav)
+        }.background {
+            // Extend the same navigation material through the cutout strip;
+            // only the buttons participate in safe-area layout.
+            Group {
+                if interfaceStyle == "liquid" {palette.surface.opacity(0.6).background(.ultraThinMaterial)}
+                else {palette.nav}
+            }.ignoresSafeArea(.container, edges: portrait ? .bottom : [.leading, .top, .bottom])
+        }
+            .overlay(alignment:portrait ? .top:.trailing) {if interfaceStyle == "tml" {Rectangle().fill(palette.line.opacity(0.45)).frame(width:portrait ? nil:1,height:portrait ? 1:nil)}}
     }
 
-    private func navigationItem(_ destination: Destination) -> some View {
+    private func navigationItem(_ destination:Destination,compact:Bool=false) -> some View {
         Button {
             page = destination
             query = ""
         } label: {
             VStack(spacing: 5) {
                 asset("nav-\(destination.rawValue.lowercased()).png").renderingMode(.template).frame(width: 21, height: 21)
-                Text(destination.rawValue).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                Text(destination.rawValue).font(.system(size:compact ? 10:11,weight:.medium)).lineLimit(1)
             }
-            .frame(maxWidth: .infinity).frame(minHeight: 54)
+            .frame(maxWidth:.infinity).frame(minHeight:compact ? 52:56)
             .background {
                 if page == destination {
-                    RoundedRectangle(cornerRadius: 6).fill(palette.control)
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.accent, lineWidth: 1))
-                        .matchedGeometryEffect(id: "navigation", in: navigation)
+                    RoundedRectangle(cornerRadius:interfaceStyle == "tml" ? 6:28).fill(interfaceStyle == "tml" ? palette.control:Color(hex:palette.light ? 0xe5e7e7:0x272727))
+                        .overlay {if interfaceStyle == "tml" {RoundedRectangle(cornerRadius:6).stroke(palette.accent,lineWidth:1)}}
+                        .allowsHitTesting(false)
                 }
             }
+            .foregroundStyle(page == destination ? (interfaceStyle == "tml" ? palette.accent:palette.text):palette.muted)
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityIdentifier("nav.\(destination.rawValue.lowercased())")
@@ -178,12 +205,12 @@ struct PocketLauncherView: View {
 
     private func header(inlineTabs: Bool) -> some View {
         HStack(spacing: 12) {
-            Text(page == .controls ? "Control management" : page.rawValue).font(.system(size: 19, weight: .bold))
-            if page == .home { asset("wordmark.png").scaledToFit().frame(width: inlineTabs ? 174 : 100, height: 28).accessibilityLabel("tML Pocket") }
-            if inlineTabs && page != .controls { tabs } else { Spacer(minLength: 0) }
+            if page == .home {asset("wordmark.png").scaledToFit().frame(width:inlineTabs ? 100:82,height:28).accessibilityLabel("TMLPocket")}
+            else {Text(page == .controls ? "Control management":page.rawValue).font(.system(size:18,weight:.semibold))}
+            if inlineTabs && page != .controls {tabContent(inline:true)} else {Spacer(minLength:0)}
             if page == .mods {
-                Button { model.send("importMods") } label: { Label("Import", systemImage: "square.and.arrow.down") }
-                    .disabled(selected?.prepared != true || model.state.busy)
+                Button {model.send("importMods")} label:{Image(systemName:"square.and.arrow.down").font(.system(size:19)).frame(width:44,height:44)}
+                    .accessibilityLabel("Import mods").disabled(model.state.busy)
                     .accessibilityIdentifier("mods.import")
             }
             Button { sheet = "Help" } label: { Image(systemName: "info.circle").font(.system(size: 19)) }
@@ -192,23 +219,24 @@ struct PocketLauncherView: View {
                 VStack(spacing: 3) {
                     Image(systemName: "arrow.down.to.line").font(.system(size: 19))
                     if workshopState.downloading == true { Text("Active").font(.system(size: 7)) }
-                }.frame(width: 66, height: 44)
+                }.frame(width:44,height:44)
             }.accessibilityLabel("Downloads").accessibilityIdentifier("launcher.downloads")
         }.padding(.horizontal, 20).frame(minHeight: 48)
             .overlay(alignment: .bottom) { palette.edge.frame(height: 1) }
     }
 
-    @ViewBuilder private var tabs: some View {
+    private var tabs:some View {tabContent(inline:false)}
+    @ViewBuilder private func tabContent(inline:Bool)->some View {
         switch page {
-        case .home: tabStrip(["Dashboard", "Profile overview"], selection: $homeTab, trailing: "Updates")
-        case .games: tabStrip(["Terraria", "tModLoader"], selection: $gameTab)
-        case .mods: tabStrip(["Installed", "Download", "Mod packs"], selection: $modTab)
-        case .settings: tabStrip(settingsTabs, selection: $settingTab)
+        case .home: tabStrip(["Dashboard", "Profile overview"], selection:$homeTab,inset:inline ? 6:20)
+        case .games: tabStrip(["Terraria", "tModLoader"], selection:$gameTab,inset:inline ? 6:20)
+        case .mods: tabStrip(["Installed", "Download", "Resources", "Mod packs"], selection:$modTab,inset:inline ? 6:20)
+        case .settings: tabStrip(settingsTabs,selection:$settingTab,inset:inline ? 6:20)
         case .controls: EmptyView()
         }
     }
 
-    private func tabStrip(_ items: [String], selection: Binding<String>, trailing: String? = nil) -> some View {
+    private func tabStrip(_ items: [String], selection: Binding<String>, trailing:String?=nil,inset:CGFloat=20)->some View {
         HStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 20) {
@@ -222,7 +250,7 @@ struct PocketLauncherView: View {
                                 }
                         }.buttonStyle(.plain).accessibilityAddTraits(selection.wrappedValue == item ? [.isSelected] : [])
                     }
-                }.padding(.horizontal, 20)
+                }.padding(.horizontal,inset)
             }
             if let trailing {
                 Text("\(trailing)\n[not implemented]").font(.system(size: 9)).foregroundStyle(palette.muted)
@@ -231,22 +259,43 @@ struct PocketLauncherView: View {
         }.overlay(alignment: .bottom) { palette.line.opacity(0.5).frame(height: 1) }
     }
 
-    @ViewBuilder private func pageContent(wide: Bool) -> some View {
+    // Bound SwiftUI's runtime generic metadata on devices with a 1 MB main
+    // stack. Opaque `some View` helpers alone still expand their full types.
+    private func pageContent(wide: Bool) -> AnyView {
         switch page {
         case .home:
-            if homeTab == "Profile overview" { overview } else { dashboard(wide: wide) }
-        case .games: gamesPage(wide: wide)
-        case .mods: modsPage
-        case .controls: controlsPage
-        case .settings: settingsPage
+            if homeTab == "Profile overview" { return AnyView(overview) }
+            return dashboard(wide: wide)
+        case .games: return AnyView(gamesPage(wide: wide))
+        case .mods: return AnyView(modsPage)
+        case .controls: return AnyView(controlsPage)
+        case .settings: return AnyView(settingsPage)
         }
     }
 
-    private func dashboard(wide: Bool) -> some View {
+    private func dashboard(wide: Bool) -> AnyView {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: wide ? 2 : 1)
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+        return AnyView(LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+            dashboardSetup(wide: wide)
+            dashboardShortcuts
+        })
+    }
+
+    private func dashboardSetup(wide: Bool) -> AnyView {
+        AnyView(
             panel {
                 VStack(spacing: 0) {
+                    dashboardCover(wide: wide)
+                    setupRow("Terraria", detail: hasTerraria ? "Installed game folder" : "Download from Steam or import your game", image: "terraria.png", ready: hasTerraria) { page = .games; gameTab = "Terraria" }
+                    setupRow("tModLoader", detail: model.state.games.first(where: { $0.prepared })?.title ?? "Import a prepared game folder", image: "tmodloader.png", ready: model.state.games.contains(where: { $0.prepared })) { page = .games; gameTab = "tModLoader" }
+                    setupRow("Runtime", detail: model.state.jitAvailable ? "\(model.state.runtime) · JIT \(model.state.jitEnabled ? "enabled" : "disabled")" : model.state.runtime, symbol: "cpu", ready: true) { page = .settings; settingTab = "Game & runtime" }
+                }
+            }
+        )
+    }
+
+    private func dashboardCover(wide: Bool) -> AnyView {
+        AnyView(
                     ZStack(alignment: .bottomLeading) {
                         GeometryReader { cover in
                             asset("forest.webp").scaledToFill()
@@ -263,11 +312,11 @@ struct PocketLauncherView: View {
                                 .font(.system(size: 11)).padding(6).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 4))
                         }.foregroundStyle(.white).padding(16)
                     }.frame(height: wide ? 180 : 140)
-                    setupRow("Terraria", detail: hasTerraria ? "Installed game folder" : "Download from Steam or import your game", image: "terraria.png", ready: hasTerraria) { page = .games; gameTab = "Terraria" }
-                    setupRow("tModLoader", detail: model.state.games.first(where: { $0.prepared })?.title ?? "Import a prepared game folder", image: "tmodloader.png", ready: model.state.games.contains(where: { $0.prepared })) { page = .games; gameTab = "tModLoader" }
-                    setupRow("Runtime", detail: model.state.jitAvailable ? "\(model.state.runtime) · JIT \(model.state.jitEnabled ? "enabled" : "disabled")" : model.state.runtime, symbol: "cpu", ready: true) { page = .settings; settingTab = "Game & runtime" }
-                }
-            }
+        )
+    }
+
+    private var dashboardShortcuts: AnyView {
+        AnyView(
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("Shortcuts").font(.system(size: 14, weight: .semibold))
@@ -281,7 +330,7 @@ struct PocketLauncherView: View {
                     tool("Game directory", detail: "Resources & saves", icon: "folder") { page = .settings; settingTab = "Storage & downloads" }
                 }
             }
-        }
+        )
     }
 
     private var overview: some View {
@@ -346,7 +395,7 @@ struct PocketLauncherView: View {
     private var modsPage: some View {
         VStack(alignment: .leading, spacing: 16) {
             if modTab == "Installed" {
-                HStack { Text("Mods").font(.headline); Spacer(); Text("Resources [not implemented]").font(.caption).foregroundStyle(palette.muted) }
+                HStack { Text("Mods").font(.headline); Spacer(); Text("tModLoader").font(.caption).foregroundStyle(palette.muted) }
                 panel {
                     HStack { Image(systemName: "magnifyingglass"); TextField("Search installed mods", text: $query).autocorrectionDisabled() }.padding(16)
                 }
@@ -378,7 +427,7 @@ struct PocketLauncherView: View {
                         }
                     }
                 }
-                action("Import mod files", icon: "square.and.arrow.down", type: "importMods", enabled: selected?.prepared == true)
+                action("Import mod files", icon: "square.and.arrow.down", type:"importMods",enabled:!model.state.busy)
                 if selected?.prepared != true { Text("Select a prepared tModLoader game first.").foregroundStyle(palette.muted) }
                 action("Open game to manage mods", icon: "play.fill", type: "launch", enabled: selected?.prepared == true)
                 panel {
@@ -390,6 +439,9 @@ struct PocketLauncherView: View {
                 }
             } else if modTab == "Download" {
                 PocketWorkshopView(model: model)
+            } else if modTab == "Resources" {
+                gameSelector
+                PocketWorkshopView(model: model, resources: true)
             } else {
                 panel { supported("Mod packs", detail: "Available in the existing game's Mods → Mod Packs menu.") }
                 action("Open game for mod packs", icon: "play.fill", type: "launch", enabled: selected?.prepared == true)
@@ -436,14 +488,11 @@ struct PocketLauncherView: View {
                             Picker("Theme", selection: $theme) { ForEach(["System", "Light", "Dark"], id: \.self) { Text($0) } }.labelsHidden()
                         }.padding(16)
                         Divider().overlay(palette.line)
-                        HStack { settingCopy("Interface", "tModLoader"); Text("Default / Liquid [not implemented]").font(.caption).foregroundStyle(palette.muted) }.padding(16)
+                        PocketAppearanceSettings()
                         Divider().overlay(palette.line)
                         Toggle(isOn: $motion) { settingCopy("Animations", "Respect Reduce Motion") }.padding(16)
                         supported("Launcher orientation", detail: "Follows the device in portrait and landscape")
                         unavailable("Language", detail: "Translations")
-                        unavailable("Background", detail: "Custom image / video")
-                        supported("Loading animation", detail: "Original animated campfire; respects Reduce Motion")
-                        unavailable("Custom loading animation", detail: "Import your own GIF / WebP")
                         unavailable("Quick tools", detail: "Customize the dashboard")
                     }
                 }
@@ -494,22 +543,85 @@ struct PocketLauncherView: View {
                     unavailable("Download settings", detail: "Queue, concurrency and speed limits")
                     HStack {
                         settingCopy("Diagnostics", "Read and share the game's existing log files")
-                        action("View logs", icon: "doc.text", type: "logs", enabled: selected != nil)
+                        action("View logs", icon: "doc.text", type: "logs")
                     }.padding(16)
                 } }
-            default:
-                panel {
-                    VStack(spacing: 14) {
-                        asset("pocket-launcher.png").frame(width: 72, height: 72)
-                        Text(model.state.name).font(.title2.bold())
-                        Text(model.state.version).foregroundStyle(palette.muted)
-                        Text("Pocket launcher interface · SwiftUI\nRotatingartLauncher runtime").multilineTextAlignment(.center)
-                        action("About & licenses", icon: "info.circle", type: "about")
-                        Text("Check for updates [not implemented]").font(.caption).foregroundStyle(palette.muted)
-                    }.padding(24).frame(maxWidth: .infinity)
-                }
+            default: aboutContent
             }
         }
+    }
+
+    private let upstreamProject = "https://github.com/FireworkSky/tML-Pocket-Launcher"
+
+    private var aboutContent: some View {
+        VStack(spacing: 16) {
+            panel { VStack(alignment: .leading, spacing: 0) {
+                aboutHeading("About the launcher")
+                HStack(alignment: .top, spacing: 12) {
+                    asset("pocket-launcher.png").frame(width: 54, height: 54)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(model.state.name).font(.headline)
+                        Text("Play Terraria and tModLoader on iOS. Install your own game resources, choose a version, and keep characters, worlds, mods and touch layouts per installation.").font(.subheadline).foregroundStyle(palette.muted)
+                        Text("iOS · \(model.state.version)").font(.caption).padding(.horizontal, 8).padding(.vertical, 4).background(palette.control,in:Capsule())
+                    }
+                }.padding(16)
+                aboutLink("Project author", "FireworkSky develops and maintains the original launcher, adapting desktop tModLoader to Android.", "FireworkSky", "https://github.com/FireworkSky")
+                aboutLink("Project repository", "Source code, build instructions and the original project’s change history.", "GitHub", upstreamProject)
+                aboutLink("Contributors and credits", "Aalt-hy contributed workspace tabs, page transitions and glass panels. In-game touch controls are based on yu’s MobileJoystick; parts of the Android adaptation come from RotatingartLauncher.", "View contributions", upstreamProject + "/graphs/contributors")
+                aboutLink("First time using the launcher", "The upstream guide explains game resources, first launch and adding mods.", "Read the getting-started guide", upstreamProject + "/blob/HEAD/docs/getting-started.md")
+                HStack(alignment: .top) {
+                    settingCopy("Version and runtime", "\(model.state.name) \(model.state.version)\n\(Bundle.main.bundleIdentifier ?? "")\niOS \(UIDevice.current.systemVersion)\nSelected game: \(selected?.title ?? "None")\nRuntime: \(model.state.runtime)")
+                }.padding(16)
+            } }
+            panel { VStack(alignment: .leading, spacing: 0) {
+                aboutHeading("Community")
+                aboutLink("QQ group", "Join tML Pocket Launcher QQ Group 1 to compare mod setups, share touch layouts or get help with installation.", "Join the QQ group", "https://qm.qq.com/q/260HNI4rsU")
+                aboutLink("Discord", "Compare notes with other players. Share your device model, mod version and screenshots.", "Join Discord", "https://discord.gg/EzChN5tDW")
+                aboutLink("Report a problem or suggest a change", "Search existing upstream issues and include reproducible steps when reporting a problem.", "View GitHub Issues", upstreamProject + "/issues")
+            } }
+            panel { VStack(alignment: .leading, spacing: 0) {
+                aboutHeading("Support us")
+                aboutLink("Sponsorship", "You can voluntarily support the original project through FireworkSky’s Afdian page.", "Support on Afdian", "https://ifdian.net/a/FireworkSky")
+                aboutLink("Contribute to the project", "Share documentation changes, code patches or device test results.", "Read the contribution guide", upstreamProject + "/blob/HEAD/CONTRIBUTING.md")
+                HStack { settingCopy("Supporters", "Thank you to players supporting development."); Spacer(); Text("No public list yet").font(.caption).foregroundStyle(palette.muted) }.padding(16)
+            } }
+            panel { VStack(alignment: .leading, spacing: 0) {
+                aboutHeading("Logs and licenses")
+                HStack {
+                    settingCopy("Diagnostic logs", "Game run reports, crash recovery, iOS device details and JIT/JITless runtime metadata.")
+                    action("View logs", icon:"doc.text",type:"logs")
+                }.padding(16)
+                HStack {
+                    settingCopy("Open source and licenses", "TMLPocket project license and the notices bundled with this iOS launcher. Available offline.")
+                    Button("About & licenses") { sheet = "About & licenses" }.accessibilityIdentifier("about.licenses")
+                }.padding(16)
+                DisclosureGroup("Legal notice and usage notes") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Terraria and third-party assets and trademarks belong to their respective owners. Supply your own game files.")
+                        Text("This port retains the project’s GPLv3 license. Third-party components retain their own license terms; read the bundled texts in About & licenses.")
+                        Text("Check game and mod compatibility before importing. Back up characters and worlds before updating games, changing mods or clearing application data.")
+                    }.font(.subheadline).foregroundStyle(palette.muted).padding(.top, 8)
+                }.padding(16)
+            } }
+        }
+    }
+
+    private func aboutHeading(_ title: String) -> some View {
+        Text(title).font(.headline).padding(16)
+    }
+
+    private func aboutLink(_ title:String,_ detail:String,_ label:String,_ address:String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 18) {
+                settingCopy(title, detail).frame(minWidth: 190, maxWidth: .infinity, alignment: .leading)
+                Link(label,destination:URL(string:address)!).fixedSize(horizontal:true,vertical:false)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                settingCopy(title,detail)
+                Link(label,destination:URL(string:address)!)
+            }
+        }.font(.subheadline).padding(16)
+            .overlay(alignment:.top) {palette.line.opacity(0.5).frame(height:1)}
     }
 
     private var gameSelector: some View {
@@ -532,7 +644,7 @@ struct PocketLauncherView: View {
                     settingCopy("Game runtime", model.state.jitEnabled ? "JIT enabled" : model.state.runtime == "JIT" ? "JIT selected · waiting for device/helper" : "JITless selected")
                     Picker("Runtime", selection: Binding(get: { model.state.runtime }, set: { model.send("runtime", value: $0) })) {
                         ForEach(model.state.runtimeModes, id: \.self) { Text($0).tag($0) }
-                    }.labelsHidden().disabled(selected?.legacy != true).accessibilityIdentifier("runtime.mode")
+                    }.labelsHidden().disabled(selected == nil).accessibilityIdentifier("runtime.mode")
                 }.padding(16)
                 Text(model.state.runtimeNote).font(.caption).foregroundStyle(palette.muted).padding(.horizontal, 16).padding(.bottom, 16)
             }
@@ -607,7 +719,7 @@ struct PocketLauncherView: View {
                     .background(LinearGradient(colors: [palette.launch, palette.control], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 6))
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.edge, lineWidth: 2))
             }.buttonStyle(.plain).frame(maxWidth: portrait ? 150 : 180).disabled(model.state.busy).accessibilityIdentifier("launch.play")
-        }.padding(.horizontal, portrait ? 16 : 24).padding(.vertical, 12).background(palette.nav)
+        }.padding(.horizontal, portrait ? 16 : 24).padding(.vertical, 12).background { PocketSurface(style:interfaceStyle,fill:palette.nav,edge:palette.line,light:palette.light,radius:0) }
     }
 
     @ViewBuilder private var sheetContent: some View {
@@ -615,6 +727,7 @@ struct PocketLauncherView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     switch sheet {
+                    case "About & licenses": PocketLicenseContents(name:model.state.name,version:model.state.version)
                     case "Select game": gameSelector
                     case "Downloads":
                         PocketStoreProgress(model:model)
@@ -641,10 +754,9 @@ struct PocketLauncherView: View {
 
     private func panel<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         content().frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.edge, lineWidth: 2))
-            .shadow(color: palette.edge.opacity(0.4), radius: 0, x: 0, y: 2)
+            .background { PocketSurface(style:interfaceStyle,fill:palette.surface,edge:palette.edge,light:palette.light,radius:interfaceStyle == "tml" ? 6:20) }
+            .clipShape(RoundedRectangle(cornerRadius:interfaceStyle == "tml" ? 6:20))
+            .shadow(color:palette.edge.opacity(interfaceStyle == "tml" ? 0.4:0.12),radius:interfaceStyle == "tml" ? 0:16,x:0,y:interfaceStyle == "tml" ? 2:8)
     }
 
     private func editionAction(_ title: String, icon: String, tint: Color) -> some View {
@@ -660,19 +772,19 @@ struct PocketLauncherView: View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.control, lineWidth: 6))
     }
 
-    private func setupRow(_ title: String, detail: String, image: String? = nil, symbol: String = "", ready: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func setupRow(_ title: String, detail: String, image: String? = nil, symbol: String = "", ready: Bool, action: @escaping () -> Void) -> AnyView {
+        AnyView(Button(action: action) {
             HStack(spacing: 12) {
                 Group { if let image { asset(image) } else { Image(systemName: symbol).font(.system(size: 21)) } }.frame(width: 34, height: 34)
                 VStack(alignment: .leading, spacing: 4) { Text(title).font(.system(size: 13, weight: .semibold)); Text(detail).font(.system(size: 11)).foregroundStyle(palette.muted) }
                 Spacer()
                 Image(systemName: ready ? "checkmark" : "chevron.right").foregroundStyle(palette.accent)
             }.padding(.horizontal, 12).frame(minHeight: 62).contentShape(Rectangle())
-        }.buttonStyle(.plain).overlay(alignment: .top) { palette.line.opacity(0.6).frame(height: 1) }
+        }.buttonStyle(.plain).overlay(alignment: .top) { palette.line.opacity(0.6).frame(height: 1) })
     }
 
-    private func tool(_ title: String, detail: String, icon: String, available: Bool = true, action: @escaping () -> Void = {}) -> some View {
-        Button(action: action) {
+    private func tool(_ title: String, detail: String, icon: String, available: Bool = true, action: @escaping () -> Void = {}) -> AnyView {
+        AnyView(Button(action: action) {
             VStack(alignment: .leading, spacing: 12) {
                 if icon == "puzzlepiece.extension" || icon == "slider.horizontal.3" {
                     asset(icon == "puzzlepiece.extension" ? "nav-mods.png" : "nav-controls.png").renderingMode(.template)
@@ -686,7 +798,7 @@ struct PocketLauncherView: View {
             }.padding(16).frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
                 .background(palette.control, in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.edge, lineWidth: 2))
-        }.buttonStyle(.plain).disabled(!available)
+        }.buttonStyle(.plain).disabled(!available))
     }
 
     private func unavailable(_ title: String, detail: String) -> some View {

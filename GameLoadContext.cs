@@ -5,9 +5,9 @@ using System.Runtime.Loader;
 
 namespace RotatingArtLauncher;
 
-internal sealed class GameLoadContext(string directory, bool terrariaCompatibility, string? terrariaAotPath, bool tModLoader, string? selectedAssembly = null) : AssemblyLoadContext
+internal sealed class GameLoadContext(string directory, bool terrariaCompatibility, string? terrariaAotPath, bool tModLoader, string? selectedAssembly = null, Func<byte[],byte[]>? ilPreparer = null, string? ilPreparationVersion = null) : AssemblyLoadContext
 {
-    private readonly string imageScope = tModLoader ? ImageHash(selectedAssembly ?? Path.Combine(directory, File.Exists(Path.Combine(directory,"tModLoader.dll")) ? "tModLoader.dll" : "tModLoader.Legacy.exe")) : "";
+    private readonly string imageScope = tModLoader ? ImageHash(GameIlOverlay.Select(selectedAssembly ?? Path.Combine(directory, File.Exists(Path.Combine(directory,"tModLoader.dll")) ? "tModLoader.dll" : "tModLoader.Legacy.exe"))) : "";
     public Assembly? EmbeddedLibraryOwner { get; set; }
 
     private static string ImageHash(string path)
@@ -24,6 +24,12 @@ internal sealed class GameLoadContext(string directory, bool terrariaCompatibili
     public Assembly LoadSessionAssembly(string path)
     {
         if (!tModLoader) return LoadFromAssemblyPath(path);
+        var imageName=Path.GetFileName(path);
+        var simpleName=Path.GetFileNameWithoutExtension(path);
+        path=GameIlOverlay.Select(path);
+        if(ilPreparer!=null&&File.Exists(Path.Combine(directory,".pocket-il-hooks.json"))&&simpleName is not ("tModLoader" or "tModLoader.Legacy" or "ManagedILHooks" or "LegacyTextureStreaming" or "TerrariaHooks")&&!simpleName.StartsWith("MonoMod",StringComparison.Ordinal)&&!simpleName.StartsWith("Mono.Cecil",StringComparison.Ordinal)&&!simpleName.StartsWith(".pocket-",StringComparison.Ordinal)) {
+            path=GamePreparedImages.Select(path,imageScope,ilPreparer,ilPreparationVersion??"1");
+        }
         // Mono caches mapped images by path even across load contexts. Activation
         // replaces files at the same Games/tModLoader paths, so each distinct
         // image needs an immutable loading path. Keep its directory unchanged
@@ -31,7 +37,7 @@ internal sealed class GameLoadContext(string directory, bool terrariaCompatibili
         var hash = ImageHash(path);
         // Scope shared dependencies to the selected engine too: identical FNA
         // bytes may need to bind a different ReLogic API in another release.
-        var image = Path.Combine(Path.GetDirectoryName(path)!, ".pocket-load-" + imageScope + "-" + hash + "-" + Path.GetFileName(path));
+        var image = Path.Combine(Path.GetDirectoryName(path)!, ".pocket-load-" + imageScope + "-" + hash + "-" + imageName);
         if (!File.Exists(image)) File.Copy(path, image);
         if (ImageHash(image) != hash)
             throw new IOException("The runtime image cache differs from the selected release. Reinstall this version.");
@@ -48,11 +54,20 @@ internal sealed class GameLoadContext(string directory, bool terrariaCompatibili
             _ = LoadGameAssembly(name) ?? throw new FileNotFoundException("Selected game dependency is missing: " + name);
     }
 
+    public void EndIlSession()
+    {
+        var helper=Assemblies.FirstOrDefault(a=>a.GetName().Name=="ManagedILHooks");
+        helper?.GetType("PocketRuntime.ManagedILHooks")?.GetMethod("EndSession")?.Invoke(null,null);
+    }
+
     public void ConfigureGameResolver(Assembly game)
     {
         // Desktop tML installs an AppDomain-wide resolver that assumes exactly
         // one copy of each game library exists. The launcher owns resolution
         // across engine sessions and has already preloaded the selected files.
+        if(ilPreparer!=null&&File.Exists(Path.Combine(directory,".pocket-il-hooks.json")))
+            LoadFromAssemblyName(new AssemblyName("ManagedILHooks")).GetType("PocketRuntime.ManagedILHooks",true)!.GetProperty("AssemblyPreparer")!.SetValue(null,ilPreparer);
+        GameSharedDependencies.Bind(game);
         var type = game.GetType("Terraria.ModLoader.Core.AssemblyResolving");
         const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
         var initialized = type?.GetField("init", flags);
@@ -131,7 +146,7 @@ internal sealed class GameLoadContext(string directory, bool terrariaCompatibili
         }
 
         var path = Path.Combine(directory, simpleName + ".dll");
-        if (File.Exists(path))
+        if (File.Exists(path) || (tModLoader && simpleName=="ManagedILHooks" && File.Exists(Path.Combine(directory,".pocket-il-hooks.json"))))
         {
 #if RAL_CORECLR_HOST
             // The frozen OSX Steamworks binding is pure IL in an AMD64 PE32+

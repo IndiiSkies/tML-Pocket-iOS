@@ -1,7 +1,7 @@
 # Project baseline
 
-This checkout currently produces **tModLoader Preview**, private/non-release,
-v0.1.27/build 48 (`com.ralaunch.tmltest`). Its HDR/terrain fixes are NOT merged
+This checkout currently produces **TMLPocket** (formerly tModLoader Preview), private/non-release,
+v0.1.27/build 48 (`com.ral.tmlpocketios`). Its HDR/terrain fixes are NOT merged
 into Ather2D. Follow [.cursor/rules/launcher-channels.mdc](.cursor/rules/launcher-channels.mdc)
 and [scripts/launcher-channels.json](scripts/launcher-channels.json).
 The last packaged Ather2D iOS release is v0.1.6/build 7 (`com.ralaunch.ios`);

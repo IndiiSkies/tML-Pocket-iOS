@@ -20,7 +20,7 @@ internal sealed class PocketSnapshot
     public string RuntimeNote { get; init; } = "";
     public string ModsError { get; init; } = "";
     public PocketMod[] Mods { get; init; } = [];
-    public string Name { get; init; } = "tModLoader Preview";
+    public string Name { get; init; } = "TMLPocket";
     public string Version { get; init; } = "";
     public string Store { get; init; } = "{}";
     public string Workshop { get; init; } = "{}";

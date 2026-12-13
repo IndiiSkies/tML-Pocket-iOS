@@ -106,6 +106,7 @@ internal sealed class GameControls : IDisposable
             AddKeyboardButton(view);
         }
 
+        PocketDiagnostics.FirstFrame(SdlInput.FrameSerial());
         UpdateDisplay?.Invoke();
         ApplyHudInsets?.Invoke(window.SafeAreaInsets, window.Bounds.Size);
         if (pauseRequested)

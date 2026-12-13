@@ -3,8 +3,8 @@
     <TargetFramework>net10.0-ios</TargetFramework>
     <OutputType>Exe</OutputType>
     <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
-    <ApplicationId>com.ralaunch.tmltest</ApplicationId>
-    <ApplicationTitle>tModLoader Preview</ApplicationTitle>
+    <ApplicationId>com.ral.tmlpocketios</ApplicationId>
+    <ApplicationTitle>TMLPocket</ApplicationTitle>
     <ApplicationDisplayVersion>0.1.27</ApplicationDisplayVersion>
     <ApplicationVersion>48</ApplicationVersion>
     <Nullable>enable</Nullable>
@@ -34,6 +34,7 @@
     <Reference Include="SteamKit2"><HintPath>.artifacts/workshop-ios/SteamKit2.dll</HintPath></Reference>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <TrimmerRootAssembly Include="$(AssemblyName)" />
+    <TrimmerRootAssembly Include="ManagedILHooks" />
     <LinkerArgument Include="-Wl,-export_dynamic" />
     <BundleResource Include="Assets/**/*;LICENSE" />
     <BundleResource Include=".artifacts/native-gameplay-fonts/**/*" LogicalName="Assets/PocketGameFonts/%(RecursiveDir)%(Filename)%(Extension)" />
@@ -75,7 +76,7 @@
   <ItemGroup><PocketGameplaySwift Include="Native/Gameplay/*.swift" /></ItemGroup>
   <Target Name="BuildSwiftLauncher" BeforeTargets="ResolveNativeReferences"
           Condition="'$(RuntimeIdentifier)' != ''"
-          Inputs="@(PocketGameplaySwift);Native/Launcher/PocketRadialGesture.swift;Native/Launcher/PocketRadialOverlay.swift;Native/Launcher/PocketDrawnArtwork.swift;Native/Launcher/PocketRawImage.swift;Native/Launcher/PocketTexturePack.swift;Native/Launcher/PocketTextureManifest.swift;Native/Launcher/PocketNativeEditor.swift;Native/Launcher/PocketControlLayers.swift;Native/Launcher/PocketControlSkin.swift;Native/Launcher/PocketWorkshopView.swift;Native/Launcher/LauncherModels.swift;Native/Launcher/LauncherBridge.swift;Native/Launcher/CampfireSplash.swift;Native/Launcher/PocketLauncherView.swift;scripts/build-swift-launcher.sh"
+          Inputs="@(PocketGameplaySwift);Native/Launcher/PocketRadialGesture.swift;Native/Launcher/PocketRadialOverlay.swift;Native/Launcher/PocketDrawnArtwork.swift;Native/Launcher/PocketRawImage.swift;Native/Launcher/PocketTexturePack.swift;Native/Launcher/PocketTextureManifest.swift;Native/Launcher/PocketNativeEditor.swift;Native/Launcher/PocketControlLayers.swift;Native/Launcher/PocketControlSkin.swift;Native/Launcher/PocketWorkshopView.swift;Native/Launcher/LauncherModels.swift;Native/Launcher/LauncherBridge.swift;Native/Launcher/PocketAbout.swift;Native/Launcher/PocketAppearance.swift;Native/Launcher/CampfireSplash.swift;Native/Launcher/PocketLauncherView.swift;scripts/build-swift-launcher.sh"
           Outputs="$(NativeBuildDir)/PocketLauncher.framework/PocketLauncher">
     <Exec Command="bash &quot;$(MSBuildProjectDirectory)/scripts/build-swift-launcher.sh&quot; &quot;$(RuntimeIdentifier)&quot; &quot;$(NativeBuildDir)/PocketLauncher.framework&quot;" />
   </Target>

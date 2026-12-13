@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using RotatingArtLauncher;
+if(args is ["--extend-modern-hooks",var root,var destination]) {PortableTmlPreparation.ExtendModernHooks(root,destination);return 0;}
 if (args is ["--automatic-legacy",var legacyInput,var legacyFna,var legacyDestination,var legacyAssets]) {PortableTmlPreparation.PrepareLegacy(legacyInput,legacyFna,legacyDestination,legacyAssets,Console.WriteLine,default);return 0;}
 if (args is ["--adapt-bridge",var template,var bridgeRoot,var bridgeLoader,var bridgeFile]) {PortableBridge.Prepare(template,bridgeRoot,bridgeLoader,bridgeFile);return 0;}
 if (args is ["--export-anchors", var reference, var anchors]) { PortableTmlPreparation.ExportAnchors(reference,anchors);return 0; }

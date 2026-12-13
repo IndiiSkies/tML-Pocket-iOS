@@ -34,6 +34,7 @@ internal static class CoreClrRuntime
             throw new NotSupportedException("JIT currently supports the prepared Legacy game. Select JITless for this game.");
         if (CanStart() != 1)
             throw new InvalidOperationException("Connect the JIT debugger helper before playing with JIT, or select JITless in Controls.");
+        PocketDiagnostics.Runtime("JIT","CoreCLR",null);
         sessions.RecordStart(jit: true);
         controls.UpdateDisplay = Update;
         controls.ReadTouchScene = () => (TouchScene)Scene();

@@ -57,7 +57,7 @@ public static unsafe class CoreClrGameHost
                 throw new NotSupportedException("The JIT backend currently supports the prepared Legacy game.");
             using var memory = new CoreClrMemoryMonitor(request.SaveDirectory);
             CoreClrGamePlatform.PhysicalMemory = request.PhysicalMemory;
-            context = new GameLoadContext(Path.GetDirectoryName(request.AssemblyPath)!, false, null, true);
+            context = new GameLoadContext(Path.GetDirectoryName(request.AssemblyPath)!, false, null, true,request.AssemblyPath,bytes=>PortableBridge.PrepareIlAssembly(bytes,Path.GetDirectoryName(request.AssemblyPath)),typeof(PortableBridge).Assembly.ManifestModule.ModuleVersionId.ToString("N"));
             AppDomain.CurrentDomain.AssemblyResolve += context.ResolveEmbeddedDependency;
             var assembly = context.LoadFromAssemblyPath(request.AssemblyPath);
             if (LegacyCoreClrCompatibility.RepairArchiveCache(assembly, request.AssemblyPath))
@@ -104,6 +104,7 @@ public static unsafe class CoreClrGameHost
         }
         finally
         {
+            try{context?.EndIlSession();}catch(Exception error){Console.Error.WriteLine("IL hook cleanup: "+error);}
             if (context is not null) AppDomain.CurrentDomain.AssemblyResolve -= context.ResolveEmbeddedDependency;
             update = pause = null; scene = null; text = null; aim = null; face = null; hud = null;
         }

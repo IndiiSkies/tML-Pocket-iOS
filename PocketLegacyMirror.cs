@@ -100,7 +100,7 @@ internal static class PocketLegacyMirror
                 var pieces=raw.Split('@');Version? required=null;if(pieces.Length>2||pieces.Length==2&&!Version.TryParse(pieces[1],out required))throw new InvalidDataException("Invalid archive dependency version.");await Install(Name(pieces[0]),depth+1,required);
             }
             var file=await DownloadAsync(detail,cache,progress,ct);
-            var mod=await Task.Run(()=>PocketWorkshopInstaller.Install(file,mods,loader,name,ct),ct);File.Delete(file);completed.Add(mod.Name+" v"+mod.Version);
+            var mod=await Task.Run(()=>PocketWorkshopInstaller.InstallDownloaded(file,mods,loader,name,ct),ct);File.Delete(file);completed.Add(mod.Name+" v"+mod.Version);
         }
         await Install(id,0);return completed;
     }

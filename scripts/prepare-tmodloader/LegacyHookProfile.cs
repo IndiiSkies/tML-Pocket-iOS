@@ -37,6 +37,11 @@ internal static partial class DesktopPatches
         var supported = new List<string>();
         var failures = new List<string>();
         var binders = new List<(string Key, MethodDefinition Binder)>();
+        // Index the original surface once. Rebuilding every candidate's FullName
+        // for every HookGen event is prohibitively expensive under the interpreter.
+        var targets=new Dictionary<string,MethodDefinition?>(StringComparer.Ordinal);
+        foreach(var method in game.GetTypes().SelectMany(t=>t.Methods))if(!targets.TryAdd(method.FullName,method))targets[method.FullName]=null;
+
         foreach (var type in hooks.GetTypes().Where(t => (t.FullName.StartsWith("On.", StringComparison.Ordinal) || t.Name.StartsWith("On_", StringComparison.Ordinal))).ToArray())
         foreach (var add in type.Methods.Where(m => m.Name.StartsWith("add_", StringComparison.Ordinal)).ToArray())
         {
@@ -49,7 +54,7 @@ internal static partial class DesktopPatches
             {
                 var source = add.Body.Instructions.Where(i => i.OpCode == OpCodes.Ldtoken)
                     .Select(i => i.Operand).OfType<MethodReference>().SingleOrDefault();
-                var target = source is null ? null : game.GetType(source.DeclaringType.FullName)?.Methods.SingleOrDefault(m => m.FullName == source.FullName);
+                var target = source is not null && targets.TryGetValue(source.FullName,out var found) ? found : null;
                 reason = target is null ? "target not present in this game assembly" :
                     target.IsConstructor ? "constructor hooks require separate preparation" :
                     !target.HasBody ? "target has no managed body" :
@@ -75,7 +80,7 @@ internal static partial class DesktopPatches
         if (!complete && keys.Except(supported).Any()) throw new InvalidDataException("Requested hook could not be prepared: " + string.Join(", ", keys.Except(supported)));
         if (binders.Count > 0)
         {
-            var registry = new TypeDefinition("", "<RALPreparedHooks>", TypeAttributes.NotPublic | TypeAttributes.Abstract | TypeAttributes.Sealed, game.TypeSystem.Object);
+            var registry = new TypeDefinition("", "<RALPreparedHooks" + (game.Types.Count(t=>t.Name.StartsWith("<RALPreparedHooks",StringComparison.Ordinal)) is var registryCount && registryCount>0 ? registryCount.ToString() : "") + ">", TypeAttributes.NotPublic | TypeAttributes.Abstract | TypeAttributes.Sealed, game.TypeSystem.Object);
             game.Types.Add(registry);
             var initialize = AddMethod(registry, "Register", MethodAttributes.Assembly | MethodAttributes.Static, game.TypeSystem.Void, []);
             foreach (var batch in binders.Chunk(128))

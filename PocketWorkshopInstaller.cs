@@ -9,6 +9,16 @@ namespace RotatingArtLauncher.Workshop;
 internal sealed record WorkshopMod(string Name,string Version,string Loader) { internal string Title {get;init;} = Name; internal string[] Dependencies {get;init;} = []; }
 internal static class PocketWorkshopInstaller
 {
+    internal static WorkshopMod InstallDownloaded(string payload,string mods,string loader,string? expectedName,CancellationToken ct)
+        => InstallEnabled(payload,mods,loader,expectedName,ct,"Downloaded");
+    internal static WorkshopMod InstallImported(string payload,string mods,string loader,CancellationToken ct)
+        => InstallEnabled(payload,mods,loader,null,ct,"Imported");
+    private static WorkshopMod InstallEnabled(string payload,string mods,string loader,string? expectedName,CancellationToken ct,string operation) {
+        var mod=Install(payload,mods,loader,expectedName,ct);
+        try{new PocketModSelection().SetEnabled(mods,mod.Name+".tmod",true);}
+        catch(Exception error) when(error is IOException or InvalidDataException){throw new IOException($"{operation} {mod.Name}, but it could not be enabled: {error.Message}",error);}
+        return mod;
+    }
     const long Limit=1024L*1024*1024;
     internal static WorkshopMod Read(string file,bool verifyHash=true,bool metadata=false)
     {
@@ -61,7 +71,10 @@ internal static class PocketWorkshopInstaller
     internal static bool Compatible(string candidate,string active)
     {
         if(!Version.TryParse(candidate,out var c)||!Version.TryParse(active,out var a))return false;
-        return c.Major==a.Major&&c.Minor==a.Minor&&c<=a;
+        // Android WorkshopContentInstaller.sameLoaderBranch: separate Terraria
+        // 1.3, 1.4.3 and 1.4.4 streams, allowing older loader builds.
+        static int Stream(Version v)=>v<new Version(0,12)?1:v<new Version(2022,10)?2:v<new Version(2023,3,85)?0:3;
+        return Stream(a)!=0&&Stream(c)==Stream(a)&&c<=a;
     }
     internal static WorkshopMod Install(string payload,string mods,string loader,string? expectedName,CancellationToken ct)
     {
@@ -90,7 +103,7 @@ internal static class PocketWorkshopInstaller
         }
         if(candidates.Count==0||candidates.Select(c=>c.Mod.Name).Distinct().Count()!=1)throw new InvalidDataException("Workshop item must contain one mod, possibly in multiple loader versions.");
         var selected=candidates.Where(c=>Compatible(c.Mod.Loader,loader)).OrderByDescending(c=>Version.Parse(c.Mod.Loader)).ThenByDescending(c=>Version.Parse(c.Mod.Version)).FirstOrDefault();
-        if(selected.Mod==null)throw new InvalidDataException($"No compatible mod package for tModLoader {loader}. Available: {string.Join(", ",candidates.Select(c=>c.Mod.Loader).Distinct())}. Select a compatible game or import the appropriate version.");
+        if(selected.Mod==null)throw new InvalidDataException($"No compatible mod package for tModLoader {loader}. Available: {string.Join(", ",candidates.Select(c=>c.Mod.Loader).Distinct())}. The launcher is installing into the selected runtime shown above, not the version filter. Select an installed tModLoader version at least as new as the package, or import an older mod release for this runtime.");
         if(expectedName!=null&&selected.Mod.Name!=expectedName)throw new InvalidDataException("Downloaded mod identity does not match Workshop metadata.");
         if(new[]{"MobileJoystick","PocketUIBridge"}.Contains(selected.Mod.Name,StringComparer.OrdinalIgnoreCase))throw new InvalidDataException("This mod is supplied by the launcher and cannot be replaced here.");
         Directory.CreateDirectory(mods);if(new DirectoryInfo(mods).LinkTarget!=null)throw new IOException("Mods directory cannot be a symbolic link.");

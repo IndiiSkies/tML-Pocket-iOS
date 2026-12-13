@@ -27,10 +27,10 @@
     "version": "0.2.0"
   },
   "preview": {
-    "name": "tModLoader Preview",
+    "name": "TMLPocket",
     "version": "0.1.27",
     "build": 48,
-    "bundle_id": "com.ralaunch.tmltest",
+    "bundle_id": "com.ral.tmlpocketios",
     "private_non_release": true,
     "merged_into_ather2d": false,
     "artifact": "dist/tModLoader-Preview-0.1.27-48.ipa",
@@ -43,12 +43,12 @@
     "ipa_bytes": 254242472,
     "artifact_sha256": "663e7c1debde966e0827bee2d07c161c5e368f4fa77021d19abc07991cd5886a",
     "provisioning": {
-      "updated": "2026-12-04",
-      "profile_uuid": "1636b4ea-f32f-4ac7-9435-57ec6ea34dab",
-      "expires_utc": "2027-12-04T16:17:20Z",
-      "added_device_udid": "00008160-001479D40E30000A",
-      "provisioned_device_count": 22,
-      "previous_devices_preserved": true
+      "profile_uuid": "45270748-c94a-49ce-b409-222b35b257ba",
+      "expires_utc": "2027-11-13T06:21:58Z",
+      "provisioned_device_count": 20,
+      "previous_devices_preserved": false,
+      "missing_previous_device_count": 2,
+      "application_identifier": "6GM6D5323E.*"
     },
     "native_controls_debug": {
       "artifact": "dist/tModLoader-Preview-0.1.27-48-swiftui-debug-bundled.ipa",
@@ -345,6 +345,173 @@
         "Refresh existing prepared bridge caches without replacing their version-specific UI or runtime hooks"
       ],
       "validation": "docs/pause-menu-handoff.md"
+    },
+    "workshop_resources": {
+      "path": "dist/tModLoader-Preview-0.1.27-48-workshop-resources-final.ipa",
+      "bytes": 56445971,
+      "sha256": "e52a3793941b0ae7c9b4f6d292e1014a2973d594fce1d95140979c2f8de5530b",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "changes": [
+        "Native Terraria resource-pack and world Workshop catalogs with source category filters, details and download controls",
+        "Android-source manifest-based pack and world/sidecar installer targeting selected version data folders",
+        "Validate downloaded worlds against the selected runtime world-format constant before installation"
+      ],
+      "validation": "docs/launcher-workshop-resources.md"
+    },
+    "previous_bundle_id": "com.ralaunch.tmltest",
+    "previous_name": "tModLoader Preview",
+    "previous_provisioning": {
+      "updated": "2026-12-04",
+      "profile_uuid": "1636b4ea-f32f-4ac7-9435-57ec6ea34dab",
+      "expires_utc": "2027-12-04T16:17:20Z",
+      "added_device_udid": "00008160-001479D40E30000A",
+      "provisioned_device_count": 22,
+      "previous_devices_preserved": true
+    },
+    "launcher_appearance": {
+      "artifact": "dist/TMLPocket-0.1.27-48-launcher-navigation.ipa",
+      "ipa_bytes": 51477130,
+      "artifact_sha256": "d9e8da05cc70d1d2241dc63b602411fa9810b34195a17bc8e39b92970ee667d7",
+      "bundle_id": "com.ral.tmlpocketios",
+      "name": "TMLPocket",
+      "validation": "docs/launcher-appearance-and-defaults.md",
+      "private_non_release": true
+    },
+    "local_mod_import": {
+      "artifact": "dist/TMLPocket-0.1.27-48-local-import.ipa",
+      "ipa_bytes": 51479103,
+      "artifact_sha256": "2356fe9d007fb3041770ca2a710b660072addaaad09a5bd162b1100ed43699a5",
+      "validation": "docs/launcher-appearance-and-defaults.md",
+      "native_picker_import_verified": true,
+      "mixed_valid_invalid_verified": true
+    },
+    "local_mod_import_enabled": {
+      "artifact": "dist/TMLPocket-0.1.27-48-import-enabled.ipa",
+      "ipa_bytes": 51479303,
+      "artifact_sha256": "3519ad3b6d2f7e14d39ebd6a92ee6c01be46e6ef847f563df05a08ccd67bfa2b",
+      "validation": "docs/launcher-appearance-and-defaults.md",
+      "native_import_enabled_verified": true,
+      "required_bridge_enabled_verified": true
+    },
+    "appearance_verified": {
+      "artifact": "dist/TMLPocket-0.1.27-48-appearance-verified.ipa",
+      "ipa_bytes": 51503266,
+      "artifact_sha256": "9ff3b8dfc9baf1a5c8b9fdde2ad82fb90bc79e30501c0b466f48068fbe41bdd0",
+      "validation": "docs/launcher-appearance-and-defaults.md",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "simulator_media_and_orientation_verified": true
+    },
+    "portrait_navbar_bottom": {
+      "artifact": "dist/TMLPocket-0.1.27-48-navbar-bottom.ipa",
+      "ipa_bytes": 51507398,
+      "artifact_sha256": "a04282530ed82df76a32a7b08634e0509b4099e1620d3dd1cfe14aae4eda8bd2",
+      "validation": "docs/launcher-appearance-and-defaults.md",
+      "portrait_bottom_verified": true,
+      "upside_down_visual_verified": false
+    },
+    "navbar_rotation": {
+      "artifact": "dist/TMLPocket-0.1.27-48-navbar-rotation.ipa",
+      "ipa_bytes": 51886501,
+      "artifact_sha256": "3d5c54d4b1c0a7c0e94f96881e22e810944ff1d3d72a524d8ee43cd6d65f1db3",
+      "validation": "docs/launcher-appearance-and-defaults.md",
+      "upside_down_visual_verified": true,
+      "native_menus_inverted_verified": true,
+      "landscape_cutout_fill_verified": true,
+      "private_non_release": true,
+      "base_engine_build": 43
+    },
+    "native_about": {
+      "artifact": "dist/TMLPocket-0.1.27-48-native-about.ipa",
+      "ipa_bytes": 51941401,
+      "artifact_sha256": "d049e7370d3aac15795d3ef8f806238c6207821c16bf758bad93d5e05d844c01",
+      "validation": "docs/native-about-and-licenses.md",
+      "private_non_release": true,
+      "bundled_license_texts_verified": 18,
+      "native_license_navigation_verified": true,
+      "upstream_community_links_preserved": true
+    },
+    "crash_diagnostics": {
+      "artifact": "dist/TMLPocket-0.1.27-48-crash-diagnostics.ipa",
+      "ipa_bytes": 51612260,
+      "artifact_sha256": "3353d86edc0e2861b8f3bf203918c8c0168fa12c147ddaace3762bc00b44dc6b",
+      "validation": "docs/crash-diagnostics.md",
+      "private_non_release": true,
+      "base_engine_build": 43,
+      "native_abort_recovery_simulator_verified": true,
+      "managed_native_capture_verified": true,
+      "native_report_and_zip_sharing_verified": true,
+      "saves_and_required_bridge_preserved": true,
+      "physical_device_crash_verified": false,
+      "metrickit_delivery_verified": false
+    },
+    "log_exports": {
+      "artifact": "dist/TMLPocket-0.1.27-48-log-exports.ipa",
+      "ipa_bytes": 51614135,
+      "artifact_sha256": "567cadcdf8ccd824ec14393e7d490d24497115c06e6ea5bc739afd66c1379a3c",
+      "validation": "docs/crash-diagnostics.md",
+      "private_non_release": true,
+      "game_launcher_exports_verified": true,
+      "upstream_commit": "00322cb10c3ecdc8e515004420f2ecffd2f31827"
+    },
+    "mod_compatibility": {
+      "artifact": "dist/TMLPocket-0.1.27-48-mod-compatibility.ipa",
+      "ipa_bytes": 51614242,
+      "artifact_sha256": "81838002eadb8d29a46c5f783bf65910e02aa30bbe72e2f9362e424675ff03f1",
+      "validation": "docs/launcher-workshop-resources.md",
+      "private_non_release": true,
+      "cross_year_month_selection_tested": true,
+      "newer_only_rejection_preserved": true
+    },
+    "modern_managed_hooks": {
+      "artifact": "dist/TMLPocket-0.1.27-48-modern-managed-hooks.ipa",
+      "ipa_bytes": 51617400,
+      "artifact_sha256": "d538311f3066dac4b4a79a38f802ded709ae0b6f97bea5bc8daf265baddb8a17",
+      "validation": "docs/modern-managed-hooks.md",
+      "private_non_release": true,
+      "managed_hooks_144": 9192,
+      "managed_hooks_143": 8153,
+      "herosmod_0418_load_and_normal_exit_simulator_verified": true,
+      "legacy_baseline_preserved": true,
+      "physical_device_mod_tested": false,
+      "shared_logger_binding_verified": true,
+      "interrupted_migration_recovery_verified": true
+    },
+    "managed_il_hooks": {
+      "artifact": "dist/TMLPocket-0.1.27-48-managed-il-hooks.ipa",
+      "ipa_bytes": 52011601,
+      "artifact_sha256": "c777a8b4fda3b356c738cf1e5864b171ad83871d135868346cf68cbed52d87c0",
+      "validation": "docs/managed-il-hooks.md",
+      "private_non_release": true,
+      "legacy_and_modern_interpreter_il_execution_verified": true,
+      "actual_game_2026_3_3_0_ilhook_and_monomodhooks_verified": true,
+      "herosmod_on_hook_coexistence_verified": true,
+      "legacy_unsupported_target_fallback_preserved": true,
+      "base_binaries_and_saves_preserved": true,
+      "physical_device_mod_tested": false
+    },
+    "expanded_managed_il_hooks": {
+      "artifact": "dist/TMLPocket-0.1.27-48-expanded-il-hooks.ipa",
+      "ipa_bytes": 52020175,
+      "artifact_sha256": "0cb6b8ecab502b8f5082ac91714bbfcdc10200b8efc565f059220e64b3325d66",
+      "validation": "docs/expanded-managed-il-targets.md",
+      "private_non_release": true,
+      "constructor_and_generic_native_interpreter_verified": true,
+      "isolated_mod_contexts_legacy_and_modern_verified": true,
+      "installed_2026_3_3_0_end_to_end_verified": true,
+      "on_hooks_and_legacy_fallback_preserved": true,
+      "saves_mods_required_bridge_preserved": true,
+      "physical_device_mod_tested": false
+    },
+    "ios18_dashboard_launch_fix": {
+      "artifact": "dist/TMLPocket-0.1.27-48-ios18-launch-fix-unsigned.ipa",
+      "ipa_bytes": 51786104,
+      "artifact_sha256": "190c2a871900a361402b2e0fca94ab966e717367140cdd4c9e9cb51e3c384b7d",
+      "unsigned": true,
+      "device_dashboard_verified": "iPhone 13 / iOS 18.3.1",
+      "user_confirmed_responsive": true,
+      "private_non_release": true
     }
   }
 }

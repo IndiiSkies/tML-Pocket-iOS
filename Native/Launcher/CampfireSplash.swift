@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-// The original Pocket strip: eight 64 × 56 frames over 960 ms. A contents
-// animation runs in Core Animation, so it can continue during managed startup.
+// The original Pocket strip: eight 64 × 56 frames over 960 ms.
+// UIKit owns playback independently of managed startup.
 private struct CampfireSprite: UIViewRepresentable {
     let playing: Bool
     private static let frames: [CGImage] = {
@@ -11,35 +11,20 @@ private struct CampfireSprite: UIViewRepresentable {
         return (0..<8).compactMap { strip.cropping(to: CGRect(x: $0 * 64, y: 0, width: 64, height: 56)) }
     }()
 
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
+    func makeUIView(context: Context) -> PocketArtworkView {
+        let view = PocketArtworkView()
         view.backgroundColor = .clear
         view.isAccessibilityElement = false
-        view.layer.contentsGravity = .resizeAspect
-        view.layer.magnificationFilter = .nearest
-        view.layer.minificationFilter = .nearest
-        view.layer.contents = Self.frames.first
+
         return view
     }
 
-    func updateUIView(_ view: UIView, context: Context) {
-        guard playing, !Self.frames.isEmpty else {
-            view.layer.removeAnimation(forKey: "campfire")
-            view.layer.contents = Self.frames.first
-            return
-        }
-        guard view.layer.animation(forKey: "campfire") == nil else { return }
-        let animation = CAKeyframeAnimation(keyPath: "contents")
-        animation.values = Self.frames
-        animation.keyTimes = (0..<8).map { NSNumber(value: Double($0) / 8) }
-        animation.calculationMode = .discrete
-        animation.duration = 0.96
-        animation.repeatCount = .infinity
-        view.layer.add(animation, forKey: "campfire")
+    func updateUIView(_ view: PocketArtworkView, context: Context) {
+        view.configure(frames:Self.frames,delays:Array(repeating:0.12,count:Self.frames.count),identifier:"campfire",playing:playing,pixelated:true)
     }
 
-    static func dismantleUIView(_ view: UIView, coordinator: ()) {
-        view.layer.removeAllAnimations()
+    static func dismantleUIView(_ view: PocketArtworkView, coordinator: ()) {
+        view.imageView.stopAnimating()
     }
 }
 
@@ -47,24 +32,29 @@ struct CampfireSplash: View {
     let profile: String
     let message: String
     let motion: Bool
+    @AppStorage("PocketLauncher.mediaRevision") private var mediaRevision=""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { bounds in
             let compact = bounds.size.height < 420
+            let emblemSize = min(145, max(64, bounds.size.height * 0.25))
             VStack(spacing: compact ? 8 : 12) {
                 HStack(spacing: 8) {
                     Text("tModLoader").font(.system(size: 12))
                     Text("Mobile").font(.system(size: 10)).foregroundStyle(Color(red: 0.39, green: 0.46, blue: 0.49))
                     Spacer(minLength: 12)
-                    Text(profile).font(.system(size: 10)).lineLimit(1)
+                    if !profile.isEmpty { Text(profile).font(.system(size: 10)).lineLimit(1)
                         .padding(.horizontal, 9).padding(.vertical, 4)
-                        .overlay(Capsule().stroke(.white.opacity(0.08), lineWidth: 1))
+                        .overlay(Capsule().stroke(.white.opacity(0.08), lineWidth: 1)) }
                 }.foregroundStyle(Color(red: 0.67, green: 0.71, blue: 0.75))
                 Spacer(minLength: 0)
                 VStack(spacing: compact ? 6 : 12) {
-                    CampfireSprite(playing: motion && !reduceMotion)
-                        .frame(width: compact ? 72 : 145, height: compact ? 63 : 127)
+                    Group {
+                        if PocketAppearanceMedia.present("animation") {PocketAnimatedArtwork(playing:motion && !reduceMotion)}
+                        else {CampfireSprite(playing: motion && !reduceMotion)}
+                    }.id(mediaRevision)
+                        .frame(width: emblemSize, height: emblemSize)
                         .accessibilityHidden(true)
                     Text("Getting ready")
                         .font(.system(size: compact ? 18 : 25, weight: .medium)).tracking(0.6)

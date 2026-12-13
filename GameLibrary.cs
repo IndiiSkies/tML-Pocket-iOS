@@ -53,8 +53,7 @@ internal static class GameLibrary
 
     public static void Import(NSUrl url)
     {
-        if (!url.StartAccessingSecurityScopedResource())
-            throw new IOException("Files did not grant access to that folder.");
+        bool scoped = url.StartAccessingSecurityScopedResource();
 
         var staging = Path.Combine(Path.GetDirectoryName(Root)!, $".import-{Guid.NewGuid():N}");
         try
@@ -80,7 +79,7 @@ internal static class GameLibrary
         }
         finally
         {
-            url.StopAccessingSecurityScopedResource();
+            if (scoped) url.StopAccessingSecurityScopedResource();
             if (Directory.Exists(staging))
                 Directory.Delete(staging, recursive: true);
         }
@@ -110,18 +109,16 @@ internal static class GameLibrary
         var name = url.LastPathComponent ?? "";
         if (name != Path.GetFileName(name) || !Path.GetExtension(name).Equals(".tmod", StringComparison.OrdinalIgnoreCase))
             throw new IOException("Choose a .tmod file.");
-        if (!url.StartAccessingSecurityScopedResource())
-            throw new IOException("Files did not grant access to that mod.");
+        // In-container files do not require a security-scope grant; false is
+        // not an access error. The coordinated read reports genuine failures.
+        bool scoped = url.StartAccessingSecurityScopedResource();
 
         var mods = Path.Combine(TModLoaderCompatibility.SaveDirectory(assembly), "Mods");
         var temporary = Path.Combine(mods, $".import-{Guid.NewGuid():N}");
         try
         {
             TModLoaderCompatibility.EnsureDataFolders(assembly);
-            var destination = Path.Combine(mods, name);
-            if (File.Exists(destination))
-                throw new IOException("A mod with that filename already exists. Replace it in Files to update it.");
-
+            if(new DirectoryInfo(mods).LinkTarget!=null)throw new IOException("Mods directory cannot be a symbolic link.");
             using var coordinator = new NSFileCoordinator();
             string? failure = null;
             coordinator.CoordinateRead(url, NSFileCoordinatorReadingOptions.WithoutChanges, out var error, source =>
@@ -132,18 +129,12 @@ internal static class GameLibrary
             if (failure is not null || error is not null)
                 throw new IOException(failure ?? error!.LocalizedDescription);
 
-            using (var stream = File.OpenRead(temporary))
-            {
-                Span<byte> header = stackalloc byte[4];
-                if (stream.ReadAtLeast(header, header.Length, false) != header.Length ||
-                    !header.SequenceEqual("TMOD"u8))
-                    throw new IOException("The file does not have a valid tModLoader header.");
-            }
-            File.Move(temporary, destination);
+            RotatingArtLauncher.Workshop.PocketWorkshopInstaller.InstallImported(temporary,mods,
+                PocketBridgePackages.LoaderVersion(assembly),CancellationToken.None);
         }
         finally
         {
-            url.StopAccessingSecurityScopedResource();
+            if (scoped) url.StopAccessingSecurityScopedResource();
             File.Delete(temporary);
         }
     }

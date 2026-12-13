@@ -152,7 +152,7 @@ internal static partial class DesktopPatches
         PatchFna(fnaPath, reLogicAssembly, Path.Combine(output, "FNA.dll"));
         RejectRuntimeDetours(detourPath, Path.Combine(output, "MonoMod.RuntimeDetour.dll"));
 
-        using var logger = AssemblyDefinition.ReadAssembly(Path.Combine(AppContext.BaseDirectory, "log4net.dll"));
+        using var logger = AssemblyDefinition.ReadAssembly(ModernLoggerSource(source));
         var readDesktopSettings = logger.MainModule.GetType("log4net.Util.SystemInfo").Methods
             .Single(m => m.Name == "GetAppSetting");
         Rewrite(readDesktopSettings, Instruction.Create(OpCodes.Ldnull), Instruction.Create(OpCodes.Ret));

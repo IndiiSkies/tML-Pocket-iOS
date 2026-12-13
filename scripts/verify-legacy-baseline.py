@@ -71,7 +71,7 @@ with zipfile.ZipFile(a.ipa) as z:
    check(hashlib.sha256(json.dumps(sorted(rows),separators=(',',':')).encode()).hexdigest()==m[key],key+' differs from the approved assets/audio')
  info=plistlib.loads(z.read(root+'Info.plist'))
  if game_hash in m.get('hdr_game_sha256',[]):
-  check(info.get('CFBundleDisplayName')=='tModLoader Preview' and info.get('CFBundleIdentifier')=='com.ralaunch.tmltest','HDR preview is incorrectly labeled as Ather2D')
+  check(info.get('CFBundleDisplayName') in ('tModLoader Preview','TMLPocket') and info.get('CFBundleIdentifier') in ('com.ralaunch.tmltest','com.ral.tmlpocketios'),'HDR preview is incorrectly labeled as Ather2D')
  check({'UIInterfaceOrientationPortrait','UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight'}<=set(info['UISupportedInterfaceOrientations']),'Supported iPhone orientations were restricted')
  check(z.testzip() is None,'Archive integrity check failed')
  print('PASS download-only package; reconstructed frozen XR runtime; no game assets bundled' if download_only else 'PASS pinned '+m['baseline']['version']+'/build-'+str(m['baseline']['build'])+' runtime, streaming helper, On hooks, IL fallback, unchanged graphics/audio and orientations')

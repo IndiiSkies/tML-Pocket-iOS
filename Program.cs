@@ -39,6 +39,7 @@ public sealed class LauncherSceneDelegate : UIResponder, IUIWindowSceneDelegate
         if (scene is not UIWindowScene windowScene)
             return;
 
+        PocketDiagnostics.Initialize();
         Window = new UIWindow(windowScene)
         {
             RootViewController = new UINavigationController(new PocketLauncherViewController())

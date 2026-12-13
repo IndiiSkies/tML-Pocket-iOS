@@ -5,8 +5,8 @@ alwaysApply: true
 
 # Launcher channels
 
-- The current development build is **tModLoader Preview**, private/non-release,
-  iOS v0.1.27/build 48, bundle ID `com.ralaunch.tmltest`.
+- The current development build is **TMLPocket** (formerly tModLoader Preview), private/non-release,
+  iOS v0.1.27/build 48, bundle ID `com.ral.tmlpocketios`.
 - The last packaged **Ather2D** iOS release is v0.1.6/build 7,
   bundle ID `com.ralaunch.ios`, in `helper/runtime/launcher.ipa` and the native
   companion's platform resource folders. Its desktop companion is separately 0.2.0.

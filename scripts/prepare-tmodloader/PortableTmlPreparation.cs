@@ -50,6 +50,13 @@ public static class PortableTmlPreparation
         } finally {if(Directory.Exists(hooked))Directory.Delete(hooked,true);}
         CanonicalizeHelper(output,source);ct.ThrowIfCancellationRequested();
     }
+    public static void ExtendModernHooks(string root,string output)
+    {
+        DesktopPatches.ExtendModernHookProfile(Path.Combine(root,"tModLoader.dll"),Path.Combine(root,"TerrariaHooks.dll"),output);
+        File.Copy(Path.Combine(root,"LegacyTextureStreaming.dll"),Path.Combine(output,"LegacyTextureStreaming.dll"));
+        CanonicalizeHelper(output,root);
+        DesktopPatches.PrepareModernLogger(Path.Combine(root,"tModLoader.dll"),Path.Combine(output,"log4net.dll"));
+    }
     static void CanonicalizeHelper(string root,string? dependencies=null) {
         string host=typeof(LegacyTextureStreaming.RawTextureLoader).Assembly.GetName().Name!;
         if(host=="LegacyTextureStreaming")return;

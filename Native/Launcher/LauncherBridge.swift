@@ -7,6 +7,8 @@ public typealias LauncherCallback = @convention(c) (UnsafePointer<CChar>?, Unsaf
 final class LauncherModel: ObservableObject {
     @Published var state = LauncherSnapshot()
     @Published var error: String?
+    @Published var interfaceOrientation: UIInterfaceOrientation = .unknown
+    @Published var invertedPortrait = false
     var callback: LauncherCallback?
     var context: UnsafeMutableRawPointer?
     var selected: LauncherGame? { state.games.first { $0.id == state.selectedID } }
@@ -29,6 +31,8 @@ final class LauncherModel: ObservableObject {
 @MainActor
 final class PocketHostingController: UIHostingController<PocketLauncherView> {
     let model: LauncherModel
+    private var appearanceObserver:NSObjectProtocol?
+    private var orientationObserver:NSObjectProtocol?
     init(callback: LauncherCallback?, context: UnsafeMutableRawPointer?) {
         let model = LauncherModel()
         model.callback = callback
@@ -36,6 +40,53 @@ final class PocketHostingController: UIHostingController<PocketLauncherView> {
         self.model = model
         super.init(rootView: PocketLauncherView(model: model))
         view.backgroundColor = .clear
+        appearanceObserver=NotificationCenter.default.addObserver(forName:UserDefaults.didChangeNotification,object:nil,queue:.main) { [weak self] _ in
+            Task { @MainActor in self?.applyAppearance() }
+        }
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        orientationObserver=NotificationCenter.default.addObserver(forName:UIDevice.orientationDidChangeNotification,object:nil,queue:.main) { [weak self] _ in
+            Task { @MainActor in self?.updateOrientation() }
+        }
+        applyAppearance()
+    }
+    private func applyAppearance() {
+        let mode=UserDefaults.standard.string(forKey:"PocketLauncher.theme") ?? "System"
+        let style:UIUserInterfaceStyle = mode == "Dark" ? .dark : mode == "Light" ? .light : .unspecified
+        overrideUserInterfaceStyle=style
+        parent?.overrideUserInterfaceStyle=style
+    }
+    deinit {
+        if let appearanceObserver {NotificationCenter.default.removeObserver(appearanceObserver)}
+        if let orientationObserver {NotificationCenter.default.removeObserver(orientationObserver)}
+    }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .all }
+    func updateOrientation() {
+        let sceneOrientation = view.window?.windowScene?.interfaceOrientation ?? .unknown
+        if !model.state.launching && UIDevice.current.orientation == .portraitUpsideDown && sceneOrientation.isLandscape {
+            view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
+            return
+        }
+        // Notched iPhones exclude native upside-down scene rotation. Rotate
+        // the launcher window, including native menus. Reset it before gameplay.
+        let inverted = !model.state.launching && sceneOrientation == .portrait && UIDevice.current.orientation == .portraitUpsideDown
+        if model.invertedPortrait != inverted {model.invertedPortrait = inverted}
+        let transform = inverted ? CGAffineTransform(rotationAngle: .pi) : .identity
+        if view.window?.transform != transform {
+            view.window?.transform = transform
+            view.setNeedsLayout()
+        }
+        let orientation: UIInterfaceOrientation = inverted ? .portraitUpsideDown : sceneOrientation
+        if model.interfaceOrientation != orientation { model.interfaceOrientation = orientation }
+    }
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        updateOrientation()
+        applyAppearance()
+    }
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        view.window?.transform = .identity
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.updateOrientation() }
     }
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("Not supported") }
@@ -56,6 +107,7 @@ public func launcherUpdate(_ pointer: UnsafeMutableRawPointer, _ json: UnsafePoi
     MainActor.assumeIsolated {
         let controller = Unmanaged<PocketHostingController>.fromOpaque(pointer).takeUnretainedValue()
         controller.model.update(String(cString: json))
+        controller.updateOrientation()
     }
 }
 
@@ -63,6 +115,7 @@ public func launcherUpdate(_ pointer: UnsafeMutableRawPointer, _ json: UnsafePoi
 public func launcherDisconnect(_ pointer: UnsafeMutableRawPointer) {
     MainActor.assumeIsolated {
         let controller = Unmanaged<PocketHostingController>.fromOpaque(pointer).takeUnretainedValue()
+        controller.view.window?.transform = .identity
         controller.model.callback = nil
         controller.model.context = nil
     }

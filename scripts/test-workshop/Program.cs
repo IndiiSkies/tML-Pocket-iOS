@@ -8,6 +8,9 @@ static void Reject(Action action,string why){try{action();}catch(Exception e) wh
 if(args.Length==2&&args[0]=="--inspect-mods") {var state=new PocketModSelection().List(args[1]);foreach(var m in state.Mods)Console.WriteLine($"{m.Name}: {m.Title}, enabled={m.Enabled}, error={m.Error}");Check(state.Error==null&&state.Mods.All(m=>m.Error==null),"Installed metadata failed");return;}
 var root=Path.Combine(Path.GetTempPath(),"pocket-workshop-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
 try {
+ ResourceTests.Run(root);
+ InputDefaults.Run(root);
+ if(args.Contains("--resources-live"))await ResourceTests.Live(root);
  var ranked=PocketWorkshopTitleSearch.Rank(new[]{"Calamity Mod","Recipe Browser Extra","Recipe Browser","Recipe-Browser","Recipe Browser"},"recipe browser",s=>s).ToArray();
  Check(ranked.SequenceEqual(new[]{"Recipe Browser","Recipe Browser","Recipe-Browser","Recipe Browser Extra","Calamity Mod"}),"Upstream title search relevance/tie order");
  Check(PocketWorkshopTitleSearch.Rank(new[]{"Other","Ｒｅｃｉｐｅ Browser"},"recipe browser",s=>s).First()=="Ｒｅｃｉｐｅ Browser","NFKC title matching");
@@ -25,6 +28,9 @@ try {
  Reject(()=>WorkshopService.BuildQueryRequest(new WorkshopQuery(1281930,"popular",0,21)),"Invalid page accepted");
  Check(PocketWorkshopInstaller.Compatible("0.11.8.10","0.11.8.11")&&!PocketWorkshopInstaller.Compatible("2026.6.2.0","0.11.8.11"),"Legacy compatibility");
  Check(PocketWorkshopInstaller.Compatible("2026.6.1.0","2026.6.2.0")&&!PocketWorkshopInstaller.Compatible("2026.7.1.0","2026.6.2.0"),"Modern compatibility");
+ Check(PocketWorkshopInstaller.Compatible("2025.9.3.0","2026.3.3.0"),"Older 1.4.4 build rejected across year/month");
+ Check(!PocketWorkshopInstaller.Compatible("2022.9.47.30","2026.3.3.0")&&!PocketWorkshopInstaller.Compatible("2026.7.3.0","2026.3.3.0"),"Wrong family/newer build accepted");
+ Check(WorkshopService.CompatibleModVersion("2025.9.3.0:1.2;2026.7.3.0:2.0",null,null,"2026.3.3.0")==new Version(1,2),"Update check diverged from package compatibility");
  byte[] Mod(string loader,string name="TestMod") {
   using var p=new MemoryStream();using(var w=new BinaryWriter(p,Encoding.UTF8,true)){w.Write(name);w.Write("1.0");w.Write(1);w.Write("Info");w.Write(1);w.Write(1);w.Write((byte)0);}
   var payload=p.ToArray();using var f=new MemoryStream();using(var w=new BinaryWriter(f,Encoding.UTF8,true)){w.Write("TMOD"u8);w.Write(loader);w.Write(SHA1.HashData(payload));w.Write(new byte[256]);w.Write(payload.Length);w.Write(payload);}return f.ToArray();
@@ -37,6 +43,23 @@ try {
   using var payload=new MemoryStream();using(var w=new BinaryWriter(payload,Encoding.UTF8,true)){w.Write(name);w.Write("1.0");w.Write(1);w.Write("Info");w.Write(plain.Length);w.Write(packed.Length);w.Write(packed);}
   byte[] bytes=payload.ToArray();using var file=new MemoryStream();using(var w=new BinaryWriter(file,Encoding.UTF8,true)){w.Write("TMOD"u8);w.Write("0.11.8.11");w.Write(SHA1.HashData(bytes));w.Write(new byte[256]);w.Write(bytes.Length);w.Write(bytes);}return file.ToArray();
  }
+ var downloads=Path.Combine(root,"AutoEnabled");Directory.CreateDirectory(downloads);File.WriteAllText(Path.Combine(downloads,"enabled.json"),"[\"PreviouslyEnabled\"]");
+ string source=Path.Combine(root,"Dependency.tmod");File.WriteAllBytes(source,SelectionMod("Dependency",[]));
+ PocketWorkshopInstaller.InstallDownloaded(source,downloads,"0.11.8.11","Dependency",default);
+ var auto=new PocketModSelection();Check(auto.List(downloads).Mods.Single().Enabled,"Downloaded mod was not enabled");
+ Check(File.ReadAllText(Path.Combine(downloads,"enabled.json")).Contains("PreviouslyEnabled"),"Existing selection was lost");
+ auto.SetEnabled(downloads,"Dependency.tmod",false);PocketWorkshopInstaller.InstallDownloaded(source,downloads,"0.11.8.11","Dependency",default);
+ Check(auto.List(downloads).Mods.Single().Enabled,"Downloading a disabled mod did not enable it");
+ File.WriteAllBytes(source,SelectionMod("NeedsDependency",["Dependency"]));PocketWorkshopInstaller.InstallDownloaded(source,downloads,"0.11.8.11","NeedsDependency",default);
+ Check(auto.List(downloads).Mods.All(m=>m.Enabled),"Downloaded dependency chain not enabled");
+ File.WriteAllBytes(Path.Combine(downloads,"PocketUIBridge.tmod"),SelectionMod("PocketUIBridge",[]));
+ File.WriteAllBytes(source,SelectionMod("LocalOnly",["Dependency"]));PocketWorkshopInstaller.InstallImported(source,downloads,"0.11.8.11",default);
+ Check(auto.List(downloads).Mods.Single(m=>m.Name=="LocalOnly").Enabled,"Local import was not enabled");
+ Check(File.ReadAllText(Path.Combine(downloads,"enabled.json")).Contains("PocketUIBridge"),"Local import did not preserve required bridge enabling");
+ auto.SetEnabled(downloads,"LocalOnly.tmod",false);PocketWorkshopInstaller.InstallImported(source,downloads,"0.11.8.11",default);
+ Check(auto.List(downloads).Mods.Single(m=>m.Name=="LocalOnly").Enabled,"Re-import did not enable disabled mod");
+ Check(File.ReadAllText(Path.Combine(downloads,"enabled.json")).Contains("PreviouslyEnabled"),"Local import lost previous selection");
+ Console.WriteLine("PASS downloaded mods default enabled, existing selection preserved, dependency enabling and re-download; local imports enable with dependencies and preserve PocketUIBridge");
  var selections=Path.Combine(root,"SelectionMods");Directory.CreateDirectory(selections);var store=new PocketModSelection();
  void Add(string file,string name,string[] deps,bool packed=false)=>File.WriteAllBytes(Path.Combine(selections,file),SelectionMod(name,deps,packed));
  Add("arbitrary-file.tmod","Parent",["Dependency@1.0"],true);Add("dependency.tmod","Dependency",[]);Add("bridge.tmod","PocketUIBridge",[]);
@@ -61,6 +84,10 @@ try {
  var meta=PocketWorkshopInstaller.Read(package);Check(meta.Name=="TestMod","Metadata identity");
  string archive=Path.Combine(root,"workshop.zip");using(var z=ZipFile.Open(archive,ZipArchiveMode.Create))foreach(var branch in new[]{"0.11.8.11","2026.6.2.0"}){using var s=z.CreateEntry(branch+"/TestMod.tmod").Open();s.Write(Mod(branch));}
  string mods=Path.Combine(root,"Mods");PocketWorkshopInstaller.Install(archive,mods,"0.11.8.11","TestMod",default);Check(PocketWorkshopInstaller.Read(Path.Combine(mods,"TestMod.tmod")).Loader=="0.11.8.11","Selected wrong loader branch");
+ string regression=Path.Combine(root,"cross-month.zip");using(var z=ZipFile.Open(regression,ZipArchiveMode.Create))foreach(var build in new[]{"2022.9.47.30","2025.7.3.1","2025.9.3.0","2026.7.3.0"}){using var f=z.CreateEntry(build+"/TestMod.tmod").Open();f.Write(Mod(build));}
+ var selectedOld=PocketWorkshopInstaller.Install(regression,Path.Combine(root,"ModernMods"),"2026.3.3.0","TestMod",default);
+ Check(selectedOld.Loader=="2025.9.3.0","Did not select newest compatible older package");
+ string newer=Path.Combine(root,"newer.tmod");File.WriteAllBytes(newer,Mod("2026.7.3.0"));Reject(()=>PocketWorkshopInstaller.Install(newer,Path.Combine(root,"ModernMods"),"2026.3.3.0",null,default),"Newer-only package forced onto older runtime");
  var before=File.ReadAllBytes(Path.Combine(mods,"TestMod.tmod"));
  Reject(()=>PocketWorkshopInstaller.Install(package,mods,"0.11.8.11","OtherMod",default),"Identity mismatch accepted");
  Check(before.AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(mods,"TestMod.tmod"))),"Rejected install changed existing mod");

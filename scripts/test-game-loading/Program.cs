@@ -18,6 +18,12 @@ try {
  if(current.GetType("Terraria.Main")!.GetField("Assets")!.FieldType.Name!="Modern")throw new Exception("New engine reused legacy dependency");
  if(old.Location==current.Location||Path.GetDirectoryName(current.Location)!=root||old.GetType("Terraria.Main")!.GetField("Assets")!.FieldType.Name!="Legacy")throw new Exception("Session image was overwritten or moved away from its resource directory");
  File.AppendAllText(current.Location,"tamper");try{new GameLoadContext(root,false,null,true).LoadSessionAssembly(Path.Combine(root,"tModLoader.dll"));throw new Exception("Modified image cache accepted");}catch(IOException){}
+ var source=Path.Combine(root,"tModLoader.dll");var overlay=Path.Combine(root,".pocket-il-test.dll");File.Copy(source,overlay);
+ var marker=Path.Combine(root,".pocket-il-hooks.json");File.WriteAllText(marker,new System.Text.Json.Nodes.JsonObject {["files"]=new System.Text.Json.Nodes.JsonObject {["tModLoader.dll"]=new System.Text.Json.Nodes.JsonObject {["overlay"]=Path.GetFileName(overlay),["source"]=GameIlOverlay.Hash(source),["hash"]=GameIlOverlay.Hash(overlay)}}}.ToJsonString());
+ if(GameIlOverlay.Select(source)!=overlay)throw new Exception("Verified IL overlay not selected");
+ File.AppendAllText(overlay,"tamper");try{GameIlOverlay.Select(source);throw new Exception("Corrupt IL overlay accepted");}catch(IOException){}
+ File.Copy(source,overlay,true);var original=File.ReadAllBytes(source);File.AppendAllText(source,"changed runtime");try{GameIlOverlay.Select(source);throw new Exception("Stale IL overlay accepted");}catch(IOException){}File.WriteAllBytes(source,original);File.Delete(marker);
+ Console.WriteLine("PASS verified overlay selection; corrupt overlays and changed source runtimes rejected");
  Terraria.ModLoader.Core.AssemblyResolving.Init();
  try{System.Reflection.Assembly.Load("PocketMissing");throw new Exception("Resolver fixture was not installed");}catch(Exception e)when(e.Message.Contains("Desktop resolver")||e.InnerException?.Message.Contains("Desktop resolver")==true){}
  int retained=0;ResolveEventHandler other=(_,args)=>{if(args.Name.StartsWith("PocketMissing",StringComparison.Ordinal))retained++;return null;};AppDomain.CurrentDomain.AssemblyResolve+=other;

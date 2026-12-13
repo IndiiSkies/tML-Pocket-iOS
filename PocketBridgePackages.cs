@@ -67,7 +67,7 @@ internal static class PocketBridgePackages
                     var required=new[]{TModLoaderCompatibility.IsLegacy(assembly)?"tModLoader.Legacy.exe":"tModLoader.dll","TerrariaHooks.dll","LegacyTextureStreaming.dll",".pocket-PocketUIBridge.tmod"};
                     if(required.Any(name=>!value.GetProperty("files").TryGetProperty(name,out _)))throw new IOException("Incomplete prepared runtime integrity record.");
                     foreach(var preparedFile in value.GetProperty("files").EnumerateObject()) {
-                        if(preparedFile.Name is not ("tModLoader.dll" or "tModLoader.Legacy.exe" or "TerrariaHooks.dll" or "LegacyTextureStreaming.dll" or ".pocket-PocketUIBridge.tmod"))throw new IOException("Invalid prepared runtime filename.");
+                        if(preparedFile.Name is not ("tModLoader.dll" or "tModLoader.Legacy.exe" or "TerrariaHooks.dll" or "LegacyTextureStreaming.dll" or ".pocket-PocketUIBridge.tmod" or "log4net.dll"))throw new IOException("Invalid prepared runtime filename.");
                         string path=Path.Combine(preparedRoot,preparedFile.Name);if(new FileInfo(path).LinkTarget!=null||!File.Exists(path)||!Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).Equals(preparedFile.Value.GetString(),StringComparison.OrdinalIgnoreCase))throw new IOException("Prepared runtime integrity check failed: "+preparedFile.Name);
                     }
                     return SelectPauseUpgrade(bundle,loader,assembly,preparedRoot);

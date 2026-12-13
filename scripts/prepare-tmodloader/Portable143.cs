@@ -73,7 +73,7 @@ internal static partial class DesktopPatches
         Write(assembly,Path.Combine(output,"tModLoader.dll"));
         using var logic=AssemblyDefinition.ReadAssembly(reLogic,new ReaderParameters{AssemblyResolver=resolver});Rewrite(logic.MainModule.GetType("ReLogic.OS.IWindowService").Methods.Single(m=>m.Name=="SetIcon"),Instruction.Create(OpCodes.Ret));Write(logic,Path.Combine(output,"ReLogic.dll"));
         PatchFna(fnaPath,logic,Path.Combine(output,"FNA.dll"));RejectRuntimeDetours143(detourPath,Path.Combine(output,"MonoMod.RuntimeDetour.dll"));
-        using var logger=AssemblyDefinition.ReadAssembly(Path.Combine(AppContext.BaseDirectory,"log4net.dll"));Rewrite(logger.MainModule.GetType("log4net.Util.SystemInfo").Methods.Single(m=>m.Name=="GetAppSetting"),Instruction.Create(OpCodes.Ldnull),Instruction.Create(OpCodes.Ret));Write(logger,Path.Combine(output,"log4net.dll"));
+        using var logger=AssemblyDefinition.ReadAssembly(ModernLoggerSource(source));Rewrite(logger.MainModule.GetType("log4net.Util.SystemInfo").Methods.Single(m=>m.Name=="GetAppSetting"),Instruction.Create(OpCodes.Ldnull),Instruction.Create(OpCodes.Ret));Write(logger,Path.Combine(output,"log4net.dll"));
         File.Copy(typeof(RawTextureLoader).Assembly.Location,Path.Combine(output,"LegacyTextureStreaming.dll"),true);
     }
     static void InitializeOfflineSocial(MethodDefinition social) {

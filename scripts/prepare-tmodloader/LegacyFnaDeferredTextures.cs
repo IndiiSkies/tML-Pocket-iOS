@@ -3,7 +3,7 @@ using Mono.Cecil.Cil;
 
 internal static partial class DesktopPatches
 {
-    private static void PatchLegacyFnaDeferredTextures(ModuleDefinition module)
+    private static void PatchLegacyFnaDeferredTextures(ModuleDefinition module, bool modern = false)
     {
         const string graphics = "Microsoft.Xna.Framework.Graphics.";
         var texture = module.GetType(graphics + "Texture");
@@ -25,7 +25,7 @@ internal static partial class DesktopPatches
             invoke, readHandle, Instruction.Create(OpCodes.Ldfld, handle), Instruction.Create(OpCodes.Ret));
 
         // Only pixel reads, uploads and bindings should materialize a texture.
-        var setName = Get(texture, "set_Name");
+        var setName = modern ? texture.Methods.SingleOrDefault(m=>m.Name=="set_Name") : Get(texture, "set_Name");
         foreach (var method in module.GetTypes().SelectMany(type => type.Methods).Where(method =>
                      method.HasBody && method != getHandle && method != setName))
         foreach (var read in method.Body.Instructions.Where(instruction =>
@@ -36,6 +36,8 @@ internal static partial class DesktopPatches
         }
 
         // Setting a debug label is metadata-only while the texture is deferred.
+        if (setName != null)
+        {
         var labelEnd = setName.Body.Instructions.Last();
         var labelStart = (Instruction)setName.Body.Instructions.First(instruction =>
             instruction.OpCode == OpCodes.Brtrue_S).Operand;
@@ -47,6 +49,8 @@ internal static partial class DesktopPatches
             Instruction.Create(OpCodes.Ldarg_0)
         })
             labelIL.InsertBefore(labelDevice, instruction);
+
+        }
 
         // Move the fully uploaded handle without changing the texture object held by mods.
         var adopt = new MethodDefinition("AdoptDeferredTexture", MethodAttributes.Public, module.TypeSystem.Void);

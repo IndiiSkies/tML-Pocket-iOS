@@ -146,9 +146,8 @@ internal static class WorkshopService
             .Select(pair => pair.Split(':'))
             .Where(parts => parts.Length == 2)
             .Select(parts => (Loader: Parse(parts[0]), Mod: Parse(parts[1])))
-            .Where(pair => pair.Loader?.Major == target.Major && pair.Loader.Minor == target.Minor && pair.Mod != null);
-        // tModLoader uses the year and month to identify the release branch.
-        // A mod built on a newer patch in that same branch is still eligible.
+            .Where(pair => pair.Loader != null && PocketWorkshopInstaller.Compatible(pair.Loader.ToString(),target.ToString()) && pair.Mod != null);
+        // Use the same Android runtime-family rule for update checks and installation.
         return releases.OrderByDescending(pair => pair.Mod).FirstOrDefault().Mod;
     }
 

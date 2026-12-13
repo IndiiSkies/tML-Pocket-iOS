@@ -21,6 +21,8 @@ internal static class PocketGameBridge
         bool pocket = CustomControls.IsPocket(profile.Get("ControlStyle"));
         if (!TModLoaderCompatibility.IsLauncherGame(assembly)) return;
         var loader = PocketBridgePackages.LoaderVersion(assembly);
+        PocketModernBridgeRuntime.Prepare(assembly, Foundation.NSBundle.MainBundle.BundlePath, loader);
+        PocketModernManagedHooks.Prepare(assembly);
         string source;
         try { source = PocketBridgePackages.Select(Foundation.NSBundle.MainBundle.BundlePath, loader, assembly); }
         catch (PocketBridgeUnavailableException) when (!pocket) {
@@ -34,7 +36,6 @@ internal static class PocketGameBridge
             }
             return;
         }
-        PocketModernBridgeRuntime.Prepare(assembly, Foundation.NSBundle.MainBundle.BundlePath, loader);
         statePath = Path.Combine(TModLoaderCompatibility.SaveDirectory(assembly), ModName, "state");
         hotbar = null; lastRead = 0; lastInsets = null;
         PrepareDirectory(TModLoaderCompatibility.SaveDirectory(assembly), File.ReadAllBytes(source),

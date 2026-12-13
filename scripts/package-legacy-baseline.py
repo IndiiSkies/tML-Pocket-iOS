@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Package the download-only launcher, preserving frozen runtime preparation files."""
-import argparse,hashlib,json,pathlib,plistlib,shutil,subprocess,sys,tempfile,zipfile
+import argparse,fnmatch,hashlib,json,pathlib,plistlib,shutil,subprocess,sys,tempfile,zipfile
 repo=pathlib.Path(__file__).resolve().parent.parent
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--app',required=True,type=pathlib.Path,help='Newly built native .app')
@@ -37,7 +37,7 @@ if provisioning.get('added_device_udid') and profile is None:
  p.error('The refreshed Preview profile is missing locally; provide --provisioning-profile')
 if profile:
  provision=plistlib.loads(subprocess.check_output(['security','cms','-D','-i',str(profile)]))
- if not provision['Entitlements']['application-identifier'].endswith('.'+info['CFBundleIdentifier']):p.error('Profile belongs to a different app')
+ if not fnmatch.fnmatchcase(provision['ApplicationIdentifierPrefix'][0]+'.'+info['CFBundleIdentifier'],provision['Entitlements']['application-identifier']):p.error('Profile belongs to a different app')
  if provisioning.get('added_device_udid') and provisioning['added_device_udid'] not in provision.get('ProvisionedDevices',[]):p.error('Profile is missing the newly provisioned Preview device')
 with tempfile.TemporaryDirectory(prefix='ral-baseline-package-') as directory:
  stage=pathlib.Path(directory);app=stage/'Payload'/a.app.name

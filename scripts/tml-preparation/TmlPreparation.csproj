@@ -11,6 +11,7 @@
     <Compile Include="../prepare-tmodloader/*.cs" Exclude="../prepare-tmodloader/Program.cs" />
     <ProjectReference Include="../tml-preparation-support/PocketPreparationSupport.csproj" />
     <ProjectReference Include="../legacy-diagnostics/LegacyDiagnostics.csproj" />
+    <ProjectReference Include="../managed-il-hooks/ManagedILHooks.csproj" />
     <PackageReference Include="Mono.Cecil" Version="0.11.5" />
     <PackageReference Include="log4net" Version="3.3.0" GeneratePathProperty="true" ExcludeAssets="all" />
     <None Include="$(Pkglog4net)/lib/netstandard2.0/log4net.dll" CopyToOutputDirectory="PreserveNewest" />

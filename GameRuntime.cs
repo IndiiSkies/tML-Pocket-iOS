@@ -30,8 +30,21 @@ internal static class GameRuntime
     [DllImport("__Internal", EntryPoint = "RAL_LogMemory")]
     private static extern void LogMemory(ulong managedLive, ulong managedAllocated, int fullCollections);
 
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The project copies the .NET libraries for external games.")]
     public static int Run(GameEntry game, InputProfile profile)
+    {
+        if(!NSThread.IsMain)throw new InvalidOperationException("SDL games must start on the iOS main thread.");
+        // Diagnostics must never prevent a game from launching.
+        var recording=false;
+        try {PocketDiagnostics.Begin(game,profile);recording=true;}catch(Exception e){Console.Error.WriteLine("Diagnostics unavailable: "+e.Message);}
+        try {
+            var result=RunCore(game,profile);
+            if(recording)PocketDiagnostics.Finish(result);
+            return result;
+        }catch(Exception error){if(recording)PocketDiagnostics.Finish(null,error);throw;}
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The project copies the .NET libraries for external games.")]
+    private static int RunCore(GameEntry game, InputProfile profile)
     {
         if (!Foundation.NSThread.IsMain)
             throw new InvalidOperationException("SDL games must start on the iOS main thread.");
@@ -40,6 +53,7 @@ internal static class GameRuntime
         sessions.Validate(wantsJit);
 #endif
 
+        PocketDiagnostics.Stage("Validating game installation");
         var installMetadata=Path.Combine(Path.GetDirectoryName(game.AssemblyPath)!,".pocket-install.json");
         if(File.Exists(installMetadata)) {
             using var install=System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(installMetadata));
@@ -48,10 +62,11 @@ internal static class GameRuntime
         var directory = Path.GetDirectoryName(game.AssemblyPath)!;
         var previousDirectory = Directory.GetCurrentDirectory();
         var tModLoader = TModLoaderCompatibility.Validate(game.AssemblyPath);
+        PocketDiagnostics.Stage("Preparing PocketUIBridge and compatibility patches");
         PocketGameBridge.Prepare(game.AssemblyPath, profile);
         var terrariaImage = TerrariaCompatibility.PrepareExecutable(game.AssemblyPath);
         var terrariaAotPath = terrariaImage is not null ? BundledTerrariaAssembly() : null;
-        var context = new GameLoadContext(directory, terrariaImage is not null, terrariaAotPath, tModLoader, game.AssemblyPath);
+        var context = new GameLoadContext(directory, terrariaImage is not null, terrariaAotPath, tModLoader, game.AssemblyPath, tModLoader?bytes=>PortableBridge.PrepareIlAssembly(bytes,directory):null,typeof(PortableBridge).Assembly.ManifestModule.ModuleVersionId.ToString("N"));
         SetMainReady();
         SetEventPump(true);
         SetHint("SDL_TOUCH_MOUSE_EVENTS", profile.Get("Touch", "On") == "Off" ? "1" : "0");
@@ -112,9 +127,14 @@ internal static class GameRuntime
             using var controls = new GameControls(profile);
             Directory.SetCurrentDirectory(directory);
 #if RAL_CORECLR_EXPERIMENT
-            if (wantsJit)
+            if (wantsJit) {
+                PocketDiagnostics.Runtime("JIT requested (not started)","CoreCLR initialization",renderer);
+                PocketDiagnostics.Stage("Starting CoreCLR JIT game runtime");
                 return CoreClrRuntime.Run(game, controls, preferPerformance, hdr, sessions);
+            }
 #endif
+            PocketDiagnostics.Runtime("JITless",terrariaAotPath is null ? "Mono interpreter" : "Mono AOT",renderer);
+            PocketDiagnostics.Stage("Loading game assemblies");
             using var patchedImage = terrariaImage is not null && terrariaAotPath is null
                 ? new MemoryStream(terrariaImage, writable: false) : null;
             // XNB readers resolve assembly names on worker threads. Share the
@@ -165,6 +185,7 @@ internal static class GameRuntime
                 // Task.Yield must resume on the pool, as it does on desktop.
                 if (tModLoader)
                     SynchronizationContext.SetSynchronizationContext(null);
+                PocketDiagnostics.Stage("Entering game entry point");
                 return entry.Invoke(null, arguments) is int exitCode ? exitCode : 0;
             }
             finally
@@ -175,6 +196,7 @@ internal static class GameRuntime
         }
         finally
         {
+            try{context.EndIlSession();}catch(Exception error){Console.Error.WriteLine("IL hook cleanup: "+error);}
             AppDomain.CurrentDomain.AssemblyResolve -= context.ResolveEmbeddedDependency;
             if (terrariaAotPath is not null)
             {
