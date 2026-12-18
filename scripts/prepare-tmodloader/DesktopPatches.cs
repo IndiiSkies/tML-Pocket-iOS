@@ -444,6 +444,12 @@ internal static partial class DesktopPatches
         var module = fna.MainModule;
         var readers = module.GetType("Microsoft.Xna.Framework.Content.ContentTypeReaderManager");
         var load = readers.Methods.Single(m => m.Name == "LoadAssetReaders");
+        if (!legacy && load.Body.Instructions.Any(i => i.Operand is MethodReference method &&
+                method.DeclaringType.FullName == readers.FullName && method.Name == "ResolveIOSReader"))
+        {
+            File.Copy(source, target, overwrite: true);
+            return;
+        }
         var resolve = load.Body.Instructions.Single(i => i.Operand is MethodReference m && m.FullName == "System.Type System.Type::GetType(System.String)");
         // Resolve ReLogic's reader in the same assembly context as FNA.
         var helper = new MethodDefinition("ResolveIOSReader", MethodAttributes.Static | MethodAttributes.Private, module.ImportReference(typeof(Type)));

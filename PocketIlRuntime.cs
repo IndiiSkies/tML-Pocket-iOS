@@ -8,12 +8,13 @@ internal static class PocketIlRuntime
         if(!File.Exists(helper))throw new IOException("The managed IL hook runtime is missing from this launcher.");
         if(new FileInfo(marker).LinkTarget!=null||new FileInfo(marker+".pending").LinkTarget!=null)throw new IOException("IL hook manifests cannot be symbolic links.");
         bool modern=!TModLoaderCompatibility.IsLegacy(assembly);
+        int schema=modern?12:11;
         string fna=Path.Combine(root,"FNA.dll");
         string[] engines=modern?[Path.GetFileName(assembly),"MonoMod.RuntimeDetour.dll","FNA.dll"]:[Path.GetFileName(assembly),"MonoMod.RuntimeDetour.dll"];
         bool reuse=false;
         if(File.Exists(marker)) {
             var known=JsonNode.Parse(File.ReadAllText(marker))!;
-            if(known["schema"]?.GetValue<int>()==8&&(!modern||known["fna"]?.ToString()==GameIlOverlay.Hash(fna))&&known["game"]?.ToString()==GameIlOverlay.Hash(assembly)&&known["detour"]?.ToString()==GameIlOverlay.Hash(detour)) {
+            if(known["schema"]?.GetValue<int>()==schema&&(!modern||known["fna"]?.ToString()==GameIlOverlay.Hash(fna))&&known["game"]?.ToString()==GameIlOverlay.Hash(assembly)&&known["detour"]?.ToString()==GameIlOverlay.Hash(detour)) {
                 foreach(var name in engines)_ = GameIlOverlay.Select(Path.Combine(root,name));
                 if(known["helper"]?.ToString()==GameIlOverlay.Hash(helper)){_=GameIlOverlay.Select(Path.Combine(root,"ManagedILHooks.dll"));return;}
                 reuse=true;
@@ -33,7 +34,7 @@ internal static class PocketIlRuntime
                 if(GameIlOverlay.Hash(path)!=hash)throw new IOException("IL hook overlay copy failed.");
                 files[name]=new JsonObject{["overlay"]=target,["hash"]=hash,["source"]=name=="ManagedILHooks.dll"?null:GameIlOverlay.Hash(Path.Combine(root,name))};
             }
-            var data=new JsonObject{["schema"]=8,["fna"]=modern?GameIlOverlay.Hash(fna):null,["helper"]=GameIlOverlay.Hash(helper),["game"]=GameIlOverlay.Hash(assembly),["detour"]=GameIlOverlay.Hash(detour),["files"]=files};
+            var data=new JsonObject{["schema"]=schema,["fna"]=modern?GameIlOverlay.Hash(fna):null,["helper"]=GameIlOverlay.Hash(helper),["game"]=GameIlOverlay.Hash(assembly),["detour"]=GameIlOverlay.Hash(detour),["files"]=files};
             if(new FileInfo(marker).LinkTarget!=null)throw new IOException("IL hook manifest cannot be a symbolic link.");File.WriteAllText(marker+".pending",data.ToJsonString());File.Move(marker+".pending",marker,true);
         }finally{if(Directory.Exists(staging))Directory.Delete(staging,true);}
     }

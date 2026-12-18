@@ -16,8 +16,10 @@ import tempfile
 import threading
 import time
 import zipfile
+from urllib.parse import unquote, urlsplit
 
-BUNDLE = 'com.ralaunch.tmltest'
+BUNDLE = 'com.ral.tmlpocketios'
+DEVELOPMENT_BUNDLES = {BUNDLE, 'com.ralaunch.tmltest'}
 ANSI = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]')
 
 
@@ -28,7 +30,7 @@ def emit(kind, **fields):
 def coredevice(arguments):
     with tempfile.TemporaryDirectory(prefix='preview-dev-jit-') as folder:
         output = Path(folder) / 'result.json'
-        command = ['/usr/bin/xcrun', 'devicectl'] + arguments + ['--quiet', '--timeout', '45', '--json-output', str(output)]
+        command = ['/usr/bin/xcrun', 'devicectl', '--quiet', '--timeout', '45', '--json-output', str(output)] + arguments
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=55)
         if result.returncode:
             raise RuntimeError(result.stdout.strip() or 'CoreDevice command failed. Check USB, unlock the phone, and enable Developer Mode.')
@@ -53,12 +55,63 @@ def devices():
 
 
 def validate_info(info):
-    if info.get('CFBundleIdentifier') != BUNDLE:
-        raise ValueError('Select a private tModLoader Preview development build (com.ralaunch.tmltest).')
+    if info.get('CFBundleIdentifier') not in DEVELOPMENT_BUNDLES:
+        raise ValueError('Select a private TMLPocket or legacy Preview development build.')
     executable = info.get('CFBundleExecutable', '')
     if not executable or Path(executable).name != executable or executable in ('.', '..'):
         raise ValueError('Invalid development executable name.')
     return executable
+
+
+def installed_bundle(device, info):
+    requested = info['CFBundleIdentifier']
+    apps = coredevice(['device', 'info', 'apps', '--device', device]).get('apps', [])
+    installed = {app.get('bundleIdentifier') for app in apps}
+    if requested in installed:
+        return requested
+    # Preview was renamed without changing the native executable name.
+    alternate = BUNDLE if requested != BUNDLE else 'com.ralaunch.tmltest'
+    if alternate in installed:
+        emit('log', text=f'{requested} is not installed; targeting renamed development app {alternate}. Select matching app/IPA symbols for this installed build.')
+        return alternate
+    raise ValueError('Neither TMLPocket nor legacy Preview is installed on this device. Install the development app first.')
+
+
+def app_pid(device, bundle, executable):
+    apps = coredevice(['device', 'info', 'apps', '--device', device]).get('apps', [])
+    app = next((row for row in apps if row.get('bundleIdentifier') == bundle), {})
+    if not app.get('url'):
+        return None
+    path = unquote(urlsplit(app['url']).path).rstrip('/') + '/' + executable
+    processes = coredevice(['device', 'info', 'processes', '--device', device])
+    for row in processes.get('runningProcesses', []):
+        executable_url = row.get('executable', '')
+        if isinstance(executable_url, str) and unquote(urlsplit(executable_url).path) == path:
+            return int(row['processIdentifier'])
+    return None
+
+
+def launch_pid(device, bundle, executable, game_test):
+    if not game_test:
+        pid = app_pid(device, bundle, executable)
+        if pid is not None:
+            emit('log', text=f'Attaching to running TMLPocket process {pid}.')
+            return pid
+    launch = ['device', 'process', 'launch', '--device', device, '--start-stopped', bundle]
+    if game_test:
+        launch += ['--', '--ral-coreclr-game-test']
+    try:
+        return int(coredevice(launch)['process']['processIdentifier'])
+    except RuntimeError as error:
+        if game_test or not re.search(r'CoreDeviceError error 10004\b', str(error)):
+            raise
+        for _ in range(3):
+            pid = app_pid(device, bundle, executable)
+            if pid is not None:
+                emit('log', text=f'Recovered TMLPocket process {pid} from CoreDevice.')
+                return pid
+            time.sleep(0.35)
+        raise RuntimeError('CoreDevice could not find TMLPocket after launch. Open it on the unlocked iPhone and retry Enable Dev JIT.') from error
 
 
 def prepare_app(source, temporary):
@@ -118,7 +171,7 @@ class SessionParser:
         return events
 
 
-def session(device, source):
+def session(device, source, game_test=False):
     commands = queue.Queue()
     def read_commands():
         for line in sys.stdin:
@@ -139,8 +192,8 @@ def session(device, source):
             emit('state', state='connecting', message='Opening Preview and attaching the debugger…')
             # Never terminate an existing game to enable JIT. CoreDevice returns
             # the exact bundle's PID, avoiding guesses based on executable names.
-            launched = coredevice(['device', 'process', 'launch', '--device', device, '--start-stopped', BUNDLE])
-            pid = int(launched['process']['processIdentifier'])
+            bundle = installed_bundle(device, info)
+            pid = launch_pid(device, bundle, executable, game_test)
             master, slave = pty.openpty()
             helper = Path(__file__).with_name('coreclr_ios_jit.py')
             environment = dict(os.environ, RAL_JIT_COMPANION='1', TERM='dumb', PYTHONDONTWRITEBYTECODE='1')
@@ -159,17 +212,16 @@ def session(device, source):
             while debugger.poll() is None:
                 while not commands.empty():
                     action = commands.get()
-                    if action == 'disconnect':
-                        raise RuntimeError('The companion closed. The debugger session has ended; reconnect before continuing JIT play.')
-                    elif action == 'stop':
+                    if action in ('disconnect', 'stop'):
                         stopping = True
-                        emit('state', state='stopping', message='Stopping Preview and disconnecting…')
-                        coredevice(['device', 'process', 'terminate', '--device', device, '--pid', str(pid), '--kill'])
-                        os.write(master, b'quit\n')
+                        emit('state', state='stopping', message='Detaching the debugger from TMLPocket…')
+                        break
                     elif action == 'resume' and parser.attached:
                         os.write(master, b'continue\n')
                         ready_reported = False
                         emit('state', state='connected', message='Resuming the development test. The iOS memory limit is unchanged.')
+                if stopping:
+                    break
                 if not parser.attached and time.monotonic() - started > 70:
                     raise RuntimeError('Debugger attachment timed out. Unlock the phone and check Developer Mode and the development signature.')
                 readable, _, _ = select.select([master], [], [], 0.25)
@@ -211,13 +263,19 @@ def session(device, source):
         finally:
             if debugger and debugger.poll() is None:
                 try:
-                    os.killpg(debugger.pid, signal.SIGTERM)
-                    debugger.wait(timeout=5)
-                except (ProcessLookupError, subprocess.TimeoutExpired):
+                    # Detach before exiting LLDB. Exiting while it owns the
+                    # target can kill or leave the remote process suspended.
+                    if master is not None:
+                        os.write(master, b'process detach --keep-stopped false\nquit\n')
+                    debugger.wait(timeout=8)
+                except (OSError, subprocess.TimeoutExpired):
                     if debugger.poll() is None:
-                        os.killpg(debugger.pid, signal.SIGKILL)
+                        try:
+                            os.killpg(debugger.pid, signal.SIGTERM)
+                        except ProcessLookupError:
+                            pass
             # A failed attach must never leave the launcher suspended and black.
-            if pid is not None and not stopping:
+            if pid is not None:
                 try:
                     coredevice(['device', 'process', 'resume', '--device', device, '--pid', str(pid)])
                 except Exception:
@@ -226,7 +284,7 @@ def session(device, source):
                 os.close(master)
             if slave is not None:
                 os.close(slave)
-    emit('state', state='ended', message='Development JIT session ended.')
+    emit('state', state='ended', message='Development JIT session ended. Reconnect before starting another JIT game.')
 
 
 def main():
@@ -234,13 +292,14 @@ def main():
     parser.add_argument('mode', choices=['devices', 'session'])
     parser.add_argument('--device')
     parser.add_argument('--app')
+    parser.add_argument('--game-test', action='store_true', help='Launch the selected prepared game for a development test')
     args = parser.parse_args()
     if args.mode == 'devices':
         devices()
     elif not args.device or not args.app:
         parser.error('session requires --device and --app')
     else:
-        session(args.device, args.app)
+        session(args.device, args.app, args.game_test)
 
 
 if __name__ == '__main__':

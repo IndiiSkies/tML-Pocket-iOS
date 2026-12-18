@@ -43,7 +43,7 @@ internal static class PocketBridgePackages
         string template=Select(bundle,family),original=Path.Combine(root,".pocket-PocketUIBridge.tmod");
         string Hash(string path)=>Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
         string sourceHash=Hash(original),templateHash=Hash(template);
-        string cache=Path.Combine(root,".pocket-PocketUIBridge.pause-v1.tmod"),record=cache+".json";
+        string cache=Path.Combine(root,".pocket-PocketUIBridge.pause-v2.tmod"),record=cache+".json";
         if(new FileInfo(cache).LinkTarget!=null||new FileInfo(record).LinkTarget!=null)throw new IOException("Native pause bridge cache cannot be symbolic links.");
         if(File.Exists(cache)&&File.Exists(record)) {
             using var known=JsonDocument.Parse(File.ReadAllBytes(record));var v=known.RootElement;
@@ -51,7 +51,15 @@ internal static class PocketBridgePackages
         }
         string incoming=cache+"."+Guid.NewGuid().ToString("N"),metadata=incoming+".json";
         try {
-            PortableBridge.UpgradePauseHandoff(template,root,loader,incoming);
+            if (family == "2026.3.3.0")
+            {
+                try { PortableBridge.Prepare(template,root,loader,incoming); }
+                catch (IOException) {
+                    File.Delete(incoming);
+                    PortableBridge.UpgradePauseHandoff(template,root,loader,incoming);
+                }
+            }
+            else PortableBridge.UpgradePauseHandoff(template,root,loader,incoming);
             File.WriteAllText(metadata,JsonSerializer.Serialize(new{source=sourceHash,template=templateHash,target=Hash(incoming)}));
             File.Move(incoming,cache,true);File.Move(metadata,record,true);
             return cache;

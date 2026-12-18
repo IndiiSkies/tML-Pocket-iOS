@@ -53,6 +53,24 @@ with tempfile.TemporaryDirectory(prefix='ral-baseline-package-') as directory:
    if mode:target.chmod(mode)
   (app/'embedded.mobileprovision').write_bytes(z.read(prefix+'embedded.mobileprovision'))
  if profile:(app/'embedded.mobileprovision').write_bytes(profile.read_bytes())
+ signing_entitlements=plistlib.loads(a.entitlements.read_bytes())
+ profile_entitlements=plistlib.loads(subprocess.check_output(
+  ['security','cms','-D','-i',str(app/'embedded.mobileprovision')]))['Entitlements']
+ performance_entitlements=(
+  'com.apple.developer.kernel.increased-memory-limit',
+  'com.apple.developer.kernel.extended-virtual-addressing',
+  'com.apple.developer.kernel.increased-debugging-memory-limit',
+  'com.apple.developer.sustained-execution',
+ )
+ for key in performance_entitlements:
+  if profile_entitlements.get(key) is True:
+   signing_entitlements[key]=True
+  else:
+   signing_entitlements.pop(key,None)
+ enabled=[key for key in performance_entitlements if signing_entitlements.get(key) is True]
+ print('iOS performance entitlements authorized by profile:', ', '.join(enabled) or 'none', flush=True)
+ resolved_entitlements=stage/'SigningEntitlements.plist'
+ resolved_entitlements.write_bytes(plistlib.dumps(signing_entitlements))
  if not a.include_bundled_games:
   if any([a.helper,a.memory_helper,a.hdr_game,a.hdr_runtime]):raise ValueError('Runtime overrides require explicit bundled reproduction')
   shutil.rmtree(app/'BundledGames',ignore_errors=True)
@@ -82,9 +100,23 @@ with tempfile.TemporaryDirectory(prefix='ral-baseline-package-') as directory:
  if a.strip_host_symbols:
   for symbols in app.glob('*.pdb'):symbols.unlink()
  subprocess.run(['xattr','-cr',str(app)],check=True)
+ # Loose runtime dylibs are not covered as nested code by signing the outer
+ # app. Detect every Mach-O image, sign leaves first, and verify them explicitly.
+ macho_magic={bytes.fromhex(value) for value in ('feedface','cefaedfe','feedfacf','cffaedfe','cafebabe','bebafeca','cafebabf','bfbafeca')}
+ native_images=[]
+ for path in app.rglob('*'):
+  if path.is_symlink() or not path.is_file():continue
+  with path.open('rb') as stream:magic=stream.read(4)
+  if magic in macho_magic:native_images.append(path)
+ for path in native_images:
+  if path==app/info['CFBundleExecutable']:continue
+  subprocess.run(['codesign','--force','--sign',a.sign,'--timestamp=none',str(path)],check=True)
  for framework in sorted(app.rglob('*.framework'),key=lambda path:len(path.parts),reverse=True):
   subprocess.run(['codesign','--force','--sign',a.sign,'--timestamp=none',str(framework)],check=True)
- subprocess.run(['codesign','--force','--sign',a.sign,'--entitlements',str(a.entitlements.resolve()),'--generate-entitlement-der','--timestamp=none',str(app)],check=True)
+ subprocess.run(['codesign','--force','--sign',a.sign,'--entitlements',str(resolved_entitlements),'--generate-entitlement-der','--timestamp=none',str(app)],check=True)
+ for path in native_images:
+  subprocess.run(['codesign','--verify','--strict',str(path)],check=True)
+ print('Verified native code signatures:',len(native_images))
  subprocess.run(['codesign','--verify','--deep','--strict',str(app)],check=True)
  output.parent.mkdir(parents=True,exist_ok=True);pending=output.with_name(output.name+'.pending')
  if pending.exists():raise FileExistsError(pending)

@@ -36,19 +36,25 @@ internal sealed partial class PocketLauncherViewController
             case "storeInstallSteam":_ = StoreJob(async(ct,progress)=>{
                 var branches=await steamStore.VersionsAsync(ct);var branch=branches.OfType<JsonObject>().SingleOrDefault(b=>b["id"]!.GetValue<string>()==id)??throw new IOException("The selected Steam branch is no longer available. Refresh versions.");
                 var manifests=branch["depots"]!.AsArray().OfType<JsonObject>().ToDictionary(d=>d["id"]!.GetValue<uint>(),d=>ulong.Parse(d["manifest"]!.GetValue<string>()));
-                if(!string.IsNullOrWhiteSpace(value))foreach(var entry in JsonNode.Parse(value)!.AsObject()){if(!uint.TryParse(entry.Key,out var depot)||!manifests.ContainsKey(depot)||!ulong.TryParse(entry.Value?.GetValue<string>(),out var manifest)||manifest==0)throw new IOException("Custom manifest must identify a depot from the selected branch and a positive manifest ID.");manifests[depot]=manifest;}
+                if(!string.IsNullOrWhiteSpace(value))throw new IOException("Select a Terraria version from the Steam list.");
                 var temp=Path.Combine(Path.GetTempPath(),"pocket-steam-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(temp);
                 try{var archive=await steamStore.DownloadAsync(temp,progress,ct,null,id,manifests);await Repository.InstallTerraria(archive,id,branch["build"]!.GetValue<string>()+"-"+GameInstallFiles.Id(string.Join(',',manifests.OrderBy(p=>p.Key))),progress,ct);}finally{Directory.Delete(temp,true);}
             });break;
             case "storeInstallTml":_ = StoreJob(async(ct,progress)=>{
-                var release=await PocketTmlReleases.Get(id,ct);string archive=Path.Combine(Path.GetTempPath(),"pocket-release-"+Guid.NewGuid().ToString("N")+".zip");
+                var release=await PocketTmlReleases.Get(id,ct);
+                var terraria = Path.Combine(Repository.Games, "Terraria");
+                if (release.Version.StartsWith("0.", StringComparison.Ordinal))
+                    TModLoaderCompatibility.RequireLegacyContent(terraria);
+                else
+                    TModLoaderCompatibility.RequireModernContent(terraria);
+                string archive=Path.Combine(Path.GetTempPath(),"pocket-release-"+Guid.NewGuid().ToString("N")+".zip");
                 try{await PocketTmlReleases.Download(release,archive,progress,ct);await Repository.InstallTml(archive,release,progress,ct);}finally{File.Delete(archive);}
             });break;
             case "storeUninstall":_ = StoreJob((ct,progress)=>Repository.Uninstall(id,progress,ct));break;
             case "storeActivate":_ = StoreJob((ct,progress)=>Repository.Activate(id,progress,ct),id);break;
         }
     }
-    static JsonObject ReleaseRow(TmlRelease r)=>new(){["id"]=r.Id,["name"]=r.Name,["version"]=r.Version,["preview"]=r.Preview,["size"]=r.Size,["supported"]=r.Supported};
+    static JsonObject ReleaseRow(TmlRelease r)=>new(){["id"]=r.Id,["name"]=r.Name,["version"]=r.Version,["preview"]=r.Preview,["size"]=r.Size,["supported"]=r.Supported,["terrariaVersion"]=r.TerrariaVersion};
     async Task StoreCatalog(Func<CancellationToken,Task> action) {
         if(store["loading"]!.GetValue<bool>())return;store["loading"]=true;store["error"]="";Publish();
         using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(3));
@@ -64,7 +70,7 @@ internal sealed partial class PocketLauncherViewController
                 var active=games.FirstOrDefault(game=> {var file=Path.Combine(Path.GetDirectoryName(game.AssemblyPath)!,".pocket-install.json");return File.Exists(file)&&JsonNode.Parse(File.ReadAllText(file))?["id"]?.GetValue<string>()==selectId;});
                 if(active!=null){selected=active;Foundation.NSUserDefaults.StandardUserDefaults.SetString(active.AssemblyPath,"PocketLauncher.selectedGame");}
             }}
-        catch(Exception e){Console.Error.WriteLine("Game installation failed: "+e);store["error"]=e is OperationCanceledException?"Installation cancelled. Existing installations and saves were preserved.":e.GetBaseException().Message;}
+        catch(Exception e){Console.Error.WriteLine("Game installation failed: "+e);store["error"]=e is OperationCanceledException?"Installation cancelled. Existing installations and saves were preserved.":e.Message;}
         finally{storeTransfer=null;transfer.Dispose();store["working"]=false;Publish();}
     }
 }

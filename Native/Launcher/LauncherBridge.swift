@@ -29,7 +29,7 @@ final class LauncherModel: ObservableObject {
 }
 
 @MainActor
-final class PocketHostingController: UIHostingController<PocketLauncherView> {
+final class PocketHostingController: UIHostingController<PocketLocalizedLauncher> {
     let model: LauncherModel
     private var appearanceObserver:NSObjectProtocol?
     private var orientationObserver:NSObjectProtocol?
@@ -38,7 +38,7 @@ final class PocketHostingController: UIHostingController<PocketLauncherView> {
         model.callback = callback
         model.context = context
         self.model = model
-        super.init(rootView: PocketLauncherView(model: model))
+        super.init(rootView: PocketLocalizedLauncher(model: model))
         view.backgroundColor = .clear
         appearanceObserver=NotificationCenter.default.addObserver(forName:UserDefaults.didChangeNotification,object:nil,queue:.main) { [weak self] _ in
             Task { @MainActor in self?.applyAppearance() }

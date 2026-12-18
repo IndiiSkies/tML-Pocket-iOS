@@ -152,7 +152,9 @@ internal sealed class GameLoadContext(string directory, bool terrariaCompatibili
             // The frozen OSX Steamworks binding is pure IL in an AMD64 PE32+
             // container. Mono tolerates that header on ARM64; CoreCLR checks it.
             // Adapt only this unsigned IL image in memory, preserving the archive.
-            if (simpleName == "Steamworks.NET")
+            if (simpleName == "Steamworks.NET" &&
+                Path.GetFileName(selectedAssembly ?? Path.Combine(directory, File.Exists(Path.Combine(directory, "tModLoader.dll")) ? "tModLoader.dll" : "tModLoader.Legacy.exe"))
+                    .Equals("tModLoader.Legacy.exe", StringComparison.OrdinalIgnoreCase))
                 return LoadLegacySteamworks(path);
 #endif
             return LoadSessionAssembly(path);

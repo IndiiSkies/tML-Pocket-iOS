@@ -39,6 +39,13 @@ class AttachmentTests(unittest.TestCase):
 
 
 class BuildValidationTests(unittest.TestCase):
+    def test_renamed_bundle_resolution(self):
+        with patch.object(bridge, 'coredevice', return_value={'apps': [{'bundleIdentifier': bridge.BUNDLE}]}), patch.object(bridge, 'emit'):
+            self.assertEqual(bridge.installed_bundle('phone', {'CFBundleIdentifier': 'com.ralaunch.tmltest'}), bridge.BUNDLE)
+        with patch.object(bridge, 'coredevice', return_value={'apps': []}):
+            with self.assertRaises(ValueError):
+                bridge.installed_bundle('phone', {'CFBundleIdentifier': bridge.BUNDLE})
+
     def test_rejects_release_bundle(self):
         with self.assertRaises(ValueError):
             bridge.validate_info({'CFBundleIdentifier': 'com.ralaunch.ios', 'CFBundleExecutable': 'Preview'})
@@ -68,7 +75,7 @@ class BuildValidationTests(unittest.TestCase):
             calls.append(arguments)
             if 'launch' in arguments:
                 return {'process': {'processIdentifier': 123}}
-            return {}
+            return {'apps': [{'bundleIdentifier': bridge.BUNDLE}]}
         with tempfile.TemporaryDirectory() as folder:
             app = pathlib.Path(folder) / 'Preview.app'
             (app / 'Frameworks/CoreCLR').mkdir(parents=True)
@@ -89,7 +96,7 @@ class BuildValidationTests(unittest.TestCase):
         debugger.poll.side_effect = [None, 0, 0]
         def device(arguments):
             calls.append(arguments)
-            return {'process': {'processIdentifier': 123}} if 'launch' in arguments else {}
+            return {'process': {'processIdentifier': 123}} if 'launch' in arguments else {'apps': [{'bundleIdentifier': bridge.BUNDLE}]}
         with tempfile.TemporaryDirectory() as folder:
             app = pathlib.Path(folder) / 'Preview.app'
             (app / 'Frameworks/CoreCLR').mkdir(parents=True)
@@ -97,16 +104,13 @@ class BuildValidationTests(unittest.TestCase):
             (app / 'Preview').touch()
             (app / 'Frameworks/CoreCLR/libcoreclr.dylib').touch()
             with patch.object(bridge, 'coredevice', side_effect=device), patch.object(bridge.queue, 'Queue', return_value=commands), patch.object(bridge.subprocess, 'Popen', return_value=debugger), patch.object(bridge.threading.Thread, 'start'), patch.object(bridge.select, 'select', return_value=([], [], [])), patch.object(bridge.os, 'write', return_value=5), patch.object(bridge, 'emit'):
-                if command == 'disconnect':
-                    with self.assertRaises(RuntimeError): bridge.session('test-phone', str(app))
-                else:
-                    bridge.session('test-phone', str(app))
+                bridge.session('test-phone', str(app))
         return calls
 
-    def test_explicit_stop_terminates_only_selected_process(self):
+    def test_explicit_disconnect_preserves_and_resumes_app(self):
         calls = self.run_command('stop')
-        self.assertIn(['device', 'process', 'terminate', '--device', 'test-phone', '--pid', '123', '--kill'], calls)
-        self.assertFalse(any('resume' in call for call in calls))
+        self.assertTrue(any('resume' in call for call in calls))
+        self.assertFalse(any('terminate' in call for call in calls))
 
     def test_unexpected_disconnect_preserves_and_resumes_app(self):
         calls = self.run_command('disconnect')

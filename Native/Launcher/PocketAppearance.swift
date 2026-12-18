@@ -223,6 +223,7 @@ private struct PocketMediaPicker:UIViewControllerRepresentable {
 }
 
 struct PocketAppearanceSettings:View {
+    @Environment(\.launcherText) private var launcherText
     @AppStorage("PocketLauncher.interface") private var style="tml"
     @AppStorage("PocketLauncher.motion") private var motion=true
     @AppStorage("PocketLauncher.background") private var background="none"
@@ -240,22 +241,22 @@ struct PocketAppearanceSettings:View {
     @State private var preview=false
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
-            Picker("Interface style",selection:$style) {Text("Terraria").tag("tml");Text("Glass").tag("default");Text("Liquid glass").tag("liquid")}.accessibilityIdentifier("appearance.interface")
+            Picker(launcherText("Interface style"),selection:$style) {Text("Terraria").tag("tml");Text(launcherText("Glass")).tag("default");Text(launcherText("Liquid glass")).tag("liquid")}.accessibilityIdentifier("appearance.interface")
             if style == "liquid" {
                 ColorPicker("Glass tint",selection:Binding(get:{.pocketHex(liquidTint)},set:{liquidTint=$0.pocketHexString}),supportsOpacity:false)
-                slider("Glass strength",value:$blur,range:0...32)
-                slider("Highlight",value:$highlight,range:0...100)
-                slider("Transparency",value:$transparency,range:0...100)
+                slider(launcherText("Glass strength"),value:$blur,range:0...32)
+                slider(launcherText("Highlight"),value:$highlight,range:0...100)
+                slider(launcherText("Transparency"),value:$transparency,range:0...100)
             }
             Divider()
-            Picker("Background",selection:$background) {Text("Theme default").tag("none");Text("Custom tint").tag("diy");if PocketAppearanceMedia.present("image"){Text("Image").tag("custom")};if PocketAppearanceMedia.present("video"){Text("Video").tag("video")}}.accessibilityIdentifier("appearance.background")
+            Picker(launcherText("Background"),selection:$background) {Text(launcherText("Theme default")).tag("none");Text(launcherText("Custom tint")).tag("diy");if PocketAppearanceMedia.present("image"){Text(launcherText("Image")).tag("custom")};if PocketAppearanceMedia.present("video"){Text(launcherText("Video")).tag("video")}}.accessibilityIdentifier("appearance.background")
             if background == "diy" {ColorPicker("Background tint",selection:Binding(get:{.pocketHex(tint)},set:{tint=$0.pocketHexString}),supportsOpacity:false)}
-            HStack {Button("Choose image"){choose("image")};Button("Choose video"){choose("video")}}
-            if background == "custom" || background == "video" {Button("Remove background",role:.destructive){do{try PocketAppearanceMedia.remove(background == "video" ? "video":"image");background="none"}catch{self.error=error.localizedDescription}}}
+            HStack {Button(launcherText("Choose image")){choose("image")};Button(launcherText("Choose video")){choose("video")}}
+            if background == "custom" || background == "video" {Button(launcherText("Remove background"),role:.destructive){do{try PocketAppearanceMedia.remove(background == "video" ? "video":"image");background="none"}catch{self.error=error.localizedDescription}}}
             Divider()
-            Text("Loading animation").font(.headline)
+            Text(launcherText("Loading animation")).font(.headline)
             Text(UserDefaults.standard.string(forKey:"PocketLauncher.mediaName.animation") ?? "Original pixel campfire · GIF / WebP supported").font(.caption)
-            HStack {Button("Choose GIF / WebP"){choose("animation")};if PocketAppearanceMedia.present("animation"){Button("Restore campfire"){do{try PocketAppearanceMedia.remove("animation")}catch{self.error=error.localizedDescription}}};Button("Preview"){preview=true}}
+            HStack {Button(launcherText("Choose GIF / WebP")){choose("animation")};if PocketAppearanceMedia.present("animation"){Button(launcherText("Restore campfire")){do{try PocketAppearanceMedia.remove("animation")}catch{self.error=error.localizedDescription}}};Button(launcherText("Preview")){preview=true}}
             if busy {ProgressView("Preparing media…")}
         }.padding(16).disabled(busy).id(revision)
         .sheet(isPresented:$picker) {
@@ -267,8 +268,8 @@ struct PocketAppearanceSettings:View {
                 Task {do{try await PocketAppearanceMedia.importFile(url,kind:selected);if selected != "animation" {background=selected == "video" ? "video":"custom"}}catch{self.error=error.localizedDescription};busy=false}
             }
         }
-        .alert("Appearance",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("OK"){error=nil}}message:{Text(error ?? "")}
-        .sheet(isPresented:$preview){CampfireSplash(profile:"",message:"Your selected animation",motion:motion && !reduceMotion).overlay(alignment:.topTrailing){Button("Done"){preview=false}.foregroundStyle(.white).padding(8).background(.black.opacity(0.6),in:Capsule()).padding().accessibilityIdentifier("appearance.preview.done")}}
+        .alert(launcherText("Appearance"),isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button(launcherText("OK")){error=nil}}message:{Text(error ?? launcherText(""))}
+        .sheet(isPresented:$preview){CampfireSplash(profile:"",message:launcherText("Your selected animation"),motion:motion && !reduceMotion).overlay(alignment:.topTrailing){Button(launcherText("Done")){preview=false}.foregroundStyle(.white).padding(8).background(.black.opacity(0.6),in:Capsule()).padding().accessibilityIdentifier("appearance.preview.done")}}
     }
     private func choose(_ value:String){kind=value;picker=true}
     private func slider(_ label:String,value:Binding<Double>,range:ClosedRange<Double>)->some View {VStack(alignment:.leading){Text("\(label) · \(Int(value.wrappedValue))").font(.caption);Slider(value:value,in:range)}}

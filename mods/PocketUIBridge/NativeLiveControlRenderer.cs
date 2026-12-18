@@ -41,7 +41,7 @@ namespace MobileJoystick { public sealed partial class MobileJoystickSystem {
         }
 
 		foreach (MobileControlButton button in layout.Buttons) {
-            if(PocketUIBridge.SourceNativeInventoryFallback&&button.Action!=MobileControlAction.Inventory&&button.Action!=MobileControlAction.Settings)continue;
+            if(PocketUIBridge.SourceNativeInventoryFallback&&button.Action!=MobileControlAction.Inventory&&button.Action!=MobileControlAction.Settings&&!MobileJoystickInput.IsTopHudButton(button))continue;
 			if (inventoryOverlay ? !MobileJoystickInput.ShowOnInventoryOverlay(button) : !MobileJoystickInput.IsButtonAvailable(button)) continue;
 			if (button.Launcher != null) { LauncherControlArtwork.Draw(spriteBatch, button, color); continue; }
 			if (!inventoryOverlay && button.Id == null && button.Action is MobileControlAction.Inventory or MobileControlAction.Settings) {

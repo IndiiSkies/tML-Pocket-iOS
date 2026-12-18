@@ -1,5 +1,6 @@
 using Mono.Cecil;
 using Mono.Cecil.Cil;
+using Mono.Cecil.Rocks;
 using PocketRuntime;
 
 public static partial class PortableBridge
@@ -8,6 +9,7 @@ public static partial class PortableBridge
     // no argument boxing or reflection is performed on ordinary game calls.
     public static int PrepareIlTargets(ModuleDefinition module)
     {
+        RepairModernErasedHookArguments(module);
         var targets=module.GetTypes().Where(t=>t.Name!="<Module>"&&!t.Name.StartsWith("<RAL",StringComparison.Ordinal)&&!t.Name.StartsWith("<PocketIL",StringComparison.Ordinal))
             .SelectMany(t=>t.Methods).Where(m=>m.HasBody&&!m.Name.StartsWith("<RAL",StringComparison.Ordinal)&&!m.Name.StartsWith("<PocketIL",StringComparison.Ordinal)&&!m.IsAbstract&&!m.IsPInvokeImpl).ToArray();
         int count=0;
@@ -18,6 +20,74 @@ public static partial class PortableBridge
             if(target.Body.Instructions.Any(i=>i.Operand is MethodReference m&&m.Name.StartsWith("<RALOriginal>",StringComparison.Ordinal)))continue;
             if(target.CallingConvention==MethodCallingConvention.VarArg||target.ReturnType is ByReferenceType||target.DeclaringType.IsInterface||target.DeclaringType.IsByRefLike())continue;
             InstrumentTarget(target,++count);
+            InlineTileNullComparisonFallback(target);
+        }
+        return count;
+    }
+    // The modern tile renderer checks every visited tile against null.
+    // Tile is a value type and this particular overload always returns false.
+    // Keep the delegate branch so mods can still hook the comparison.
+    private static void InlineTileNullComparisonFallback(MethodDefinition target)
+    {
+        if (target.Module.Assembly.Name.Name != "tModLoader" ||
+            target.DeclaringType.FullName != "Terraria.Tile" ||
+            target.Name != "op_Equality" || target.Parameters.Count != 2 ||
+            target.Parameters[1].ParameterType.FullName != "System.ArgumentException")
+            return;
+
+        var code = target.Body.Instructions;
+        if (code.Count < 4 || code[^1].OpCode != OpCodes.Ret ||
+            code[^2].OpCode != OpCodes.Call || code[^2].Operand is not MethodDefinition original ||
+            original.Body.Instructions.Count != 2 ||
+            original.Body.Instructions[0].OpCode != OpCodes.Ldc_I4_0 ||
+            original.Body.Instructions[1].OpCode != OpCodes.Ret)
+            return;
+
+        var fallback = code.Single(i => i.OpCode == OpCodes.Pop);
+        var il = target.Body.GetILProcessor();
+        while (fallback.Next != null)
+            il.Remove(fallback.Next);
+        il.Append(Instruction.Create(OpCodes.Ldc_I4_0));
+        il.Append(Instruction.Create(OpCodes.Ret));
+    }
+
+    // HookGen erases inaccessible structs to ValueType. Dispatchers must box
+    // on the delegate path and unbox on the original trampoline path. Mono
+    // tolerated missing conversions; CoreCLR validates even an unused branch.
+    public static int RepairModernErasedHookArguments(ModuleDefinition module)
+    {
+        if(module.Assembly.Name.Name!="tModLoader")return 0;
+        int count=0;
+        foreach(var method in module.GetTypes().SelectMany(t=>t.Methods).Where(m=>m.HasBody)) {
+            bool bridge=method.DeclaringType.Name.StartsWith("<RALHook>",StringComparison.Ordinal);
+            bool dispatcher=method.Body.Instructions.Any(i=>i.Operand is MethodReference r&&r.Name.StartsWith("<RALOriginal>",StringComparison.Ordinal));
+            if(!bridge&&!dispatcher)continue;
+            method.Body.SimplifyMacros();
+            foreach(var call in method.Body.Instructions.ToArray()) {
+                if(call.OpCode.Code is not (Code.Call or Code.Callvirt)||call.Operand is not MethodReference callee)continue;
+                if(!callee.Name.StartsWith("<RALOriginal>",StringComparison.Ordinal)&&callee.Name!="Invoke")continue;
+                var loads=new List<(Instruction Load,TypeReference From,TypeReference To)>();
+                var previous=call.Previous;
+                for(int index=callee.Parameters.Count-1;index>=0;index--) {
+                    if(previous==null){loads.Clear();break;}
+                    int arg=previous.OpCode.Code switch {Code.Ldarg_0=>0,Code.Ldarg_1=>1,Code.Ldarg_2=>2,Code.Ldarg_3=>3,Code.Ldarg or Code.Ldarg_S=>((ParameterDefinition)previous.Operand).Index+(method.HasThis?1:0),_=>-1};
+                    if(arg<0){loads.Clear();break;}
+                    var from=method.HasThis&&arg==0?method.DeclaringType:method.Parameters[arg-(method.HasThis?1:0)].ParameterType;
+                    loads.Add((previous,from,callee.Parameters[index].ParameterType));previous=previous.Previous;
+                }
+                var il=method.Body.GetILProcessor();
+                foreach(var (load,from,to) in loads) {
+                    if(from.FullName==to.FullName||from is ByReferenceType||to is ByReferenceType)continue;
+                    bool erasedFrom=from.FullName is "System.Object" or "System.ValueType";
+                    bool erasedTo=to.FullName is "System.Object" or "System.ValueType";
+                    if(from.IsValueType&&erasedTo)il.InsertAfter(load,Instruction.Create(OpCodes.Box,module.ImportReference(from)));
+                    else if(erasedFrom&&to.IsValueType)il.InsertAfter(load,Instruction.Create(OpCodes.Unbox_Any,module.ImportReference(to)));
+                    else if(erasedFrom&&!erasedTo)il.InsertAfter(load,Instruction.Create(OpCodes.Castclass,module.ImportReference(to)));
+                    else continue;
+                    count++;
+                }
+            }
+            method.Body.OptimizeMacros();
         }
         return count;
     }
@@ -89,7 +159,8 @@ public static partial class PortableBridge
         using var stream=new MemoryStream(source);using var assembly=AssemblyDefinition.ReadAssembly(stream,new ReaderParameters{AssemblyResolver=resolver});
         var name=assembly.Name.Name;
         if(name is "mscorlib" or "netstandard" or "System" or "ManagedILHooks" or "LegacyTextureStreaming" or "TerrariaHooks"||name.StartsWith("System.",StringComparison.Ordinal)||name.StartsWith("MonoMod",StringComparison.Ordinal)||name.StartsWith("Mono.Cecil",StringComparison.Ordinal))return source;
-        if(PrepareIlTargets(assembly.MainModule)==0)return source;
+        int timed=AddModernFrameTiming(assembly.MainModule);
+        if(PrepareIlTargets(assembly.MainModule)==0&&timed==0)return source;
         using var output=new MemoryStream();assembly.Write(output,new WriterParameters{DeterministicMvid=true});return output.ToArray();
     }
 }

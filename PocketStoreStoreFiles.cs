@@ -14,6 +14,23 @@ public static class StoreFiles
         Regex.IsMatch(value.Trim(), @"^1\.\d{1,2}\.\d{1,2}(?:\.\d{1,2})?[a-z]?$", RegexOptions.CultureInvariant)
         ? value.Trim() : null;
 
+    internal static string? ReadPackageVersion(string directory)
+    {
+        var path = Path.Combine(directory, "launcher-package.json");
+        if (!File.Exists(path) || new FileInfo(path).Length > 65536) return null;
+        try
+        {
+            using var metadata = JsonDocument.Parse(File.ReadAllText(path));
+            var root = metadata.RootElement;
+            return root.ValueKind == JsonValueKind.Object &&
+                root.TryGetProperty("appId", out var app) && app.ValueKind == JsonValueKind.Number &&
+                app.TryGetInt32(out var id) && id == 105600 &&
+                root.TryGetProperty("version", out var version) && version.ValueKind == JsonValueKind.String
+                ? TerrariaVersion(version.GetString()) : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
     public static string? VersionProbePath(string path)
     {
         _ = ContentPath(path); // Apply the same path validation to probes.
@@ -58,10 +75,13 @@ public static class StoreFiles
 
     public static string? GamePath(string path)
     {
-        _=ContentPath(path);path=path.Replace('\\','/');var parts=path.Split('/');
-        int resources=Array.IndexOf(parts,"Resources");
-        if(resources>=0)return string.Join('/',parts.Skip(resources+1));
-        if(path.StartsWith("Content/",StringComparison.Ordinal))return path;
+        var content = ContentPath(path);
+        if (content != null) return content;
+        path = path.Replace('\\', '/');
+        var parts = path.Split('/');
+        int resources = Array.IndexOf(parts, "Resources");
+        if (resources >= 0 && resources < parts.Length - 1)
+            return string.Join('/', parts.Skip(resources + 1));
         if(parts.Length==1&&(path.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||path.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)||path=="gameinfo"))return path;
         return null;
     }

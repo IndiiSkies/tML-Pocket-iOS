@@ -21,18 +21,27 @@ internal sealed partial class SteamSession
     {
         var result=new JsonArray();
         foreach(var branch in app["depots"]["branches"].Children.OrderBy(b=>b.Name=="public"?"":b.Name,StringComparer.Ordinal)) {
-            if(branch["pwdrequired"].Value=="1")continue;
+            if (string.IsNullOrEmpty(branch.Name) || branch["pwdrequired"].Value == "1") continue;
             var depots=new JsonArray();
-            foreach(var depot in app["depots"].Children) {
-                if(!uint.TryParse(depot.Name,out var id))continue;
-                string os=depot["config"]["oslist"].Value??"";
-                if(os.Length>0&&!os.Split(',').Contains("macos"))continue;
-                if(!ulong.TryParse(depot["manifests"][branch.Name]["gid"].Value,out var manifest))continue;
-                depots.Add((JsonNode)new JsonObject{["id"]=id,["manifest"]=manifest.ToString()});
-            }
+            foreach (var depot in BranchDepots(app, branch.Name))
+                depots.Add(new JsonObject { ["id"] = depot.Id, ["manifest"] = depot.Manifest.ToString() });
             if(depots.Count==0)continue;
             result.Add((JsonNode)new JsonObject{["id"]=branch.Name,["name"]=branch.Name=="public"?"Latest public release":branch.Name,["description"]=branch["description"].Value??"",["build"]=branch["buildid"].Value??"",["depots"]=depots});
         }
         return result;
+    }
+
+    internal static IEnumerable<(uint Id, ulong Manifest, string[] Platforms)> BranchDepots(KeyValue app, string branch)
+    {
+        foreach (var depot in app["depots"].Children)
+        {
+            if (!uint.TryParse(depot.Name, out var id) ||
+                !ulong.TryParse(depot["manifests"][branch]["gid"].Value, out var manifest) || manifest == 0)
+                continue;
+            var platforms = (depot["config"]["oslist"].Value ?? "").Split(',',
+                StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (platforms.Length == 0 || platforms.Any(p => p is "macos" or "linux" or "windows"))
+                yield return (id, manifest, platforms);
+        }
     }
 }

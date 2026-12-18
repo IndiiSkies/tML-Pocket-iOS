@@ -33,13 +33,13 @@
     },
     {
       "file": "FNA.dll",
-      "kind": "terraria",
-      "path": "FNA.dll",
-      "source": "46d201f59ce6c3827414b2c2c5141c218acabda605b02e564d73ca2efb2a3171",
+      "kind": "empty",
+      "path": "",
+      "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "target": "6c5d5a5ebcb7b322e4a3493712ddc67437f63e7adde22c3d053c70ae858fa27e",
       "length": 1090560,
       "patch": "FNA.dll.delta.gz",
-      "patchSha256": "1cde8c58a238fbd67241d4ac6a9d9599b3b06380277eb6a067ae65fde38b051a"
+      "patchSha256": "019f2a6ba7e7c4ba9a4cab3fa1035ef104bebff72e9402cac8fa8f6c9d4003d9"
     },
     {
       "file": "TerrariaHooks.dll",

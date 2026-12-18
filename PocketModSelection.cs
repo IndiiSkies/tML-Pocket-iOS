@@ -13,7 +13,7 @@ internal sealed class PocketModSelection
     readonly Dictionary<string,(long Size,long Stamp,WorkshopMod Metadata)> cache=new();
     internal static bool Protected(string name)=>new[]{"PocketUIBridge","MobileJoystick"}.Contains(name,StringComparer.OrdinalIgnoreCase);
     static void Safe(string path) {if(File.Exists(path)&&new FileInfo(path).LinkTarget!=null||Directory.Exists(path)&&new DirectoryInfo(path).LinkTarget!=null)throw new IOException("Mod configuration cannot use symbolic links.");}
-    static HashSet<string> Enabled(string root) {
+    internal static HashSet<string> Enabled(string root) {
         string file=Path.Combine(root,"enabled.json");Safe(file);if(!File.Exists(file))return new(StringComparer.Ordinal);
         if(new FileInfo(file).Length>1024*1024)throw new InvalidDataException("enabled.json exceeds 1 MB.");
         try {

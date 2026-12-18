@@ -512,6 +512,69 @@
       "device_dashboard_verified": "iPhone 13 / iOS 18.3.1",
       "user_confirmed_responsive": true,
       "private_non_release": true
+    },
+    "system_language_steam": {
+      "artifact": "dist/TMLPocket-0.1.27-48-system-language-steam.ipa",
+      "ipa_bytes": 70138753,
+      "artifact_sha256": "7515e3d7a602881418ee94018e9c6e0ac43f3f298c36a0e9d3035f76645dac31",
+      "private_non_release": true,
+      "legacy_baseline_preserved": true,
+      "physical_device_install_verified": true
+    },
+    "fna_release_filters": {
+      "artifact": "dist/TMLPocket-0.1.27-48-fna-release-filters.ipa",
+      "ipa_bytes": 70322397,
+      "artifact_sha256": "254a41747a38cf0819ad599e7cdb21632a4a51407dafb9d5e33251e76b0f2d7d",
+      "private_non_release": true,
+      "legacy_baseline_preserved": true,
+      "physical_device_install_verified": true
+    },
+    "game_mode": {
+      "artifact": "dist/TMLPocket-0.1.27-48-game-mode.ipa",
+      "ipa_bytes": 70322429,
+      "artifact_sha256": "6643d47998a7e540230d76900de45d863e0e3e26de71832587c10849799ed3ef",
+      "private_non_release": true,
+      "legacy_baseline_preserved": true
+    },
+    "engine_tags": {
+      "artifact": "dist/TMLPocket-0.1.27-48-engine-tags.ipa",
+      "ipa_bytes": 70324248,
+      "artifact_sha256": "63fa0726b81cad51f5fd4fb5517487fa73df48d9c43423dbefcdb0ca6181a295",
+      "private_non_release": true,
+      "legacy_baseline_preserved": true,
+      "physical_device_install_verified": true
+    },
+    "legacy_shortcut": {
+      "artifact": "dist/TMLPocket-0.1.27-48-legacy-shortcut.ipa",
+      "ipa_bytes": 70324865,
+      "artifact_sha256": "ab3eb71fcceb60c175f14dceadab8d322db36a060dd51c1cef3c0efd8fc0edd7",
+      "private_non_release": true,
+      "legacy_baseline_preserved": true,
+      "physical_device_install_verified": true
+    },
+    "discord_presence": {
+      "artifact": "dist/TMLPocket-0.1.27-48-discord-presence.ipa",
+      "ipa_bytes": 73701846,
+      "artifact_sha256": "85d36aad360d163150a013ee46a924ecfea6a6dfdbc0a36b631de1ff49e79237",
+      "private_non_release": true,
+      "legacy_baseline_preserved": true,
+      "physical_device_install_verified": true
+    },
+    "discord_enabled_mods": {
+      "artifact": "dist/TMLPocket-0.1.27-48-discord-enabled-mods.ipa",
+      "ipa_bytes": 73702162,
+      "artifact_sha256": "4d93eb8931acb0f0301dbd6ec956d88f073b0b02c33c5228f11fad2a17ccf8c8",
+      "private_non_release": true,
+      "legacy_baseline_preserved": true,
+      "physical_device_install_verified": true
+    },
+    "discord_reconnect": {
+      "artifact": "dist/TMLPocket-0.1.27-48-discord-reconnect.ipa",
+      "ipa_bytes": 73704171,
+      "artifact_sha256": "39ebbd5525fdbb51af2f98226a2fcbaa48e2bba85119050cfb247e3382c7871d",
+      "private_non_release": true,
+      "legacy_baseline_preserved": true,
+      "physical_device_install_verified": true
     }
   }
 }

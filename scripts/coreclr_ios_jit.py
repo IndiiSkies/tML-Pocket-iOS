@@ -90,7 +90,90 @@ def code_ready(frame, location, internal_dict):
     return False
 
 
+def _bounded_frames(thread):
+    result = []
+    for index in range(24):
+        frame = thread.GetFrameAtIndex(index)
+        if not frame.IsValid(): break
+        result.append(frame)
+    return result
+
+
+_startup_failures = 0
+def startup_allocation_failure(frame, location, internal_dict):
+    global _startup_failures
+    name = frame.GetFunctionName() or ''
+    code = frame.FindRegister('x0').GetValueAsUnsigned() & 0xffffffff
+    if 'OutOfMemory' not in name and 'ThrowOM' not in name and 'OUT_OF_MEMORY' not in name and code != 0x8007000e:
+        return False
+    if _startup_failures < 4:
+        _startup_failures += 1
+        print('RAL startup allocation failure:', name, hex(code), flush=True)
+        for entry in _bounded_frames(frame.GetThread()):
+            print('RAL startup stack:', entry.GetFunctionName() or str(entry.GetPCAddress()), flush=True)
+    return False
+
+
+_phase_seen = set()
+_phase_returns = {}
+_phase_arguments = {}
+_phase_counts = {}
+def startup_phase_return(frame, location, internal_dict):
+    name = _phase_returns.get(location.GetBreakpoint().GetID(), 'startup')
+    value = frame.FindRegister('x0').GetValueAsUnsigned()
+    count = _phase_counts.get(name, 0)
+    _phase_counts[name] = count + 1
+    allocator = any(part in name for part in ('::Reserve(', '::Commit(', 'DoubleMapped', 'VirtualReserve', 'VirtualCommit'))
+    if count < 2 or (allocator and value == 0 and count < 20):
+        arguments = _phase_arguments.get((name, frame.GetThread().GetThreadID()), [])
+        print('RAL startup return:', name, hex(value), 'args=', arguments, flush=True)
+        if allocator and value == 0:
+            for entry in _bounded_frames(frame.GetThread())[:12]:
+                print('RAL failed allocation stack:', entry.GetFunctionName() or str(entry.GetPCAddress()), flush=True)
+    return False
+
+def startup_phase(frame, location, internal_dict):
+    name = frame.GetFunctionName() or str(frame.GetSymbol().GetName())
+    _phase_arguments[(name, frame.GetThread().GetThreadID())] = [hex(frame.FindRegister('x'+str(i)).GetValueAsUnsigned()) for i in range(5)]
+    if name in _phase_seen:
+        return False
+    _phase_seen.add(name)
+    print('RAL startup phase:', name, flush=True)
+    try:
+        target = frame.GetThread().GetProcess().GetTarget()
+        symbol = frame.GetSymbol()
+        end = symbol.GetEndAddress().GetLoadAddress(target)
+        for instruction in target.ReadInstructions(symbol.GetStartAddress(), 256):
+            address = instruction.GetAddress().GetLoadAddress(target)
+            if address >= end:
+                break
+            if instruction.GetMnemonic(target) in ('ret', 'retab'):
+                bp = target.BreakpointCreateByAddress(address)
+                bp.SetOneShot(False)
+                bp.SetScriptCallbackFunction(__name__ + '.startup_phase_return')
+                _phase_returns[bp.GetID()] = name
+    except Exception as error:
+        print('RAL startup return probe unavailable:', str(error), flush=True)
+    return False
+
+
+_native_throws = 0
+def startup_native_throw(frame, location, internal_dict):
+    global _native_throws
+    if _native_throws >= 4: return False
+    frames = _bounded_frames(frame.GetThread())
+    if not any(entry.GetModule().GetFileSpec().GetFilename() == 'libcoreclr.dylib' for entry in frames):
+        return False
+    _native_throws += 1
+    print('RAL native startup exception:', frame.GetFunctionName(), flush=True)
+    for entry in frames:
+        print('RAL native exception stack:', entry.GetFunctionName() or str(entry.GetPCAddress()), flush=True)
+    return False
+
+
 def __lldb_init_module(debugger, internal_dict):
+    debugger.HandleCommand("settings set auto-confirm true")
+    debugger.HandleCommand("settings set target.skip-prologue false")
     debugger.HandleCommand("settings set target.process.disable-memory-cache true")
     debugger.HandleCommand("settings set platform.plugin.darwin.ignored-exceptions EXC_BAD_ACCESS")
     debugger.HandleCommand("process handle -p true -s false -n false SIGSEGV SIGBUS SIGPIPE SIGUSR1 SIGUSR2 SIGKILL")
@@ -99,4 +182,15 @@ def __lldb_init_module(debugger, internal_dict):
     breakpoint.SetScriptCallbackFunction(__name__ + ".code_ready")
     probe = target.BreakpointCreateByName("RAL_CoreClrProbeReady")
     probe.SetScriptCallbackFunction(__name__ + ".code_ready")
+    if os.environ.get("RAL_JIT_OOM_DIAGNOSTICS") == "1":
+        for name in ("ThrowOutOfMemory", "RealCOMPlusThrowOM", "ThrowHR"):
+            diagnostic = target.BreakpointCreateByName(name)
+            diagnostic.SetScriptCallbackFunction(__name__ + ".startup_allocation_failure")
+        for name in ("Debugger::Startup", "WKS::GCHeap::Initialize", "SVR::GCHeap::Initialize", "GCToOSInterface::VirtualReserve", "GCToOSInterface::VirtualCommit"):
+            phase = target.BreakpointCreateByName(name)
+            phase.SetScriptCallbackFunction(__name__ + ".startup_phase")
+        for name in ("__cxa_throw", "RaiseException"):
+            throwing = target.BreakpointCreateByName(name)
+            throwing.SetScriptCallbackFunction(__name__ + ".startup_native_throw")
+        print("RAL CoreCLR: bounded startup allocation diagnostics enabled")
     print("RAL CoreCLR: waiting for RX allocation authorization requests")

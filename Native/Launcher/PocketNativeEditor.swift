@@ -195,6 +195,7 @@ private extension UIColor {
 }
 
 struct PocketNativeEditor: View {
+    @Environment(\.launcherText) private var launcherText
     @StateObject var model: PocketEditorModel
     @State private var origins: [String: CGPoint] = [:]
     @State private var inspector = true
@@ -258,44 +259,44 @@ struct PocketNativeEditor: View {
                 }
             }
             HStack(spacing: 5) {
-                Text("Default layout").frame(maxWidth: .infinity)
-                Button { model.undoEdit() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(model.undo.isEmpty).accessibilityLabel("Undo layout change")
-                Button { model.redoEdit() } label: { Image(systemName: "arrow.uturn.forward") }.disabled(model.redo.isEmpty).accessibilityLabel("Redo layout change")
+                Text(launcherText("Default layout")).frame(maxWidth: .infinity)
+                Button { model.undoEdit() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(model.undo.isEmpty).accessibilityLabel(launcherText("Undo layout change"))
+                Button { model.redoEdit() } label: { Image(systemName: "arrow.uturn.forward") }.disabled(model.redo.isEmpty).accessibilityLabel(launcherText("Redo layout change"))
             }
             HStack(spacing: 5) {
-                Button("Discard") { _ = model.events.send("cancel") }
-                Button("Defaults") { model.reset() }
-                Button("Apply") { model.save() }.foregroundColor(.green)
+                Button(launcherText("Discard")) { _ = model.events.send("cancel") }
+                Button(launcherText("Defaults")) { model.reset() }
+                Button(launcherText("Apply")) { model.save() }.foregroundColor(.green)
                 Button { model.moving.toggle() } label: { Label(model.moving ? "Move" : "Select", systemImage: "arrow.up.and.down.and.arrow.left.and.right") }
             }
             HStack(spacing: 5) {
-                Button("+ Button") { model.add(); inspector = true; model.browser = "Basic actions" }
-                Button("Restore") { restore = true }
+                Button(launcherText("+ Button")) { model.add(); inspector = true; model.browser = "Basic actions" }
+                Button(launcherText("Restore")) { restore = true }
                 Button(model.showHUD ? "Dim background" : "Background") { model.showHUD.toggle() }
-                Button("Interface editor [not implemented]") { }.disabled(true).font(.system(size: 9))
+                Button(launcherText("Interface editor [not implemented]")) { }.disabled(true).font(.system(size: 9))
             }
-            Text("Drag to move • Tap to select • Changes stay private until Apply").font(.system(size: 11)).foregroundColor(.white.opacity(0.75))
+            Text(launcherText("Drag to move • Tap to select • Changes stay private until Apply")).font(.system(size: 11)).foregroundColor(.white.opacity(0.75))
         }.modifier(PocketPanelStyle())
     }
     private func selectionPanel(_ selected: PocketEditorControl) -> some View {
         VStack(spacing: 6) {
             HStack { Text(selected.Label); Spacer(); Button { inspector = false } label: { Image(systemName: "xmark") } }
             HStack {
-                Text("Size")
+                Text(launcherText("Size"))
                 Slider(value: number(\.Width, fallback: 0.1, paired: true), in: 0.04...0.45, onEditingChanged: { if $0 { model.begin() } else { model.end() } })
             }
-            Toggle("Show when inventory is open", isOn: boolean(\.ShowWhenInventory)).font(.system(size: 12))
-            if !["Move stick", "Aim stick"].contains(selected.Id) { Button { model.browser = "Basic actions" } label: { HStack { Text("Choose action"); Spacer(); Text(selected.Binding.isEmpty ? selected.Action.isEmpty ? "Unbound" : selected.Action : selected.Binding); Image(systemName: "chevron.right") } } }
+            Toggle(launcherText("Show when inventory is open"), isOn: boolean(\.ShowWhenInventory)).font(.system(size: 12))
+            if !["Move stick", "Aim stick"].contains(selected.Id) { Button { model.browser = "Basic actions" } label: { HStack { Text(launcherText("Choose action")); Spacer(); Text(selected.Binding.isEmpty ? selected.Action.isEmpty ? "Unbound" : selected.Action : selected.Binding); Image(systemName: "chevron.right") } } }
             HStack {
-                Button("Delete control") { model.change { $0.Hidden = true }; model.selection = nil }
-                Button("Duplicate") { model.duplicate() }.disabled(!selected.Custom && ["Move stick", "Aim stick"].contains(selected.Id))
-                Button("More properties") { model.properties = true }
+                Button(launcherText("Delete control")) { model.change { $0.Hidden = true }; model.selection = nil }
+                Button(launcherText("Duplicate")) { model.duplicate() }.disabled(!selected.Custom && ["Move stick", "Aim stick"].contains(selected.Id))
+                Button(launcherText("More properties")) { model.properties = true }
             }.font(.system(size: 11))
         }.modifier(PocketPanelStyle())
     }
     private var actionBrowser: some View {
         VStack(spacing: 8) {
-            Text("Choose action").font(.custom("ChalkboardSE-Regular", size: 18))
+            Text(launcherText("Choose action")).font(.custom("ChalkboardSE-Regular", size: 18))
             HStack { ForEach(["Basic actions", "Mod keybinds", "Full keyboard"], id: \.self) { tab in Button(tab) { model.browser = tab }.foregroundColor(model.browser == tab ? .yellow : .white) } }
             ScrollView {
                 if model.browser == "Basic actions" {
@@ -311,8 +312,8 @@ struct PocketNativeEditor: View {
                     }
                 } else if model.browser == "Mod keybinds" {
                     VStack(spacing: 16) {
-                        Text("Mod keybind registry [not implemented]")
-                        Text("If a mod already has a key assigned in the game, choose that key under Full keyboard.").font(.system(size: 13)).foregroundColor(.white.opacity(0.75))
+                        Text(launcherText("Mod keybind registry [not implemented]"))
+                        Text(launcherText("If a mod already has a key assigned in the game, choose that key under Full keyboard.")).font(.system(size: 13)).foregroundColor(.white.opacity(0.75))
                     }.padding()
                 } else {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 6), spacing: 5) {
@@ -322,7 +323,7 @@ struct PocketNativeEditor: View {
                     }
                 }
             }
-            HStack { Button("Back") { model.browser = nil }; Spacer(); Text("Radial menu / extra joystick / touchpad [not implemented]").font(.system(size: 10)).foregroundColor(.white.opacity(0.65)) }
+            HStack { Button(launcherText("Back")) { model.browser = nil }; Spacer(); Text(launcherText("Radial menu / extra joystick / touchpad [not implemented]")).font(.system(size: 10)).foregroundColor(.white.opacity(0.65)) }
         }.modifier(PocketPanelStyle())
     }
     private var keyboardKeys: [String] {
@@ -334,28 +335,28 @@ struct PocketNativeEditor: View {
     }
     private func properties(_ selected: PocketEditorControl) -> some View {
         VStack(spacing: 8) {
-            HStack { Text("More properties").font(.custom("ChalkboardSE-Regular", size: 18)); Spacer(); Button("Back") { model.properties = false } }
+            HStack { Text(launcherText("More properties")).font(.custom("ChalkboardSE-Regular", size: 18)); Spacer(); Button(launcherText("Back")) { model.properties = false } }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    TextField("Label", text: text(\.Label)).modifier(PocketFieldStyle()).accessibilityLabel("Control label")
-                    if !["Move stick", "Aim stick"].contains(selected.Id) { TextField("Key or chord (Ctrl+R)", text: text(\.Binding)).modifier(PocketFieldStyle()).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityLabel("Control key binding") }
-                    Toggle("Pocket skin", isOn: boolean(\.UseArtwork))
-                    Text("Width"); Slider(value: number(\.Width, fallback: 0.1), in: 0.04...0.6, onEditingChanged: gesture)
-                    Text("Height"); Slider(value: number(\.Height, fallback: 0.1), in: 0.04...0.6, onEditingChanged: gesture)
+                    TextField(launcherText("Label"), text: text(\.Label)).modifier(PocketFieldStyle()).accessibilityLabel(launcherText("Control label"))
+                    if !["Move stick", "Aim stick"].contains(selected.Id) { TextField(launcherText("Key or chord (Ctrl+R)"), text: text(\.Binding)).modifier(PocketFieldStyle()).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityLabel(launcherText("Control key binding")) }
+                    Toggle(launcherText("Pocket skin"), isOn: boolean(\.UseArtwork))
+                    Text(launcherText("Width")); Slider(value: number(\.Width, fallback: 0.1), in: 0.04...0.6, onEditingChanged: gesture)
+                    Text(launcherText("Height")); Slider(value: number(\.Height, fallback: 0.1), in: 0.04...0.6, onEditingChanged: gesture)
                     if !selected.UseArtwork {
-                        Picker("Shape", selection: text(\.Shape)) { Text("Circle").tag("CIRCLE"); Text("Rectangle").tag("RECTANGLE") }.pickerStyle(.segmented)
-                        Text("Background opacity"); Slider(value: number(\.Opacity, fallback: 0.35), in: 0.05...1, onEditingChanged: gesture)
-                        TextField("Background hex RGB", text: text(\.Background)).modifier(PocketFieldStyle()).autocorrectionDisabled().accessibilityLabel("Background hex RGB")
-                        TextField("Text hex RGB", text: text(\.Foreground)).modifier(PocketFieldStyle()).autocorrectionDisabled().accessibilityLabel("Text hex RGB")
+                        Picker(launcherText("Shape"), selection: text(\.Shape)) { Text(launcherText("Circle")).tag("CIRCLE"); Text(launcherText("Rectangle")).tag("RECTANGLE") }.pickerStyle(.segmented)
+                        Text(launcherText("Background opacity")); Slider(value: number(\.Opacity, fallback: 0.35), in: 0.05...1, onEditingChanged: gesture)
+                        TextField(launcherText("Background hex RGB"), text: text(\.Background)).modifier(PocketFieldStyle()).autocorrectionDisabled().accessibilityLabel(launcherText("Background hex RGB"))
+                        TextField(launcherText("Text hex RGB"), text: text(\.Foreground)).modifier(PocketFieldStyle()).autocorrectionDisabled().accessibilityLabel(launcherText("Text hex RGB"))
                     }
-                    Text("Custom PNG textures / polygons [not implemented]").font(.system(size: 11)).foregroundColor(.white.opacity(0.65))
+                    Text(launcherText("Custom PNG textures / polygons [not implemented]")).font(.system(size: 11)).foregroundColor(.white.opacity(0.65))
                 }
             }
         }.modifier(PocketPanelStyle())
     }
     private var restorePanel: some View {
         VStack {
-            HStack { Text("Restore controls"); Spacer(); Button("Back") { restore = false } }
+            HStack { Text(launcherText("Restore controls")); Spacer(); Button(launcherText("Back")) { restore = false } }
             ScrollView { ForEach(model.controls.filter(\.Hidden)) { control in Button(control.Label) { model.selection = control.Id; model.change { $0.Hidden = false }; restore = false; inspector = true } } }
         }.modifier(PocketPanelStyle())
     }
@@ -403,7 +404,8 @@ final class PocketNativePanelController: UIViewController {
         if let json, let payload = try? JSONDecoder().decode(PocketGameplayPayload.self, from: Data(json.utf8)), payload.kind == "gameplay" {
             content = AnyView(PocketGameplayMenuHost(payload: payload, events: events).ignoresSafeArea())
         } else if let json, let payload = try? JSONDecoder().decode(PocketEditorPayload.self, from: Data(json.utf8)) {
-            content = AnyView(PocketNativeEditor(model: PocketEditorModel(payload: payload, events: events)))
+            content = AnyView(PocketNativeEditor(model: PocketEditorModel(payload: payload, events: events))
+                .environment(\.launcherText, LauncherText.cachedSelection()))
         } else if json == nil { content = AnyView(PocketNativePause(events: events)) }
         else { content = AnyView(VStack { Text("Could not read control layout"); Button("Close") { _ = events.send("cancel") } }) }
         super.init(nibName: nil, bundle: nil)

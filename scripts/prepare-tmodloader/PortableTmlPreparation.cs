@@ -29,18 +29,19 @@ public static class PortableTmlPreparation
         CanonicalizeHelper(output);
         ct.ThrowIfCancellationRequested();
     }
-    public static void Prepare(string source,string terraria,string output,string assets,Action<string> progress,CancellationToken ct) {
+    public static void Prepare(string source,string terraria,string output,string assets,Action<string> progress,CancellationToken ct,string? preparedFna = null) {
         Directory.CreateDirectory(output);ct.ThrowIfCancellationRequested();
         string game=Path.Combine(source,"tModLoader.dll"),libraries=Path.Combine(source,"Libraries");
         string Find(string name) {
             var paths=Directory.EnumerateFiles(libraries,name,SearchOption.AllDirectories).Where(p=>!p.Replace('\\','/').Contains("/runtimes/",StringComparison.Ordinal)).OrderBy(p=>p.Length).ToArray();
             return paths.FirstOrDefault()??throw new IOException("Release is missing "+name);
         }
+        string fna = preparedFna ?? Path.Combine(terraria, "FNA.dll");
         progress("Inspecting selected tML assemblies and locating iOS patch targets…");
         bool old143;using(var probe=AssemblyDefinition.ReadAssembly(game))old143=probe.MainModule.GetType("Terraria.MonoLaunch")==null||!probe.MainModule.GetType("Terraria.Program").Methods.Any(m=>m.Name=="StartupSequenceTml");
         using(DesktopPatches.PortableScope(game,Path.Combine(assets,old143?"143-anchors.json.gz":"modern-anchors.json.gz"))) {
             ct.ThrowIfCancellationRequested();
-            (old143 ? (Action<string,string,string,string,string>)DesktopPatches.Apply143 : DesktopPatches.Apply)(game,Find("ReLogic.dll"),Path.Combine(terraria,"FNA.dll"),Find("MonoMod.RuntimeDetour.dll"),output);
+            (old143 ? (Action<string,string,string,string,string>)DesktopPatches.Apply143 : DesktopPatches.Apply)(game,Find("ReLogic.dll"),fna,Find("MonoMod.RuntimeDetour.dll"),output);
         }
         ct.ThrowIfCancellationRequested();progress("Preparing managed UI hooks for the selected release…");
         var hooked=output+".hooks";

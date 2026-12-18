@@ -59,24 +59,50 @@ internal static class TModLoaderCompatibility
             throw new InvalidOperationException("Prepare this tModLoader installation with the launcher’s iOS preparation tool.");
 
         var vanilla = Path.GetFullPath(Path.Combine(folder, "..", "Terraria"));
-        if (!IsLegacy(assembly) && (!CompatibleContent(vanilla) ||
-            !Directory.Exists(Path.Combine(vanilla, "Content"))))
-        {
-            throw new InvalidOperationException(
-                "Import the supported Steam Terraria resources in a folder named Terraria alongside tModLoader.");
-        }
+        if (!IsLegacy(assembly))
+            RequireModernContent(vanilla);
 
-        if (IsLegacy(assembly) && !Directory.Exists(Path.Combine(folder, "Content")))
-            throw new InvalidOperationException("The prepared 1.3-Legacy game folder is missing its Content folder.");
+        if (IsLegacy(assembly))
+            RequireLegacyContent(folder, prepared: true);
         EnsureDataFolders(assembly);
         return true;
     }
 
-    internal static bool CompatibleContent(string root) {
-        if(IsSupportedTerraria(Path.Combine(root,"Terraria.exe")))return true;
-        var file=Path.Combine(root,".pocket-install.json");if(!File.Exists(file))return false;
-        using var json=System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file));var value=json.RootElement;
-        return value.TryGetProperty("steamVerified",out var verified)&&verified.ValueKind==System.Text.Json.JsonValueKind.True&&value.GetProperty("version").GetString()?.StartsWith("1.4.",StringComparison.Ordinal)==true&&Directory.Exists(Path.Combine(root,"Content/Images"));
+    internal static void RequireLegacyContent(string root, bool prepared = false)
+    {
+        var texture = Path.Combine(root, "Content", "Images", "UI", "HotbarRadial_0.xnb");
+        if (File.Exists(texture)) return;
+        string action = "In Games → Terraria, choose Use beside a complete Terraria 1.4 installation.";
+        if (prepared)
+            action += " Then download Legacy v0.11.8.11 again and choose Use beside the rebuilt tModLoader installation.";
+        throw new InvalidOperationException("Legacy tModLoader is missing the HotbarRadial_0 texture. " + action);
+    }
+
+    internal static void RequireModernContent(string root)
+    {
+        string? version = null;
+        bool verified = false;
+        var metadata = Path.Combine(root, ".pocket-install.json");
+        if (File.Exists(metadata))
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(metadata));
+            var entry = json.RootElement;
+            if (entry.TryGetProperty("version", out var value) &&
+                value.ValueKind == System.Text.Json.JsonValueKind.String)
+                version = value.GetString();
+            verified = entry.TryGetProperty("steamVerified", out var flag) &&
+                flag.ValueKind == System.Text.Json.JsonValueKind.True;
+        }
+
+        if (Directory.Exists(Path.Combine(root, "Content", "Images")) &&
+            ((verified && version?.StartsWith("1.4.", StringComparison.Ordinal) == true) ||
+             IsSupportedTerraria(Path.Combine(root, "Terraria.exe"))))
+            return;
+
+        string current = version == null ? "" : $" The active Terraria version is {version}.";
+        throw new InvalidOperationException(
+            "This tModLoader release requires verified Terraria 1.4 game assets." + current +
+            " Open Games → Terraria → Installed versions and choose Use on a Terraria 1.4 installation, then try again.");
     }
 
     public static bool IsSupportedTerraria(string path)

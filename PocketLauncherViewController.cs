@@ -31,6 +31,7 @@ internal sealed partial class PocketLauncherViewController : UIViewController
     private GameEntry? selected;
     private bool busy;
     private bool launching;
+    private bool gameRunning;
     private string message = "";
     private string? lastSnapshot;
 #if RAL_CORECLR_EXPERIMENT
@@ -61,6 +62,7 @@ internal sealed partial class PocketLauncherViewController : UIViewController
         View.BackgroundColor = UIColor.FromRGB(19, 27, 55);
         host.DidMoveToParentViewController(this);
         InitStores();
+        InitDiscordPresence();
         Reload();
         AppAnalytics.Track("app_open");
     }
@@ -89,9 +91,10 @@ internal sealed partial class PocketLauncherViewController : UIViewController
         if (!jitTestLaunched && CoreClrRuntime.GameTestRequested)
         {
             jitTestLaunched = true;
-            var legacy = games.FirstOrDefault(game => TModLoaderCompatibility.IsLegacy(game.AssemblyPath));
-            if (legacy is not null) { selected = legacy; BeginLaunch(legacy); }
-            else CoreClrRuntime.Trace("No prepared Legacy game was found for the JIT launch test.");
+            var target = selected is not null && TModLoaderCompatibility.IsPrepared(selected.AssemblyPath)
+                ? selected : games.FirstOrDefault(game => TModLoaderCompatibility.IsPrepared(game.AssemblyPath));
+            if (target is not null) { selected = target; BeginLaunch(target); }
+            else CoreClrRuntime.Trace("No prepared game was found for the JIT launch test.");
         }
 #endif
     }
@@ -102,6 +105,7 @@ internal sealed partial class PocketLauncherViewController : UIViewController
         {
             if(storeForegroundObserver!=null){Foundation.NSNotificationCenter.DefaultCenter.RemoveObserver(storeForegroundObserver);storeForegroundObserver.Dispose();storeForegroundObserver=null;}
             storeTransfer?.Cancel();steamStore.Dispose();
+            DisposeDiscordPresence();
             workshopQuery?.Cancel();workshopDownload?.Cancel();
             timer?.Invalidate();
             timer = null;
@@ -153,7 +157,7 @@ internal sealed partial class PocketLauncherViewController : UIViewController
             case "importMods": ChooseModImportTarget(); break;
             case "runtime" when selected is not null:
                 if (value is not ("Automatic" or "JITless" or "JIT")) throw new IOException("Unsupported runtime.");
-                if(value=="JIT"&&!TModLoaderCompatibility.IsLegacy(selected.AssemblyPath))throw new IOException("JIT currently supports Legacy tModLoader only. Use Automatic or JITless for this version.");
+                if(value=="JIT"&&(!JitAvailable||!TModLoaderCompatibility.IsPrepared(selected.AssemblyPath)))throw new IOException("JIT requires the dual-runtime build and a prepared tModLoader installation.");
                 InputProfile.Load(selected).Save("Runtime", value);
                 Publish();
                 break;
@@ -165,6 +169,7 @@ internal sealed partial class PocketLauncherViewController : UIViewController
                 NavigationController?.SetNavigationBarHidden(false, true);
                 NavigationController?.PushViewController(new LauncherLogsViewController(selected), true);
                 break;
+            case "discordPresence": ToggleDiscordPresence(); break;
             case "setting" when selected is not null: SaveSetting(id, value); break;
             default: throw new IOException("[not implemented]");
         }
@@ -265,7 +270,9 @@ internal sealed partial class PocketLauncherViewController : UIViewController
 
     private void Publish()
     {
-        if (host is null) return;
+        // The SDL game pumps the main run loop. Publishing here would keep
+        // pausing live gameplay in LLDB for the executable-memory probe.
+        if (host is null || gameRunning) return;
         try
         {
             var enabled = false;
@@ -280,8 +287,8 @@ internal sealed partial class PocketLauncherViewController : UIViewController
                 Settings = selected is null ? [] : ReadSettings(selected).ToArray(), Busy = busy, Launching = launching, Message = message,
                 JitAvailable = JitAvailable, JitEnabled = enabled,
                 Runtime = selected is not null ? InputProfile.Load(selected).Get("Runtime", "JITless") : "JITless",
-                RuntimeModes = selected is not null && TModLoaderCompatibility.IsLegacy(selected.AssemblyPath) ? ["Automatic", "JITless", "JIT"] : ["Automatic", "JITless"],
-                RuntimeNote = selected is not null&&!TModLoaderCompatibility.IsLegacy(selected.AssemblyPath)?"Automatic uses JITless for this version. JIT currently supports Legacy tModLoader only.":RuntimeNote, Mods = ReadMods(), ModsError = modSelectionError, Store = StoreSnapshot(), Workshop = workshop.ToJsonString(), WorkshopLoader = WorkshopLoader,
+                RuntimeModes = selected is not null && JitAvailable && TModLoaderCompatibility.IsPrepared(selected.AssemblyPath) ? ["Automatic", "JITless", "JIT"] : ["Automatic", "JITless"],
+                DiscordPresence = DiscordPresenceStatus, RuntimeNote = RuntimeNote, Mods = ReadMods(), ModsError = modSelectionError, Store = StoreSnapshot(), Workshop = workshop.ToJsonString(), WorkshopLoader = WorkshopLoader,
                 Name = LauncherName,
                 Version = $"{NSBundle.MainBundle.ObjectForInfoDictionary("CFBundleShortVersionString")} / build {NSBundle.MainBundle.ObjectForInfoDictionary("CFBundleVersion")}",
                 DataLocation = selected is not null && TModLoaderCompatibility.IsPrepared(selected.AssemblyPath)
@@ -323,7 +330,18 @@ internal sealed partial class PocketLauncherViewController : UIViewController
                     await Task.Run(()=>{var loader=PocketBridgePackages.LoaderVersion(game.AssemblyPath);PocketModernBridgeRuntime.Prepare(game.AssemblyPath,bundle,loader);PocketModernManagedHooks.Prepare(game.AssemblyPath);PocketIlRuntime.Prepare(game.AssemblyPath,bundle);GamePreparedImages.WarmCompilerLibraries(game.AssemblyPath,bytes=>PortableBridge.PrepareIlAssembly(bytes,Path.GetDirectoryName(game.AssemblyPath)!),typeof(PortableBridge).Assembly.ManifestModule.ModuleVersionId.ToString("N"));});
                     message="Launching "+ProfileTitle(game)+"…";Publish();
                 }
-                var result = GameRuntime.Run(game, InputProfile.Load(game));
+                int result;
+                gameRunning = true;
+                try
+                {
+                    BeginDiscordActivity(game);
+                    result = GameRuntime.Run(game, InputProfile.Load(game));
+                }
+                finally
+                {
+                    EndDiscordActivity();
+                    gameRunning = false;
+                }
                 if (result != 0 && PocketDiagnostics.Pending is null) ShowMessage(game.Title, $"The game exited with code {result}.");
             }
             catch (Exception error)

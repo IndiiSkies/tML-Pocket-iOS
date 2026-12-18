@@ -28,6 +28,7 @@ struct LauncherSnapshot: Codable {
     var jitEnabled = false
     var runtime = "JITless"
     var runtimeModes = ["JITless"]
+    var discordPresence = "Unavailable"
     var runtimeNote = ""
     var modsError = ""
     var mods: [LauncherMod] = []

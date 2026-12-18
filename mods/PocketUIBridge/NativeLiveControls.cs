@@ -31,10 +31,17 @@ public sealed partial class PocketUIBridge {
         bool live=MobileTouchInput.Live && !fallbackFrame;
         if(live) {
             if(sourceControls==null)NativeControlsSnapshot();
+            UpdateHeroToolbar();
             MobileJoystickInput.Update();
             MobileWorldInteraction.UpdateInput();
+            if (MobileJoystickInput.AimOnlyWorld && MobileWorldInteraction.AimPointerHeld)
+            {
+                var cursor = MobileJoystickInput.AimOnlyCursor;
+                HeroMovePointer(cursor.X / System.Math.Max(1, Terraria.GameInput.PlayerInput.RealScreenWidth),
+                    cursor.Y / System.Math.Max(1, Terraria.GameInput.PlayerInput.RealScreenHeight), false);
+            }
             MobileModKeybinds.Apply();MobileJoystickInput.ApplyGameplayTriggers();
-        }else if(sourceInputWasLive){MobileJoystickInput.Reset();MobileWorldInteraction.Reset();MobileKeyboardBindings.Reset();MobileModKeybinds.Reset();}
+        }else if(sourceInputWasLive){ReleaseHeroToolbar();MobileJoystickInput.Reset();MobileWorldInteraction.Reset();MobileKeyboardBindings.Reset();MobileModKeybinds.Reset();}
         sourceInputWasLive=live;
         try{PublishSourceControlLayout();}catch(IOException){}catch(JsonException){}
     }
@@ -54,6 +61,7 @@ public sealed partial class PocketUIBridge {
             if(touch.State!=Microsoft.Xna.Framework.Input.Touch.TouchLocationState.Pressed)continue;
             foreach(var button in layout.Buttons) {
                 if(!button.Bounds.Contains(touch.Position.ToPoint()))continue;
+                if(MobileJoystickInput.IsTopHudButton(button)){MobileTouchInput.Consume(touch.Id);MobileJoystickInput.ActivateTopHudButton(button.Action);return;}
                 if(button.Action==MobileControlAction.Inventory){Main.playerInventory=false;vanillaInventory=false;PublishInventoryOwner(false);return;}
                 if(button.Action==MobileControlAction.Settings){IngameOptions.Open();return;}
             }
@@ -70,11 +78,11 @@ public sealed partial class PocketUIBridge {
         if(active) {
             foreach(var stick in value.Sticks)if(!SourceNativeInventoryFallback&&MobileJoystickInput.IsStickAvailable(stick)&&stick.Role!=MobileJoystickRole.Unbound)controls.Add(new{x=stick.Center.X,y=stick.Center.Y,radius=stick.Radius,kind="circle",width=0f,height=0f,rotation=0f,polygon=(object)null,bounds=(object)null});
             foreach(var button in value.Buttons) {
-                if(SourceNativeInventoryFallback&&button.Action!=MobileControlAction.Inventory&&button.Action!=MobileControlAction.Settings)continue;
+                if(SourceNativeInventoryFallback&&button.Action!=MobileControlAction.Inventory&&button.Action!=MobileControlAction.Settings&&!MobileJoystickInput.IsTopHudButton(button))continue;
                 if(!MobileJoystickInput.IsButtonAvailable(button))continue;
                 // Default bag/settings belong to the same original hotbar pass.
                 if(!Main.playerInventory&&button.Id==null&&(button.Action==MobileControlAction.Inventory||button.Action==MobileControlAction.Settings))continue;
-                string kind=button.Launcher!=null?button.Launcher.String("shape")=="CIRCLE"||button.Launcher.Type=="joystick"||button.Launcher.Type=="radialmenu"?"launcher-circle":button.Launcher.String("shape")=="POLYGON"?"polygon":"launcher-rect":button.Action==MobileControlAction.Inventory||button.Action==MobileControlAction.Chat||button.Action==MobileControlAction.Map||button.Action==MobileControlAction.MapStyle?"rect":"circle";
+                string kind=MobileJoystickInput.IsTopHudButton(button)?"toolbar":button.Launcher!=null?button.Launcher.String("shape")=="CIRCLE"||button.Launcher.Type=="joystick"||button.Launcher.Type=="radialmenu"?"launcher-circle":button.Launcher.String("shape")=="POLYGON"?"polygon":"launcher-rect":button.Action==MobileControlAction.Inventory||button.Action==MobileControlAction.Chat||button.Action==MobileControlAction.Map||button.Action==MobileControlAction.MapStyle?"rect":"circle";
                 controls.Add(new{x=button.Center.X,y=button.Center.Y,radius=button.Radius,kind,width=button.Dimensions.X,height=button.Dimensions.Y,rotation=button.Launcher?.Number("rotation")??0f,polygon=(object)button.Launcher?.Data["polygonPoints"],bounds=(object)SourceRect(button.Bounds)});
             }
             if(!Main.playerInventory&&!MobileJoystickInput.ControlsHidden) {
@@ -101,7 +109,7 @@ public sealed partial class PocketUIBridge {
         Main.spriteBatch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearClamp,DepthStencilState.None,RasterizerState.CullCounterClockwise);
         try{sourceControlRenderer.DrawControls(true);}finally{Main.spriteBatch.End();}
     }
-    bool SourceHideCursor=>SourceNativeInputLive&&!Main.gameMenu&&!Terraria.GameInput.PlayerInput.UsingGamepad&&(MobileJoystickConfig.Instance.ShowMouseCursor!=true||MobileJoystickInput.AimOnlyWorld);
+    bool SourceHideCursor=>SourceNativeInputLive&&!Main.gameMenu&&!Terraria.GameInput.PlayerInput.UsingGamepad&&!MobileTouchInput.DragCursorVisible&&(MobileJoystickConfig.Instance.ShowMouseCursor!=true||MobileJoystickInput.AimOnlyWorld);
     void SourceDrawCursor(On.Terraria.Main.orig_DrawCursor original,Vector2 bonus,bool smart){if(!SourceHideCursor)original(bonus,smart);}
     Vector2 SourceDrawCursorBorder(On.Terraria.Main.orig_DrawThickCursor original,bool smart)=>SourceHideCursor?Vector2.Zero:original(smart);
     void SourceOptionsOpened(On.Terraria.IngameOptions.orig_Open original) {

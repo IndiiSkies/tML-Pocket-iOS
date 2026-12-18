@@ -43,30 +43,71 @@ public static unsafe class CoreClrGameHost
 
     public static void ReportEntryError(Exception error) => NativeLog(error.ToString());
 
+    private static void ReportAssetRejections(GameLoadContext? context)
+    {
+        try
+        {
+            const BindingFlags flags=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static|BindingFlags.Instance;
+            var main=context?.Assemblies.FirstOrDefault(a=>a.GetName().Name=="tModLoader")?.GetType("Terraria.Main");
+            var repository=main?.GetField("Assets",flags)?.GetValue(null)??main?.GetProperty("Assets",flags)?.GetValue(null);
+            if(repository==null)return;
+            NativeLog("asset failure working directory: "+Directory.GetCurrentDirectory());
+            var sources=repository.GetType().GetField("<_sources>k__BackingField",flags)?.GetValue(repository) as System.Collections.IEnumerable;
+            if(sources==null)return;
+            int count=0;
+            foreach(var source in sources)
+            {
+                if(source==null||count++>=16)break;
+                NativeLog("asset source: "+source.GetType().FullName);
+                var rejections=source.GetType().GetProperty("Rejections",flags)?.GetValue(source);
+                var reasons=rejections?.GetType().GetField("_rejectedAssetsAndReasons",flags)?.GetValue(rejections) as System.Collections.IDictionary;
+                if(reasons==null)continue;
+                int entries=0;
+                foreach(System.Collections.DictionaryEntry entry in reasons)
+                {
+                    if(entries++>=8)break;
+                    NativeLog("asset rejected: "+entry.Key+"; "+entry.Value);
+                    if(entry.Value==null)continue;
+                    foreach(var field in entry.Value.GetType().GetFields(flags).Where(f=>!f.IsStatic).Take(8))
+                        NativeLog("asset rejection "+field.Name+": "+field.GetValue(entry.Value));
+                }
+            }
+        }
+        catch(Exception diagnosticError){NativeLog("asset rejection diagnostics: "+diagnosticError.Message);}
+    }
+
     public static int Run(string requestJson, IntPtr callbackTable)
     {
         GameLoadContext? context = null;
+        var previousOut=Console.Out;var previousError=Console.Error;
         try
         {
             InitializeInterop();
+            Console.SetOut(new NativeConsoleWriter(line=>NativeLog("stdout: "+line)));
+            Console.SetError(new NativeConsoleWriter(line=>NativeLog("stderr: "+line)));
             NativeLog("managed game host entered");
             var request = JsonSerializer.Deserialize(requestJson, CoreClrProtocolJsonContext.Default.CoreClrGameRequest)
                 ?? throw new InvalidDataException("The game launch request was empty.");
             if (request.ProtocolVersion != 1) throw new NotSupportedException("Unsupported game-host protocol.");
-            if (!Path.GetFileName(request.AssemblyPath).Equals("tModLoader.Legacy.exe", StringComparison.OrdinalIgnoreCase))
-                throw new NotSupportedException("The JIT backend currently supports the prepared Legacy game.");
+            bool legacy = Path.GetFileName(request.AssemblyPath).Equals("tModLoader.Legacy.exe", StringComparison.OrdinalIgnoreCase);
+            if (!legacy && !Path.GetFileName(request.AssemblyPath).Equals("tModLoader.dll", StringComparison.OrdinalIgnoreCase))
+                throw new NotSupportedException("The JIT backend requires a prepared tModLoader engine.");
             using var memory = new CoreClrMemoryMonitor(request.SaveDirectory);
             CoreClrGamePlatform.PhysicalMemory = request.PhysicalMemory;
             context = new GameLoadContext(Path.GetDirectoryName(request.AssemblyPath)!, false, null, true,request.AssemblyPath,bytes=>PortableBridge.PrepareIlAssembly(bytes,Path.GetDirectoryName(request.AssemblyPath)),typeof(PortableBridge).Assembly.ManifestModule.ModuleVersionId.ToString("N"));
             AppDomain.CurrentDomain.AssemblyResolve += context.ResolveEmbeddedDependency;
-            var assembly = context.LoadFromAssemblyPath(request.AssemblyPath);
-            if (LegacyCoreClrCompatibility.RepairArchiveCache(assembly, request.AssemblyPath))
+            // Keep the established Legacy loading/repair path. Modern engines
+            // use the same verified overlays and resolver setup as the Mono route.
+            if (!legacy) context.PreloadGameDependencies();
+            var assembly = legacy ? context.LoadFromAssemblyPath(request.AssemblyPath) : context.LoadSessionAssembly(request.AssemblyPath);
+            if (legacy && LegacyCoreClrCompatibility.RepairArchiveCache(assembly, request.AssemblyPath))
                 NativeLog("applied in-memory Legacy archive-cache stack correction");
-            if (LegacyCoreClrCompatibility.RepairActiveSoundHook(assembly, request.AssemblyPath))
+            if (legacy && LegacyCoreClrCompatibility.RepairActiveSoundHook(assembly, request.AssemblyPath))
                 NativeLog("applied in-memory Legacy sound-hook boxing correction");
-            if (LegacyCoreClrCompatibility.RepairMarbleSlabHook(assembly, request.AssemblyPath))
+            if (legacy && LegacyCoreClrCompatibility.RepairMarbleSlabHook(assembly, request.AssemblyPath))
                 NativeLog("applied in-memory Legacy marble-slab hook boxing correction");
             using var reflection = context.EnterContextualReflection();
+            if (!legacy) context.ConfigureGameResolver(assembly);
             update = TerrariaCompatibility.TrackDrawable(assembly, request.Performance, request.Hdr);
             scene = TerrariaCompatibility.TrackTouchScene(assembly);
             text = TerrariaCompatibility.TrackTextInput(assembly);
@@ -100,10 +141,13 @@ public static unsafe class CoreClrGameHost
         {
             Console.Error.WriteLine("RAL CoreCLR game: " + error);
             NativeLog(error.ToString());
+            ReportAssetRejections(context);
             return -1;
         }
         finally
         {
+            Console.Out.Flush();Console.Error.Flush();
+            Console.SetOut(previousOut);Console.SetError(previousError);
             try{context?.EndIlSession();}catch(Exception error){Console.Error.WriteLine("IL hook cleanup: "+error);}
             if (context is not null) AppDomain.CurrentDomain.AssemblyResolve -= context.ResolveEmbeddedDependency;
             update = pause = null; scene = null; text = null; aim = null; face = null; hud = null;

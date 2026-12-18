@@ -231,13 +231,7 @@ internal static class MobileJoystickLayout
 		}
 
 		buttons.Add(CreatePerformanceButton(config, width, height));
-		if (config.ShowTopButtons) {
-			for (int i = 0; i < 3; i++) {
-				Rectangle bounds = GetToolbarButton(config, i, width, height);
-				MobileControlAction action = i == 0 ? MobileControlAction.Chat : i == 1 ? MobileControlAction.MapStyle : MobileControlAction.Map;
-				buttons.Add(new MobileControlButton(action, i == 0 ? "Chat" : i == 1 ? "MapStyle" : "Map", bounds.Center.ToVector2(), bounds.Width * 0.5f));
-			}
-		}
+		AddTopShortcuts(buttons, config, width, height);
 
 		var layout = new MobileControlLayout(move, 66f * scale, attack, 66f * scale, buttons.ToArray(), scale);
 		if (customPreset == null) return layout;
@@ -302,6 +296,7 @@ internal static class MobileJoystickLayout
 
 		if (!buttons.Exists(button => button.Action == MobileControlAction.PerformanceDisplay))
 			buttons.Add(CreatePerformanceButton(config, width, height));
+		AddTopShortcuts(buttons, config, width, height);
 		return new MobileControlLayout(move, moveRadius, aim, aimRadius, buttons.ToArray(), scale, sticks);
 	}
 
@@ -358,7 +353,19 @@ internal static class MobileJoystickLayout
 		_ => "ItemButtonFrame"
 	};
 
-	private static MobileControlButton CreatePerformanceButton(MobileJoystickConfig config, int width, int height)
+    private static void AddTopShortcuts(List<MobileControlButton> buttons, MobileJoystickConfig config, int width, int height)
+    {
+        if (!config.ShowTopButtons) return;
+        for (int i = 0; i < 3; i++)
+        {
+            MobileControlAction action = i == 0 ? MobileControlAction.Chat : i == 1 ? MobileControlAction.MapStyle : MobileControlAction.Map;
+            if (buttons.Exists(button => button.Action == action)) continue;
+            Rectangle bounds = GetToolbarButton(config, i, width, height);
+            buttons.Add(new MobileControlButton(action, action.ToString(), bounds.Center.ToVector2(), bounds.Width * .5f));
+        }
+    }
+
+	internal static MobileControlButton CreatePerformanceButton(MobileJoystickConfig config, int width, int height)
 	{
 		Rectangle bounds = GetToolbarButton(config, -1, width, height);
 		return new(MobileControlAction.PerformanceDisplay, "PhoneTealCircle", bounds.Center.ToVector2(), bounds.Width * .5f);

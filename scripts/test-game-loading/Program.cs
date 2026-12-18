@@ -17,6 +17,19 @@ try {
  Family("Modern");var modern=new GameLoadContext(root,false,null,true);modern.PreloadGameDependencies();var current=modern.LoadSessionAssembly(Path.Combine(root,"tModLoader.dll"));
  if(current.GetType("Terraria.Main")!.GetField("Assets")!.FieldType.Name!="Modern")throw new Exception("New engine reused legacy dependency");
  if(old.Location==current.Location||Path.GetDirectoryName(current.Location)!=root||old.GetType("Terraria.Main")!.GetField("Assets")!.FieldType.Name!="Legacy")throw new Exception("Session image was overwritten or moved away from its resource directory");
+
+#if RAL_CORECLR_HOST
+ // A modern AnyCPU binding must use normal loading, never Legacy PE adaptation.
+ Write("Steamworks.NET","ModernSteamworks");
+ var steam = modern.ResolveBundledDependency(modern,new System.Reflection.AssemblyName("Steamworks.NET"));
+ if(steam?.GetType("ReLogic.Content.ModernSteamworks")==null)throw new Exception("Modern Steamworks rejected by Legacy adapter");
+ // The frozen Legacy route must retain its strict validation of the expected image.
+ File.Copy(Path.Combine(root,"tModLoader.dll"),Path.Combine(root,"tModLoader.Legacy.exe"));
+ var legacySteam = new GameLoadContext(root,false,null,true,Path.Combine(root,"tModLoader.Legacy.exe"));
+ try {legacySteam.ResolveBundledDependency(legacySteam,new System.Reflection.AssemblyName("Steamworks.NET"));throw new Exception("Legacy accepted unexpected Steamworks format");}
+ catch(BadImageFormatException){}
+ Console.WriteLine("PASS modern Steamworks uses normal loading; Legacy PE validation remains enforced");
+#endif
  File.AppendAllText(current.Location,"tamper");try{new GameLoadContext(root,false,null,true).LoadSessionAssembly(Path.Combine(root,"tModLoader.dll"));throw new Exception("Modified image cache accepted");}catch(IOException){}
  var source=Path.Combine(root,"tModLoader.dll");var overlay=Path.Combine(root,".pocket-il-test.dll");File.Copy(source,overlay);
  var marker=Path.Combine(root,".pocket-il-hooks.json");File.WriteAllText(marker,new System.Text.Json.Nodes.JsonObject {["files"]=new System.Text.Json.Nodes.JsonObject {["tModLoader.dll"]=new System.Text.Json.Nodes.JsonObject {["overlay"]=Path.GetFileName(overlay),["source"]=GameIlOverlay.Hash(source),["hash"]=GameIlOverlay.Hash(overlay)}}}.ToJsonString());

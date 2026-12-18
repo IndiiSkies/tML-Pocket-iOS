@@ -14,17 +14,31 @@ namespace MobileJoystick {
         sealed class Contact {internal Vector2 Position;internal readonly Queue<TouchLocation> Edges=new Queue<TouchLocation>();}
         static readonly Dictionary<int,Contact> contacts=new Dictionary<int,Contact>();
         static long sequence;static string session,connection;
+        static DateTime pointerMovedAt;
+        internal static bool DragCursorVisible => contacts.Count != 0 &&
+            DateTime.UtcNow - pointerMovedAt < TimeSpan.FromMilliseconds(300);
         internal static bool UsingTouch {get;private set;}
         static TouchCollection snapshot=new TouchCollection(new TouchLocation[0]);
-        static string ReadConnection() {
-            var root=PocketUIBridge.SourceInputRoot;if(root==null)return null;var path=Path.Combine(root,"ui-touch-lease");
+        static long connectionChecked;
+        static string checkedRoot,checkedSession,cachedConnection;
+        static string ReadConnection(bool force=false) {
+            string root=PocketUIBridge.SourceInputRoot,currentSession=PocketUIBridge.SourceInputSession;
+            long now=System.Diagnostics.Stopwatch.GetTimestamp();
+            // Repeated cursor/input queries in one frame share one validated
+            // lease. A new session always invalidates it immediately.
+            if(!force&&root==checkedRoot&&currentSession==checkedSession&&now-connectionChecked<System.Diagnostics.Stopwatch.Frequency/60)return cachedConnection;
+            checkedRoot=root;checkedSession=currentSession;connectionChecked=now;
+            cachedConnection=ReadConnectionFile(root);return cachedConnection;
+        }
+        static string ReadConnectionFile(string root) {
+            if(root==null)return null;var path=Path.Combine(root,"ui-touch-lease");
             try{if(!File.Exists(path)||new FileInfo(path).Length!=65||System.Math.Abs((File.GetLastWriteTimeUtc(path)-DateTime.UtcNow).TotalSeconds)>2)return null;var value=File.ReadAllText(path).Split('|');Guid token;return value.Length==2&&value[0]==PocketUIBridge.SourceInputSession&&Guid.TryParseExact(value[1],"N",out token)?value[1]:null;}
             catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
         }
         internal static bool Live=>ReadConnection()!=null;
-        internal static void Reset(){contacts.Clear();snapshot=new TouchCollection(new TouchLocation[0]);UsingTouch=false;}
+        internal static void Reset(){pointerMovedAt=default;contacts.Clear();snapshot=new TouchCollection(new TouchLocation[0]);UsingTouch=false;}
         internal static void BeginFrame(){
-            string nextConnection=ReadConnection();
+            string nextConnection=ReadConnection(true);
             if(session!=PocketUIBridge.SourceInputSession||connection!=nextConnection){Reset();sequence=0;session=PocketUIBridge.SourceInputSession;connection=nextConnection;}
             if(connection==null){Reset();return;}
             string queue=Path.Combine(PocketUIBridge.SourceInputRoot,"ui-touch-input");
@@ -37,7 +51,7 @@ namespace MobileJoystick {
                     sequence=serial;Contact contact;bool known=contacts.TryGetValue(id,out contact);
                     var position=new Vector2(x*(TouchPanel.DisplayWidth>0?TouchPanel.DisplayWidth:Main.screenWidth),y*(TouchPanel.DisplayHeight>0?TouchPanel.DisplayHeight:Main.screenHeight));
                     if(f[4]=="down"){if(known||contacts.Count>=16)continue;contact=new Contact{Position=position};contacts[id]=contact;contact.Edges.Enqueue(new TouchLocation(id,TouchLocationState.Pressed,position));}
-                    else if(known){contact.Position=position;if(f[4]=="up"||f[4]=="cancel")contact.Edges.Enqueue(new TouchLocation(id,f[4]=="up"?TouchLocationState.Released:TouchLocationState.Invalid,position));}
+                    else if(known){if(f[4]=="move"&&Vector2.DistanceSquared(contact.Position,position)>1f)pointerMovedAt=DateTime.UtcNow;contact.Position=position;if(f[4]=="up"||f[4]=="cancel")contact.Edges.Enqueue(new TouchLocation(id,f[4]=="up"?TouchLocationState.Released:TouchLocationState.Invalid,position));}
                 }catch(IOException){}finally{try{File.Delete(path);}catch(IOException){}}
             }
             var values=new List<TouchLocation>();var remove=new List<int>();
@@ -48,5 +62,7 @@ namespace MobileJoystick {
             foreach(int id in remove)contacts.Remove(id);snapshot=new TouchCollection(values.ToArray());UsingTouch=true;
         }
         internal static TouchCollection GetState()=>snapshot;
+        internal static void Consume(int id) =>
+            snapshot = new TouchCollection(snapshot.Where(touch => touch.Id != id).ToArray());
     }
 }

@@ -35,7 +35,8 @@ internal static partial class MobileJoystickInput
 	internal static MobileControlLayout CreateMapLayout(MobileJoystickConfig config)
 	{
 		float scale = MobileJoystickLayout.GetControlScale(config);
-		var buttons = new MobileControlButton[3];
+		var buttons = new MobileControlButton[4];
+		buttons[3] = MobileJoystickLayout.CreatePerformanceButton(config, Main.screenWidth, Main.screenHeight);
 		for (int i = 0; i < 3; i++) {
 			Rectangle r = MobileJoystickLayout.GetToolbarButton(config, i, Main.screenWidth, Main.screenHeight);
 			buttons[i] = new(i == 0 ? MobileControlAction.Chat : i == 1 ? MobileControlAction.MapStyle : MobileControlAction.Map,

@@ -181,3 +181,15 @@ edit('src/coreclr/minipal/Unix/doublemapping.cpp',
 #ifdef TARGET_IOS
     if (ral_ios_release_code_pool(pStart, size)) return true;
 #endif""")
+
+# iOS has a restricted contiguous VA space even when enough physical memory is
+# available. A hard limit otherwise rounds a ~1GiB budget into 5GiB of initial
+# SOH/LOH/POH reservations. Smaller segments may grow under the same global hard
+# limit; this does not partition the physical budget between object heaps.
+gc_path = root / 'src/coreclr/gc/gc.cpp'
+gc_path.write_text(gc_path.read_text().replace(
+    'if (!use_large_pages_p && seg_size > (128 * 1024 * 1024))\n        seg_size = 128 * 1024 * 1024;',
+    'if (!use_large_pages_p && seg_size > (256 * 1024 * 1024))\n        seg_size = 256 * 1024 * 1024;'))
+edit('src/coreclr/gc/gc.cpp',
+     'size_t gc_heap::adjust_segment_size_hard_limit_va (size_t seg_size)\n{',
+     'size_t gc_heap::adjust_segment_size_hard_limit_va (size_t seg_size)\n{\n#ifdef HOST_IOS\n    if (!use_large_pages_p && seg_size > (256 * 1024 * 1024))\n        seg_size = 256 * 1024 * 1024;\n#endif')

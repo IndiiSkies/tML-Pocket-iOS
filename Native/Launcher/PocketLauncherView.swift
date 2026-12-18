@@ -23,7 +23,7 @@ private struct PocketPalette {
 }
 
 private enum Destination: String, CaseIterable {
-    case home = "Home", games = "Games", mods = "Mods", controls = "Controls", settings = "Settings"
+    case home = "Home", games = "Games", mods = "Mods", controls = "Controls", settings = "Settings" // Launcher translation keys
     var icon: String {
         switch self {
         case .home: return "line.3.horizontal"
@@ -36,6 +36,7 @@ private enum Destination: String, CaseIterable {
 }
 
 struct PocketLauncherView: View {
+    @Environment(\.launcherText) private var launcherText
     @ObservedObject var model: LauncherModel
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -62,7 +63,8 @@ struct PocketLauncherView: View {
         (hasTerraria ? 1 : 0) +
         (model.state.games.contains(where: { $0.prepared }) ? 1 : 0) + 1
     }
-    private var settingsTabs: [String] { ["Appearance", "Game & runtime", "Rendering", "Touch & input", "Patches", "Storage & downloads", "About"] }
+    // Labels also used as stable selection identifiers.
+    private var settingsTabs: [String] { ["Appearance", "Game & runtime", "Rendering", "Touch & input", "Patches", "Storage & downloads", "About"] } // Launcher translation keys
 
     var body: some View {
         GeometryReader { size in
@@ -103,7 +105,7 @@ struct PocketLauncherView: View {
                     palette.bg.opacity(0.75).ignoresSafeArea()
                     VStack(spacing: 14) {
                         ProgressView().tint(palette.accent)
-                        Text(model.state.message.isEmpty ? "Please wait…" : model.state.message)
+                        Text(model.state.message.isEmpty ? launcherText("Please wait…") : model.state.message)
                             .font(.callout)
                     }.padding(28).background(palette.surface, in: RoundedRectangle(cornerRadius: 6))
                         .accessibilityAddTraits(.updatesFrequently)
@@ -118,18 +120,18 @@ struct PocketLauncherView: View {
         .preferredColorScheme(model.state.launching ? .dark : theme == "System" ? nil : theme == "Light" ? .light : .dark)
         .sheet(isPresented: Binding(get: { sheet != nil }, set: { if !$0 { sheet = nil } })) { sheetContent }
         .alert("Edit \(binding?.title ?? "binding")", isPresented: Binding(get: { binding != nil }, set: { if !$0 { binding = nil } })) {
-            TextField("Key name or mouse button", text: $bindingText)
+            TextField(launcherText("Key name or mouse button"), text: $bindingText)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Cancel", role: .cancel) { binding = nil }
-            Button("Save") {
+            Button(launcherText("Cancel"), role: .cancel) { binding = nil }
+            Button(launcherText("Save")) {
                 if let setting = binding { model.send("setting", id: setting.id, value: bindingText) }
                 binding = nil
             }
         } message: {
             Text(binding?.id == "RenderScale" ? "Enter 0.5–3.0 pixels per point." : "Use an SDL key name such as Space or Mouse Left. Clear to unassign.")
         }
-        .alert("Launcher", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
-            Button("OK") { model.error = nil }
+        .alert(launcherText("Launcher"), isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+            Button(launcherText("OK")) { model.error = nil }
         } message: { Text(model.error ?? "") }
     }
 
@@ -186,7 +188,7 @@ struct PocketLauncherView: View {
         } label: {
             VStack(spacing: 5) {
                 asset("nav-\(destination.rawValue.lowercased()).png").renderingMode(.template).frame(width: 21, height: 21)
-                Text(destination.rawValue).font(.system(size:compact ? 10:11,weight:.medium)).lineLimit(1)
+                Text(launcherText(destination.rawValue)).font(.system(size:compact ? 10:11,weight:.medium)).lineLimit(1)
             }
             .frame(maxWidth:.infinity).frame(minHeight:compact ? 52:56)
             .background {
@@ -205,22 +207,22 @@ struct PocketLauncherView: View {
 
     private func header(inlineTabs: Bool) -> some View {
         HStack(spacing: 12) {
-            if page == .home {asset("wordmark.png").scaledToFit().frame(width:inlineTabs ? 100:82,height:28).accessibilityLabel("TMLPocket")}
-            else {Text(page == .controls ? "Control management":page.rawValue).font(.system(size:18,weight:.semibold))}
+            if page == .home {asset("wordmark.png").scaledToFit().frame(width:inlineTabs ? 100:82,height:28).accessibilityLabel(launcherText("TMLPocket"))}
+            else {Text(page == .controls ? launcherText("Control management") : launcherText(page.rawValue)).font(.system(size:18,weight:.semibold))}
             if inlineTabs && page != .controls {tabContent(inline:true)} else {Spacer(minLength:0)}
             if page == .mods {
                 Button {model.send("importMods")} label:{Image(systemName:"square.and.arrow.down").font(.system(size:19)).frame(width:44,height:44)}
-                    .accessibilityLabel("Import mods").disabled(model.state.busy)
+                    .accessibilityLabel(launcherText("Import mods")).disabled(model.state.busy)
                     .accessibilityIdentifier("mods.import")
             }
             Button { sheet = "Help" } label: { Image(systemName: "info.circle").font(.system(size: 19)) }
-                .frame(width: 44, height: 44).accessibilityLabel("Page help")
+                .frame(width: 44, height: 44).accessibilityLabel(launcherText("Page help"))
             Button { sheet = "Downloads" } label: {
                 VStack(spacing: 3) {
                     Image(systemName: "arrow.down.to.line").font(.system(size: 19))
-                    if workshopState.downloading == true { Text("Active").font(.system(size: 7)) }
+                    if workshopState.downloading == true { Text(launcherText("Active")).font(.system(size: 7)) }
                 }.frame(width:44,height:44)
-            }.accessibilityLabel("Downloads").accessibilityIdentifier("launcher.downloads")
+            }.accessibilityLabel(launcherText("Downloads")).accessibilityIdentifier("launcher.downloads")
         }.padding(.horizontal, 20).frame(minHeight: 48)
             .overlay(alignment: .bottom) { palette.edge.frame(height: 1) }
     }
@@ -228,9 +230,9 @@ struct PocketLauncherView: View {
     private var tabs:some View {tabContent(inline:false)}
     @ViewBuilder private func tabContent(inline:Bool)->some View {
         switch page {
-        case .home: tabStrip(["Dashboard", "Profile overview"], selection:$homeTab,inset:inline ? 6:20)
+        case .home: tabStrip(["Dashboard", "Profile overview"], selection:$homeTab,inset:inline ? 6:20) // Launcher translation keys
         case .games: tabStrip(["Terraria", "tModLoader"], selection:$gameTab,inset:inline ? 6:20)
-        case .mods: tabStrip(["Installed", "Download", "Resources", "Mod packs"], selection:$modTab,inset:inline ? 6:20)
+        case .mods: tabStrip(["Installed", "Download", "Resources", "Mod packs"], selection:$modTab,inset:inline ? 6:20) // Launcher translation keys
         case .settings: tabStrip(settingsTabs,selection:$settingTab,inset:inline ? 6:20)
         case .controls: EmptyView()
         }
@@ -242,7 +244,7 @@ struct PocketLauncherView: View {
                 HStack(spacing: 20) {
                     ForEach(items, id: \.self) { item in
                         Button { selection.wrappedValue = item } label: {
-                            Text(item).font(.system(size: 13, weight: selection.wrappedValue == item ? .semibold : .regular))
+                            Text(launcherText(item)).font(.system(size: 13, weight: selection.wrappedValue == item ? .semibold : .regular))
                                 .foregroundStyle(selection.wrappedValue == item ? palette.accent : palette.muted)
                                 .padding(.vertical, 14)
                                 .overlay(alignment: .bottom) {
@@ -253,7 +255,7 @@ struct PocketLauncherView: View {
                 }.padding(.horizontal,inset)
             }
             if let trailing {
-                Text("\(trailing)\n[not implemented]").font(.system(size: 9)).foregroundStyle(palette.muted)
+                Text(launcherText(trailing) + "\n" + launcherText("[not implemented]")).font(.system(size: 9)).foregroundStyle(palette.muted)
                     .padding(.trailing, 12).fixedSize(horizontal: true, vertical: false)
             }
         }.overlay(alignment: .bottom) { palette.line.opacity(0.5).frame(height: 1) }
@@ -286,9 +288,9 @@ struct PocketLauncherView: View {
             panel {
                 VStack(spacing: 0) {
                     dashboardCover(wide: wide)
-                    setupRow("Terraria", detail: hasTerraria ? "Installed game folder" : "Download from Steam or import your game", image: "terraria.png", ready: hasTerraria) { page = .games; gameTab = "Terraria" }
-                    setupRow("tModLoader", detail: model.state.games.first(where: { $0.prepared })?.title ?? "Import a prepared game folder", image: "tmodloader.png", ready: model.state.games.contains(where: { $0.prepared })) { page = .games; gameTab = "tModLoader" }
-                    setupRow("Runtime", detail: model.state.jitAvailable ? "\(model.state.runtime) · JIT \(model.state.jitEnabled ? "enabled" : "disabled")" : model.state.runtime, symbol: "cpu", ready: true) { page = .settings; settingTab = "Game & runtime" }
+                    setupRow(launcherText("Terraria"), detail: hasTerraria ? "Installed game folder" : "Download from Steam or import your game", image: "terraria.png", ready: hasTerraria) { page = .games; gameTab = "Terraria" }
+                    setupRow(launcherText("tModLoader"), detail: model.state.games.first(where: { $0.prepared })?.title ?? "Import a prepared game folder", image: "tmodloader.png", ready: model.state.games.contains(where: { $0.prepared })) { page = .games; gameTab = "tModLoader" }
+                    setupRow(launcherText("Runtime"), detail: model.state.jitAvailable ? "\(model.state.runtime) · JIT \(model.state.jitEnabled ? "enabled" : "disabled")" : model.state.runtime, symbol: "cpu", ready: true) { page = .settings; settingTab = "Game & runtime" }
                 }
             }
         )
@@ -304,11 +306,11 @@ struct PocketLauncherView: View {
                         LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom)
                         HStack(alignment: .bottom) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Game setup").font(.system(size: 12))
+                                Text(launcherText("Game setup")).font(.system(size: 12))
                                 Text("tModLoader").font(.system(size: 34, weight: .semibold)).tracking(-1.2)
                             }
                             Spacer()
-                            Text("\(readyCount) / 3 ready")
+                            Text(launcherText("{value} / 3 ready", value: String(readyCount)))
                                 .font(.system(size: 11)).padding(6).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 4))
                         }.foregroundStyle(.white).padding(16)
                     }.frame(height: wide ? 180 : 140)
@@ -319,15 +321,15 @@ struct PocketLauncherView: View {
         AnyView(
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("Shortcuts").font(.system(size: 14, weight: .semibold))
+                    Text(launcherText("Shortcuts")).font(.system(size: 14, weight: .semibold))
                     Spacer()
-                    Text("Customize [not implemented]").font(.system(size: 10)).foregroundStyle(palette.muted)
+                    Text(launcherText("Customize [not implemented]")).font(.system(size: 10)).foregroundStyle(palette.muted)
                 }.frame(minHeight: 28)
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                    tool("Mod management", detail: "Import local mod files", icon: "puzzlepiece.extension") { page = .mods; modTab = "Installed" }
-                    tool("Get mods", detail: "Browse Steam Workshop", icon: "arrow.down.to.line") { page = .mods; modTab = "Download" }
-                    tool("Control management", detail: "Bindings & input", icon: "slider.horizontal.3") { page = .controls }
-                    tool("Game directory", detail: "Resources & saves", icon: "folder") { page = .settings; settingTab = "Storage & downloads" }
+                    tool(launcherText("Mod management"), detail: launcherText("Import local mod files"), icon: "puzzlepiece.extension") { page = .mods; modTab = "Installed" }
+                    tool(launcherText("Get mods"), detail: launcherText("Browse Steam Workshop"), icon: "arrow.down.to.line") { page = .mods; modTab = "Download" }
+                    tool(launcherText("Control management"), detail: launcherText("Bindings & input"), icon: "slider.horizontal.3") { page = .controls }
+                    tool(launcherText("Game directory"), detail: launcherText("Resources & saves"), icon: "folder") { page = .settings; settingTab = "Storage & downloads" }
                 }
             }
         )
@@ -338,16 +340,16 @@ struct PocketLauncherView: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Configuration overview").font(.headline)
-                        Text(selected?.title ?? "No game version installed").foregroundStyle(palette.muted)
+                        Text(launcherText("Configuration overview")).font(.headline)
+                        Text(selected?.title ?? launcherText("No game version installed")).foregroundStyle(palette.muted)
                     }
                     Spacer()
-                    Button("Manage ›") { page = .games }
+                    Button(launcherText("Manage ›")) { page = .games }
                 }
                 HStack(spacing: 24) {
-                    VStack(alignment: .leading, spacing: 8) { Text("\(model.state.mods.count)"); Text("Installed mod files").foregroundStyle(palette.muted) }
-                    Button { page = .controls } label: { VStack(spacing: 8) { Image(systemName: "slider.horizontal.3"); Text("Control management") } }
-                    Button { sheet = "Downloads" } label: { VStack(alignment: .leading, spacing: 8) { Text("\((workshopState.downloading == true ? 1 : 0) + (PocketStoreState.read(model).working == true ? 1 : 0)) active"); Text("Download tasks").foregroundStyle(palette.muted) } }
+                    VStack(alignment: .leading, spacing: 8) { Text("\(model.state.mods.count)"); Text(launcherText("Installed mod files")).foregroundStyle(palette.muted) }
+                    Button { page = .controls } label: { VStack(spacing: 8) { Image(systemName: "slider.horizontal.3"); Text(launcherText("Control management")) } }
+                    Button { sheet = "Downloads" } label: { VStack(alignment: .leading, spacing: 8) { Text("\((workshopState.downloading == true ? 1 : 0) + (PocketStoreState.read(model).working == true ? 1 : 0)) active"); Text(launcherText("Download tasks")).foregroundStyle(palette.muted) } }
                 }.font(.system(size: 12))
             }.padding(20)
         }
@@ -358,17 +360,17 @@ struct PocketLauncherView: View {
             HStack {
                 Text(gameTab == "Terraria" ? "Terraria game management" : "tModLoader versions").font(.headline)
                 Spacer()
-                Button { model.send("refresh") } label: { Image(systemName: "arrow.clockwise") }.frame(width: 44, height: 44).accessibilityLabel("Refresh library")
-                action("Import folder", icon: "plus", type: "importFolder").disabled(PocketStoreState.read(model).working == true)
+                Button { model.send("refresh") } label: { Image(systemName: "arrow.clockwise") }.frame(width: 44, height: 44).accessibilityLabel(launcherText("Refresh library"))
+                action(launcherText("Import folder"), icon: "plus", type: "importFolder").disabled(PocketStoreState.read(model).working == true)
             }
             PocketStorePanel(model:model,kind:gameTab=="Terraria" ? "terraria":"tml").id(gameTab)
             HStack {
-                Text("Imported games").font(.headline)
+                Text(launcherText("Imported games")).font(.headline)
                 Spacer()
-                Text("\(model.state.games.count) installed").foregroundStyle(palette.muted)
+                Text(launcherText("{value} installed", value: String(model.state.games.count))).foregroundStyle(palette.muted)
             }
             if model.state.games.isEmpty {
-                empty("No imported games", icon: "gamecontroller", detail: "Import a folder containing the executable and its content.")
+                empty(launcherText("No imported games"), icon: "gamecontroller", detail: launcherText("Import a folder containing the executable and its content."))
             } else {
                 panel {
                     VStack(spacing: 0) {
@@ -395,14 +397,14 @@ struct PocketLauncherView: View {
     private var modsPage: some View {
         VStack(alignment: .leading, spacing: 16) {
             if modTab == "Installed" {
-                HStack { Text("Mods").font(.headline); Spacer(); Text("tModLoader").font(.caption).foregroundStyle(palette.muted) }
+                HStack { Text(launcherText("Mods")).font(.headline); Spacer(); Text("tModLoader").font(.caption).foregroundStyle(palette.muted) }
                 panel {
-                    HStack { Image(systemName: "magnifyingglass"); TextField("Search installed mods", text: $query).autocorrectionDisabled() }.padding(16)
+                    HStack { Image(systemName: "magnifyingglass"); TextField(launcherText("Search installed mods"), text: $query).autocorrectionDisabled() }.padding(16)
                 }
-                Text("Changes save immediately for the next mod load. Required mods enable together; disabling a requirement also disables its dependent mods.").font(.caption).foregroundStyle(palette.muted)
+                Text(launcherText("Changes save immediately for the next mod load. Required mods enable together; disabling a requirement also disables its dependent mods.")).font(.caption).foregroundStyle(palette.muted)
                 if !model.state.modsError.isEmpty { Text(model.state.modsError).foregroundStyle(.red).textSelection(.enabled) }
                 if model.state.mods.isEmpty {
-                    empty("No local mod files", icon: "puzzlepiece.extension", detail: "Import .tmod files or copy them into the selected game's Mods folder. Use the switches below to enable installed mods.")
+                    empty(launcherText("No local mod files"), icon: "puzzlepiece.extension", detail: launcherText("Import .tmod files or copy them into the selected game's Mods folder. Use the switches below to enable installed mods."))
                 } else {
                     panel {
                         VStack(spacing: 0) {
@@ -414,27 +416,27 @@ struct PocketLauncherView: View {
                                         Text(mod.internalName + (mod.version.isEmpty ? "" : " · v" + mod.version)).font(.caption).foregroundStyle(palette.muted)
                                     }
                                     Spacer()
-                                    if mod.locked { Text("Launcher patch").font(.caption).foregroundStyle(palette.muted) }
-                                    Toggle("Enabled",isOn:Binding(get:{mod.enabled},set:{model.send("setModEnabled",id:mod.id,value:$0 ? "on":"off")}))
+                                    if mod.locked { Text(launcherText("Launcher patch")).font(.caption).foregroundStyle(palette.muted) }
+                                    Toggle(launcherText("Enabled"),isOn:Binding(get:{mod.enabled},set:{model.send("setModEnabled",id:mod.id,value:$0 ? "on":"off")}))
                                         .labelsHidden().disabled(model.state.busy || mod.locked || mod.error != nil || !model.state.modsError.isEmpty)
-                                        .accessibilityLabel("Enable " + mod.name).accessibilityIdentifier("mods.enabled.\(mod.id)")
+                                        .accessibilityLabel(launcherText("Enable ") + mod.name).accessibilityIdentifier("mods.enabled.\(mod.id)")
                                     Text(ByteCountFormatter.string(fromByteCount: mod.bytes, countStyle: .file)).font(.caption).foregroundStyle(palette.muted)
                                 }.padding(16)
                                 if let error=mod.error { Text(error).font(.caption).foregroundStyle(.red).padding(.horizontal,16).padding(.bottom,8) }
-                                if !mod.dependencies.isEmpty { Text("Requires: " + mod.dependencies.joined(separator:", ")).font(.caption).foregroundStyle(palette.muted).padding(.horizontal,16).padding(.bottom,8) }
+                                if !mod.dependencies.isEmpty { Text(launcherText("Requires: ") + mod.dependencies.joined(separator:", ")).font(.caption).foregroundStyle(palette.muted).padding(.horizontal,16).padding(.bottom,8) }
                                 Divider().overlay(palette.line)
                             }
                         }
                     }
                 }
-                action("Import mod files", icon: "square.and.arrow.down", type:"importMods",enabled:!model.state.busy)
-                if selected?.prepared != true { Text("Select a prepared tModLoader game first.").foregroundStyle(palette.muted) }
-                action("Open game to manage mods", icon: "play.fill", type: "launch", enabled: selected?.prepared == true)
+                action(launcherText("Import mod files"), icon: "square.and.arrow.down", type:"importMods",enabled:!model.state.busy)
+                if selected?.prepared != true { Text(launcherText("Select a prepared tModLoader game first.")).foregroundStyle(palette.muted) }
+                action(launcherText("Open game to manage mods"), icon: "play.fill", type: "launch", enabled: selected?.prepared == true)
                 panel {
                     VStack(spacing: 0) {
-                        supported("Enable & disable mods", detail: "Use the switches above. Configuration options remain in the game's Mods menu.")
-                        supported("Remove mod files", detail: "Use Files in the game's Mods folder")
-                        supported("Required dependencies", detail: "Installed requirements enable together. Missing or outdated requirements show an error.")
+                        supported(launcherText("Enable & disable mods"), detail: launcherText("Use the switches above. Configuration options remain in the game's Mods menu."))
+                        supported(launcherText("Remove mod files"), detail: launcherText("Use Files in the game's Mods folder"))
+                        supported(launcherText("Required dependencies"), detail: launcherText("Installed requirements enable together. Missing or outdated requirements show an error."))
                     }
                 }
             } else if modTab == "Download" {
@@ -443,23 +445,23 @@ struct PocketLauncherView: View {
                 gameSelector
                 PocketWorkshopView(model: model, resources: true)
             } else {
-                panel { supported("Mod packs", detail: "Available in the existing game's Mods → Mod Packs menu.") }
-                action("Open game for mod packs", icon: "play.fill", type: "launch", enabled: selected?.prepared == true)
-                panel { unavailable("Launcher pack manager", detail: "Importing and applying packs without opening the game") }
+                panel { supported(launcherText("Mod packs"), detail: launcherText("Available in the existing game's Mods → Mod Packs menu.")) }
+                action(launcherText("Open game for mod packs"), icon: "play.fill", type: "launch", enabled: selected?.prepared == true)
+                panel { unavailable(launcherText("Launcher pack manager"), detail: launcherText("Importing and applying packs without opening the game")) }
             }
         }
     }
 
     private var controlsPage: some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack { Text("Control layouts").font(.headline); Spacer(); Text("Import / export [not implemented]").font(.caption).foregroundStyle(palette.muted) }
+            HStack { Text(launcherText("Control layouts")).font(.headline); Spacer(); Text(launcherText("Import / export [not implemented]")).font(.caption).foregroundStyle(palette.muted) }
             gameSelector
             panel {
                 VStack(alignment: .leading, spacing: 12) {
-                    Label("Current game controls", systemImage: "gamecontroller").font(.headline)
-                    Text(selected?.title ?? "Select an imported game to edit its bindings.").foregroundStyle(palette.muted)
-                    Text("Choose Original controls or Pocket controls below. Each keeps its own layout. Drag controls to move; tap Pocket controls for appearance, size and key mapping. Hold empty space to add a button.").font(.caption).foregroundStyle(palette.muted)
-                    action("Edit control layout", icon: "slider.horizontal.3", type: "editControls", enabled: selected != nil)
+                    Label(launcherText("Current game controls"), systemImage: "gamecontroller").font(.headline)
+                    Text(selected?.title ?? launcherText("Select an imported game to edit its bindings.")).foregroundStyle(palette.muted)
+                    Text(launcherText("Choose Original controls or Pocket controls below. Each keeps its own layout. Drag controls to move; tap Pocket controls for appearance, size and key mapping. Hold empty space to add a button.")).font(.caption).foregroundStyle(palette.muted)
+                    action(launcherText("Edit control layout"), icon: "slider.horizontal.3", type: "editControls", enabled: selected != nil)
                 }.padding(16)
             }
             if selected?.legacy == true { runtimeControls }
@@ -467,12 +469,35 @@ struct PocketLauncherView: View {
             settingsGroup("touch")
             settingsGroup("controller")
             panel { VStack(spacing: 0) {
-                unavailable("Control-pack library", detail: "Save, apply, copy and delete layouts")
-                supported("Control artwork", detail: "Existing native sticks, buttons and editable hotkeys")
-                unavailable("Live item / target artwork", detail: "Held-item sprites, interaction targets and smart-cursor state readback")
-                unavailable("Pocket radial menus & game-patch actions", detail: "Radial menus, target lock, custom polygons and game HUD editing")
-                unavailable("PE control texture packs", detail: "Additional artwork packs")
+                unavailable(launcherText("Control-pack library"), detail: launcherText("Save, apply, copy and delete layouts"))
+                supported(launcherText("Control artwork"), detail: launcherText("Existing native sticks, buttons and editable hotkeys"))
+                unavailable(launcherText("Live item / target artwork"), detail: launcherText("Held-item sprites, interaction targets and smart-cursor state readback"))
+                unavailable(launcherText("Pocket radial menus & game-patch actions"), detail: launcherText("Radial menus, target lock, custom polygons and game HUD editing"))
+                unavailable(launcherText("PE control texture packs"), detail: launcherText("Additional artwork packs"))
             } }
+        }
+    }
+
+    @ViewBuilder private var discordPresenceRow: some View {
+        let status = model.state.discordPresence
+        if status == "Unavailable" {
+            unavailable(launcherText("Discord presence"), detail: launcherText("Rich presence"))
+        } else {
+            let connected = status == "Connected" || status == "PublishingFailed"
+            let connecting = status == "Connecting"
+            let descriptions = [
+                "Connected": launcherText("Shares your game version, enabled mods and play time while playing"),
+                "Connecting": launcherText("Waiting for Discord authorization…"),
+                "Failed": launcherText("Couldn’t connect to Discord. Try again."),
+                "PublishingFailed": launcherText("Connected, but Discord couldn’t publish the game activity.")
+            ]
+            HStack {
+                settingCopy(launcherText("Discord presence"), descriptions[status] ?? launcherText("Connect to share your game activity on Discord"))
+                Button(connected ? launcherText("Disconnect") : connecting ? launcherText("Cancel") : launcherText("Connect Discord")) {
+                    model.send("discordPresence")
+                }
+                .accessibilityIdentifier("discord.presence")
+            }.padding(16)
         }
     }
 
@@ -480,20 +505,20 @@ struct PocketLauncherView: View {
         VStack(alignment: .leading, spacing: 18) {
             switch settingTab {
             case "Appearance":
-                Text("Appearance").font(.headline)
+                Text(launcherText("Appearance")).font(.headline)
                 panel {
                     VStack(spacing: 0) {
                         HStack {
-                            settingCopy("Theme", "Launcher appearance")
-                            Picker("Theme", selection: $theme) { ForEach(["System", "Light", "Dark"], id: \.self) { Text($0) } }.labelsHidden()
+                            settingCopy(launcherText("Theme"), launcherText("Launcher appearance"))
+                            Picker(launcherText("Theme"), selection: $theme) { ForEach(["System", "Light", "Dark"], id: \.self) { Text(launcherText($0)) } }.labelsHidden() // Launcher translation keys
                         }.padding(16)
                         Divider().overlay(palette.line)
                         PocketAppearanceSettings()
                         Divider().overlay(palette.line)
-                        Toggle(isOn: $motion) { settingCopy("Animations", "Respect Reduce Motion") }.padding(16)
-                        supported("Launcher orientation", detail: "Follows the device in portrait and landscape")
-                        unavailable("Language", detail: "Translations")
-                        unavailable("Quick tools", detail: "Customize the dashboard")
+                        Toggle(isOn: $motion) { settingCopy(launcherText("Animations"), launcherText("Respect Reduce Motion")) }.padding(16)
+                        supported(launcherText("Launcher orientation"), detail: launcherText("Follows the device in portrait and landscape"))
+                        PocketLanguageSetting().padding(16)
+                        unavailable(launcherText("Quick tools"), detail: launcherText("Customize the dashboard"))
                     }
                 }
             case "Game & runtime":
@@ -501,11 +526,11 @@ struct PocketLauncherView: View {
                 runtimeControls
                 panel {
                     VStack(spacing: 0) {
-                        unavailable("CPU scheduling", detail: "Performance-core preference")
-                        unavailable("Launch arguments", detail: "Custom parameters")
-                        unavailable("Discord presence", detail: "Rich presence")
-                        supported("Memory allocation", detail: "Existing automatic JIT memory budget; iOS manages JITless memory")
-                        unavailable("Custom memory limits", detail: "Manual process-budget setting")
+                        unavailable(launcherText("CPU scheduling"), detail: launcherText("Performance-core preference"))
+                        unavailable(launcherText("Launch arguments"), detail: launcherText("Custom parameters"))
+                        discordPresenceRow
+                        supported(launcherText("Memory allocation"), detail: launcherText("Existing automatic JIT memory budget; iOS manages JITless memory"))
+                        unavailable(launcherText("Custom memory limits"), detail: launcherText("Manual process-budget setting"))
                     }
                 }
                 settingsGroup("runtime")
@@ -513,37 +538,37 @@ struct PocketLauncherView: View {
                 gameSelector
                 settingsGroup("rendering")
                 panel { VStack(spacing: 0) {
-                    unavailable("Renderer plugins", detail: "External graphics backends")
-                    unavailable("GLES offscreen optimization", detail: "Experimental discard targets")
+                    unavailable(launcherText("Renderer plugins"), detail: launcherText("External graphics backends"))
+                    unavailable(launcherText("GLES offscreen optimization"), detail: launcherText("Experimental discard targets"))
                 } }
             case "Touch & input": gameSelector; settingsGroup("input"); settingsGroup("touch"); settingsGroup("controller")
             case "Patches":
                 panel {
                     VStack(spacing: 0) {
-                        supported("Built-in compatibility", detail: "Supplied with the existing prepared game; no separate installation")
-                        supported("XR streaming", detail: "Original image and font streaming")
-                        supported("Managed hooks & IL fallback", detail: "Existing supported On hooks and warning-only IL subscriptions")
-                        supported("Terrain and HDR support", detail: "Approved terrain fix and HDR path in the prepared Preview runtime")
-                        unavailable("Optional patch packages", detail: "Importing and toggling additional patch packages in the launcher")
+                        supported(launcherText("Built-in compatibility"), detail: launcherText("Supplied with the existing prepared game; no separate installation"))
+                        supported(launcherText("XR streaming"), detail: launcherText("Original image and font streaming"))
+                        supported(launcherText("Managed hooks & IL fallback"), detail: launcherText("Existing supported On hooks and warning-only IL subscriptions"))
+                        supported(launcherText("Terrain and HDR support"), detail: launcherText("Approved terrain fix and HDR path in the prepared Preview runtime"))
+                        unavailable(launcherText("Optional patch packages"), detail: launcherText("Importing and toggling additional patch packages in the launcher"))
                     }
                 }
             case "Storage & downloads":
                 panel {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Game directory").font(.headline)
+                        Text(launcherText("Game directory")).font(.headline)
                         Text(model.state.dataLocation).font(.system(size: 12)).textSelection(.enabled)
                         Text("Open Files → On My iPhone/iPad → \(model.state.name). Saves and mods remain in their existing locations.").font(.caption).foregroundStyle(palette.muted)
-                        action("Import game folder", icon: "folder.badge.plus", type: "importFolder")
-                        action("Refresh library", icon: "arrow.clockwise", type: "refresh")
+                        action(launcherText("Import game folder"), icon: "folder.badge.plus", type: "importFolder")
+                        action(launcherText("Refresh library"), icon: "arrow.clockwise", type: "refresh")
                     }.padding(16)
                 }
                 panel { VStack(spacing: 0) {
-                    supported("Game files, players & worlds", detail: "Available in Files → On My iPhone/iPad → \(model.state.name)")
-                    unavailable("Storage usage & cleanup", detail: "Cache management")
-                    unavailable("Download settings", detail: "Queue, concurrency and speed limits")
+                    supported(launcherText("Game files, players & worlds"), detail: "Available in Files → On My iPhone/iPad → \(model.state.name)")
+                    unavailable(launcherText("Storage usage & cleanup"), detail: launcherText("Cache management"))
+                    unavailable(launcherText("Download settings"), detail: launcherText("Queue, concurrency and speed limits"))
                     HStack {
-                        settingCopy("Diagnostics", "Read and share the game's existing log files")
-                        action("View logs", icon: "doc.text", type: "logs")
+                        settingCopy(launcherText("Diagnostics"), launcherText("Read and share the game's existing log files"))
+                        action(launcherText("View logs"), icon: "doc.text", type: "logs")
                     }.padding(16)
                 } }
             default: aboutContent
@@ -556,12 +581,12 @@ struct PocketLauncherView: View {
     private var aboutContent: some View {
         VStack(spacing: 16) {
             panel { VStack(alignment: .leading, spacing: 0) {
-                aboutHeading("About the launcher")
+                aboutHeading(launcherText("About the launcher"))
                 HStack(alignment: .top, spacing: 12) {
                     asset("pocket-launcher.png").frame(width: 54, height: 54)
                     VStack(alignment: .leading, spacing: 8) {
                         Text(model.state.name).font(.headline)
-                        Text("Play Terraria and tModLoader on iOS. Install your own game resources, choose a version, and keep characters, worlds, mods and touch layouts per installation.").font(.subheadline).foregroundStyle(palette.muted)
+                        Text(launcherText("Play Terraria and tModLoader on iOS. Install your own game resources, choose a version, and keep characters, worlds, mods and touch layouts per installation.")).font(.subheadline).foregroundStyle(palette.muted)
                         Text("iOS · \(model.state.version)").font(.caption).padding(.horizontal, 8).padding(.vertical, 4).background(palette.control,in:Capsule())
                     }
                 }.padding(16)
@@ -570,36 +595,36 @@ struct PocketLauncherView: View {
                 aboutLink("Contributors and credits", "Aalt-hy contributed workspace tabs, page transitions and glass panels. In-game touch controls are based on yu’s MobileJoystick; parts of the Android adaptation come from RotatingartLauncher.", "View contributions", upstreamProject + "/graphs/contributors")
                 aboutLink("First time using the launcher", "The upstream guide explains game resources, first launch and adding mods.", "Read the getting-started guide", upstreamProject + "/blob/HEAD/docs/getting-started.md")
                 HStack(alignment: .top) {
-                    settingCopy("Version and runtime", "\(model.state.name) \(model.state.version)\n\(Bundle.main.bundleIdentifier ?? "")\niOS \(UIDevice.current.systemVersion)\nSelected game: \(selected?.title ?? "None")\nRuntime: \(model.state.runtime)")
+                    settingCopy(launcherText("Version and runtime"), "\(model.state.name) \(model.state.version)\n\(Bundle.main.bundleIdentifier ?? "")\niOS \(UIDevice.current.systemVersion)\nSelected game: \(selected?.title ?? "None")\nRuntime: \(model.state.runtime)")
                 }.padding(16)
             } }
             panel { VStack(alignment: .leading, spacing: 0) {
-                aboutHeading("Community")
+                aboutHeading(launcherText("Community"))
                 aboutLink("QQ group", "Join tML Pocket Launcher QQ Group 1 to compare mod setups, share touch layouts or get help with installation.", "Join the QQ group", "https://qm.qq.com/q/260HNI4rsU")
                 aboutLink("Discord", "Compare notes with other players. Share your device model, mod version and screenshots.", "Join Discord", "https://discord.gg/EzChN5tDW")
                 aboutLink("Report a problem or suggest a change", "Search existing upstream issues and include reproducible steps when reporting a problem.", "View GitHub Issues", upstreamProject + "/issues")
             } }
             panel { VStack(alignment: .leading, spacing: 0) {
-                aboutHeading("Support us")
+                aboutHeading(launcherText("Support us"))
                 aboutLink("Sponsorship", "You can voluntarily support the original project through FireworkSky’s Afdian page.", "Support on Afdian", "https://ifdian.net/a/FireworkSky")
                 aboutLink("Contribute to the project", "Share documentation changes, code patches or device test results.", "Read the contribution guide", upstreamProject + "/blob/HEAD/CONTRIBUTING.md")
-                HStack { settingCopy("Supporters", "Thank you to players supporting development."); Spacer(); Text("No public list yet").font(.caption).foregroundStyle(palette.muted) }.padding(16)
+                HStack { settingCopy(launcherText("Supporters"), launcherText("Thank you to players supporting development.")); Spacer(); Text(launcherText("No public list yet")).font(.caption).foregroundStyle(palette.muted) }.padding(16)
             } }
             panel { VStack(alignment: .leading, spacing: 0) {
-                aboutHeading("Logs and licenses")
+                aboutHeading(launcherText("Logs and licenses"))
                 HStack {
-                    settingCopy("Diagnostic logs", "Game run reports, crash recovery, iOS device details and JIT/JITless runtime metadata.")
-                    action("View logs", icon:"doc.text",type:"logs")
+                    settingCopy(launcherText("Diagnostic logs"), launcherText("Game run reports, crash recovery, iOS device details and JIT/JITless runtime metadata."))
+                    action(launcherText("View logs"), icon:"doc.text",type:"logs")
                 }.padding(16)
                 HStack {
-                    settingCopy("Open source and licenses", "TMLPocket project license and the notices bundled with this iOS launcher. Available offline.")
-                    Button("About & licenses") { sheet = "About & licenses" }.accessibilityIdentifier("about.licenses")
+                    settingCopy(launcherText("Open source and licenses"), launcherText("TMLPocket project license and the notices bundled with this iOS launcher. Available offline."))
+                    Button(launcherText("About & licenses")) { sheet = "About & licenses" }.accessibilityIdentifier("about.licenses")
                 }.padding(16)
-                DisclosureGroup("Legal notice and usage notes") {
+                DisclosureGroup(launcherText("Legal notice and usage notes")) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Terraria and third-party assets and trademarks belong to their respective owners. Supply your own game files.")
-                        Text("This port retains the project’s GPLv3 license. Third-party components retain their own license terms; read the bundled texts in About & licenses.")
-                        Text("Check game and mod compatibility before importing. Back up characters and worlds before updating games, changing mods or clearing application data.")
+                        Text(launcherText("Terraria and third-party assets and trademarks belong to their respective owners. Supply your own game files."))
+                        Text(launcherText("This port retains the project’s GPLv3 license. Third-party components retain their own license terms; read the bundled texts in About & licenses."))
+                        Text(launcherText("Check game and mod compatibility before importing. Back up characters and worlds before updating games, changing mods or clearing application data."))
                     }.font(.subheadline).foregroundStyle(palette.muted).padding(.top, 8)
                 }.padding(16)
             } }
@@ -626,11 +651,11 @@ struct PocketLauncherView: View {
 
     private var gameSelector: some View {
         HStack {
-            Text("Game").font(.headline)
+            Text(launcherText("Game")).font(.headline)
             Spacer()
-            if model.state.games.isEmpty { Text("Import a game first").foregroundStyle(palette.muted) }
+            if model.state.games.isEmpty { Text(launcherText("Import a game first")).foregroundStyle(palette.muted) }
             else {
-                Picker("Game", selection: Binding(get: { model.state.selectedID }, set: { model.send("select", id: $0) })) {
+                Picker(launcherText("Game"), selection: Binding(get: { model.state.selectedID }, set: { model.send("select", id: $0) })) {
                     ForEach(model.state.games) { Text($0.title + " · " + $0.folder).tag($0.id) }
                 }.labelsHidden()
             }
@@ -641,8 +666,8 @@ struct PocketLauncherView: View {
         panel {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    settingCopy("Game runtime", model.state.jitEnabled ? "JIT enabled" : model.state.runtime == "JIT" ? "JIT selected · waiting for device/helper" : "JITless selected")
-                    Picker("Runtime", selection: Binding(get: { model.state.runtime }, set: { model.send("runtime", value: $0) })) {
+                    settingCopy(launcherText("Game runtime"), model.state.jitEnabled ? launcherText("JIT enabled") : model.state.runtime == "JIT" ? launcherText("JIT selected · waiting for device/helper") : launcherText("JITless selected"))
+                    Picker(launcherText("Runtime"), selection: Binding(get: { model.state.runtime }, set: { model.send("runtime", value: $0) })) {
                         ForEach(model.state.runtimeModes, id: \.self) { Text($0).tag($0) }
                     }.labelsHidden().disabled(selected == nil).accessibilityIdentifier("runtime.mode")
                 }.padding(16)
@@ -654,21 +679,24 @@ struct PocketLauncherView: View {
     @ViewBuilder private func settingsGroup(_ group: String) -> some View {
         let entries = model.state.settings.filter { $0.group == group }
         if !entries.isEmpty {
-            Text(["input": "Input", "touch": "Touch bindings", "controller": "Controller shortcuts", "rendering": "Game rendering", "runtime": "Performance" ][group] ?? group).font(.headline)
+            let headings = ["input": launcherText("Input"), "touch": launcherText("Touch bindings"),
+                            "controller": launcherText("Controller shortcuts"), "rendering": launcherText("Game rendering"),
+                            "runtime": launcherText("Performance")]
+            Text(headings[group] ?? group).font(.headline)
             panel {
                 VStack(spacing: 0) {
                     ForEach(entries) { setting in
                         HStack(spacing: 12) {
-                            settingCopy(setting.title, "Saved for the selected game")
+                            settingCopy(launcherText(setting.title), launcherText("Saved for the selected game"))
                             if setting.options.isEmpty {
-                                Button(setting.value.isEmpty ? "Unassigned" : setting.value) { bindingText = setting.value; binding = setting }
+                                Button(setting.value.isEmpty ? launcherText("Unassigned") : setting.value) { bindingText = setting.value; binding = setting }
                                     .frame(minHeight: 44)
                             } else {
-                                Picker(setting.title, selection: Binding(get: { setting.value }, set: { value in
+                                Picker(launcherText(setting.title), selection: Binding(get: { setting.value }, set: { value in
                                     if value == "Custom…" { bindingText = "1"; binding = setting }
                                     else { model.send("setting", id: setting.id, value: value) }
                                 })) {
-                                    ForEach(setting.options, id: \.self) { Text($0).tag($0) }
+                                    ForEach(setting.options, id: \.self) { Text(launcherText($0)).tag($0) }
                                     if !setting.options.contains(setting.value) { Text(setting.value).tag(setting.value) }
                                 }.labelsHidden()
                             }
@@ -688,8 +716,8 @@ struct PocketLauncherView: View {
                     HStack(spacing: 10) {
                         asset("terraria.png").frame(width: 32, height: 32)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Terraria assets").font(.system(size: 12, weight: .semibold))
-                            Text("Imported game folders").font(.system(size: 10)).foregroundStyle(palette.muted)
+                            Text(launcherText("Terraria assets")).font(.system(size: 12, weight: .semibold))
+                            Text(launcherText("Imported game folders")).font(.system(size: 10)).foregroundStyle(palette.muted)
                         }
                         Image(systemName: "chevron.right").font(.caption)
                     }
@@ -700,8 +728,8 @@ struct PocketLauncherView: View {
                 HStack(spacing: 10) {
                     asset("tmodloader.png").frame(width: 36, height: 36)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(selected?.folder ?? "Not installed").font(.system(size: 10)).foregroundStyle(palette.muted).lineLimit(1)
-                        Text(selected?.title ?? "Select version").font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.65)
+                        Text(selected?.folder ?? launcherText("Not installed")).font(.system(size: 10)).foregroundStyle(palette.muted).lineLimit(1)
+                        Text(selected?.title ?? launcherText("Select version")).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.65)
                     }
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.right").font(.caption)
@@ -735,20 +763,20 @@ struct PocketLauncherView: View {
                         if let error = workshopState.error, !error.isEmpty { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                         if workshopState.downloading == true {
                             if let percent = workshopState.progress, percent >= 0 { ProgressView(value: Double(percent), total: 100) } else { ProgressView() }
-                            Button("Cancel download", role: .cancel) { model.send("workshopCancel") }
+                            Button(launcherText("Cancel download"), role: .cancel) { model.send("workshopCancel") }
                         }
-                        Button("Browse mods") { sheet = nil; page = .mods; modTab = "Download" }
+                        Button(launcherText("Browse mods")) { sheet = nil; page = .mods; modTab = "Download" }
                     case "Help":
-                        Text("Import a prepared game folder in Games, select it in the launch dock, then Launch. Import .tmod files in Mods. Input and display settings are saved per game.")
-                        Text("Features labeled [not implemented] have no backend action.")
+                        Text(launcherText("Import a prepared game folder in Games, select it in the launch dock, then Launch. Import .tmod files in Mods. Input and display settings are saved per game."))
+                        Text(launcherText("Features labeled [not implemented] have no backend action."))
                     default:
-                        Text("[not implemented]").font(.headline)
+                        Text(launcherText("[not implemented]")).font(.headline)
                         Text(sheet == "Downloads" ? "Store downloads, release downloads and Workshop tasks are not connected." : "Launcher announcements are not connected.")
                     }
                 }.padding(24)
             }.background(palette.bg).foregroundStyle(palette.text)
-                .navigationTitle(sheet ?? "Launcher").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { sheet = nil } } }
+                .navigationTitle(launcherText(sheet ?? "Launcher")).navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(launcherText("Done")) { sheet = nil } } }
         }.tint(palette.accent).preferredColorScheme(palette.light ? .light : .dark)
     }
 
@@ -764,7 +792,7 @@ struct PocketLauncherView: View {
             Image(systemName: icon).font(.system(size: 23))
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.system(size: 17))
-                Text("[not implemented]").font(.system(size: 11)).foregroundStyle(palette.muted)
+                Text(launcherText("[not implemented]")).font(.system(size: 11)).foregroundStyle(palette.muted)
             }
             Spacer(minLength: 0)
         }.padding(18).frame(maxWidth: .infinity, minHeight: 100)
@@ -805,14 +833,14 @@ struct PocketLauncherView: View {
         HStack(alignment: .center, spacing: 12) {
             settingCopy(title, detail)
             Spacer(minLength: 0)
-            Text("[not implemented]").font(.system(size: 10)).foregroundStyle(palette.muted).fixedSize(horizontal: false, vertical: true)
+            Text(launcherText("[not implemented]")).font(.system(size: 10)).foregroundStyle(palette.muted).fixedSize(horizontal: false, vertical: true)
         }.padding(16).overlay(alignment: .bottom) { palette.line.opacity(0.5).frame(height: 1) }
     }
 
     private func supported(_ title: String, detail: String) -> some View {
         HStack(spacing: 12) {
             settingCopy(title, detail)
-            Image(systemName: "checkmark").foregroundStyle(palette.accent).accessibilityLabel("Available")
+            Image(systemName: "checkmark").foregroundStyle(palette.accent).accessibilityLabel(launcherText("Available"))
         }.padding(16).overlay(alignment: .bottom) { palette.line.opacity(0.5).frame(height: 1) }
     }
 
@@ -855,7 +883,7 @@ private struct PocketSteamStatus: Decodable {
 }
 private struct PocketStoreDepot: Decodable {let id: UInt32;let manifest:String}
 private struct PocketStoreBranch: Decodable, Identifiable {let id:String;let name:String;let description:String;let build:String;let depots:[PocketStoreDepot]}
-private struct PocketStoreRelease: Decodable, Identifiable {let id:String;let name:String;let version:String;let preview:Bool;let size:Int64;let supported:Bool}
+private struct PocketStoreRelease: Decodable, Identifiable {let id:String;let name:String;let version:String;let preview:Bool;let size:Int64;let supported:Bool;let terrariaVersion:String?}
 private struct PocketStoreInstall: Decodable, Identifiable {let id:String;let kind:String;let name:String;let version:String;let ready:Bool;let compatibility:String;let active:Bool}
 private struct PocketStoreState: Decodable {
     var steam:PocketSteamStatus?;var branches:[PocketStoreBranch]?;var releases:[PocketStoreRelease]?;var installed:[PocketStoreInstall]?
@@ -863,6 +891,7 @@ private struct PocketStoreState: Decodable {
     @MainActor static func read(_ model:LauncherModel)->PocketStoreState {(try? JSONDecoder().decode(Self.self,from:Data(model.state.store.utf8))) ?? Self()}
 }
 @MainActor private struct PocketStoreProgress: View {
+    @Environment(\.launcherText) private var launcherText
     @ObservedObject var model:LauncherModel
     var state:PocketStoreState { .read(model) }
     var body:some View {
@@ -871,12 +900,13 @@ private struct PocketStoreState: Decodable {
             if let error=state.error,!error.isEmpty {Text(error).foregroundStyle(.red).textSelection(.enabled)}
             if state.working==true {
                 if let progress=state.progress,progress>=0 {ProgressView(value:Double(progress),total:100)}else {ProgressView()}
-                Button("Cancel game installation",role:.cancel){model.send("storeCancel")}.accessibilityIdentifier("store.cancel")
+                Button(launcherText("Cancel game installation"),role:.cancel){model.send("storeCancel")}.accessibilityIdentifier("store.cancel")
             }
         }
     }
 }
 @MainActor private struct PocketStorePanel: View {
+    @Environment(\.launcherText) private var launcherText
     @ObservedObject var model:LauncherModel
     let kind:String
     @State private var username=""
@@ -884,8 +914,10 @@ private struct PocketStoreState: Decodable {
     @State private var guardCode=""
     @State private var remember=false
     @State private var branch="public"
-    @State private var manifestOverrides=""
     @State private var releaseTag="v2026.03.3.0"
+    @State private var releaseEngine = ""
+    @State private var releaseChannel = ""
+    @State private var knownReleaseEngines: Set<String> = ["1.3.5.3", "1.4.3", "1.4.4"]
     @State private var uninstallID=""
     @State private var uninstallName=""
     @State private var confirmUninstall=false
@@ -896,77 +928,135 @@ private struct PocketStoreState: Decodable {
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
             PocketStoreProgress(model:model)
-            Text("Installed versions").font(.headline)
+            Text(launcherText("Installed versions")).font(.headline)
             let installed=(state.installed ?? []).filter{$0.kind==kind}
-            if installed.isEmpty {Text("No downloaded versions yet.").foregroundStyle(.secondary)}
+            if installed.isEmpty {Text(launcherText("No downloaded versions yet.")).foregroundStyle(.secondary)}
             ForEach(installed){item in
                 HStack(alignment:.top) {
                     VStack(alignment:.leading,spacing:4){Text(item.name).fontWeight(.semibold);Text(item.compatibility).font(.caption).foregroundStyle(.secondary)}
                     Spacer()
-                    Button(item.active ? "Active":(item.ready || kind != "tml") ? "Use":"Prepare & use"){model.send("storeActivate",id:item.id)}.disabled(working||item.active).accessibilityIdentifier("store.activate.\(item.id)")
-                    Button("Uninstall",role:.destructive){uninstallID=item.id;uninstallName=item.name;confirmUninstall=true}.disabled(working||item.active).accessibilityIdentifier("store.uninstall.\(item.id)")
+                    Button(item.active ? launcherText("Active"):(item.ready || kind != "tml") ? "Use":"Prepare & use"){model.send("storeActivate",id:item.id)}.disabled(working||item.active).accessibilityIdentifier("store.activate.\(item.id)")
+                    Button(launcherText("Uninstall"),role:.destructive){uninstallID=item.id;uninstallName=item.name;confirmUninstall=true}.disabled(working||item.active).accessibilityIdentifier("store.uninstall.\(item.id)")
                 }.padding(.vertical,6)
             }
-            Text("Versions install separately. Activating a version keeps the previous game folder as a recoverable backup. Saves and mods stay in their data folders; downloaded tML versions use separate save folders.").font(.caption).foregroundStyle(.secondary)
+            Text(launcherText("Versions install separately. Activating a version keeps the previous game folder as a recoverable backup. Saves and mods stay in their data folders; downloaded tML versions use separate save folders.")).font(.caption).foregroundStyle(.secondary)
             Divider()
             if kind=="terraria" {steamSection}else {releaseSection}
         }.padding(16).background(.thinMaterial,in:RoundedRectangle(cornerRadius:12))
         .confirmationDialog("Uninstall \(uninstallName)?",isPresented:$confirmUninstall,titleVisibility:.visible) {
-            Button("Uninstall",role:.destructive){model.send("storeUninstall",id:uninstallID)}
-            Button("Cancel",role:.cancel){}
-        } message: {Text("Removes this version’s game files and installation backups. Saves and mods are kept. The active version cannot be uninstalled.")}
+            Button(launcherText("Uninstall"),role:.destructive){model.send("storeUninstall",id:uninstallID)}
+            Button(launcherText("Cancel"),role:.cancel){}
+        } message: {Text(launcherText("Removes this version’s game files and installation backups. Saves and mods are kept. The active version cannot be uninstalled."))}
         .onChange(of:phase){value in if value=="ready"&&(state.branches ?? []).isEmpty{model.send("storeBranches")}}
         .onAppear { if kind=="tml"&&(state.releases ?? []).isEmpty {model.send("storeReleases",id:"1")}else if phase=="ready"&&(state.branches ?? []).isEmpty {model.send("storeBranches")} }
     }
     @ViewBuilder var steamSection:some View {
-        Text("Steam · Terraria").font(.title3.bold())
-        Text(steam.message ?? "Sign in to download Terraria from your Steam library.").foregroundStyle(.secondary)
+        Text(launcherText("Steam · Terraria")).font(.title3.bold())
+        Text(steam.message ?? launcherText("Sign in to download Terraria from your Steam library.")).foregroundStyle(.secondary)
         if phase=="signedOut"||phase=="error"||phase=="disconnected" {
-            TextField("Steam account name",text:$username).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder).accessibilityIdentifier("store.steam.username")
-            SecureField("Steam password",text:$password).textContentType(.password).textFieldStyle(.roundedBorder).privacySensitive().accessibilityIdentifier("store.steam.password")
-            Toggle("Remember this account in iOS Keychain",isOn:$remember)
+            TextField(launcherText("Steam account name"),text:$username).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder).accessibilityIdentifier("store.steam.username")
+            SecureField(launcherText("Steam password"),text:$password).textContentType(.password).textFieldStyle(.roundedBorder).privacySensitive().accessibilityIdentifier("store.steam.password")
+            Toggle(launcherText("Remember this account in iOS Keychain"),isOn:$remember)
             HStack {
-                Button("Sign in to Steam") {
+                Button(launcherText("Sign in to Steam")) {
                     let data=try? JSONSerialization.data(withJSONObject:["username":username,"password":password,"remember":remember]);password=""
                     if let data=data,let json=String(data:data,encoding:.utf8){model.send("storeLogin",value:json)}
                 }.disabled(username.isEmpty||password.isEmpty).accessibilityIdentifier("store.steam.login")
-                if steam.canReconnect==true {Button("Reconnect"){model.send("storeReconnect")}}
+                if steam.canReconnect==true {Button(launcherText("Reconnect")){model.send("storeReconnect")}}
             }
         } else if phase=="email"||phase=="device" {
-            TextField("Steam Guard code",text:$guardCode).textContentType(.oneTimeCode).textInputAutocapitalization(.characters).autocorrectionDisabled().textFieldStyle(.roundedBorder).accessibilityIdentifier("store.steam.guard")
-            Button("Submit code"){model.send("storeGuard",value:guardCode);guardCode=""}.accessibilityIdentifier("store.steam.submitGuard")
+            TextField(launcherText("Steam Guard code"),text:$guardCode).textContentType(.oneTimeCode).textInputAutocapitalization(.characters).autocorrectionDisabled().textFieldStyle(.roundedBorder).accessibilityIdentifier("store.steam.guard")
+            Button(launcherText("Submit code")){model.send("storeGuard",value:guardCode);guardCode=""}.accessibilityIdentifier("store.steam.submitGuard")
         } else if phase=="ready" {
-            HStack{Text(steam.account ?? "Signed in");Spacer();Button("Sign out"){model.send("storeLogout")}.disabled(working)}
+            HStack{Text(steam.account ?? launcherText("Signed in"));Spacer();Button(launcherText("Sign out")){model.send("storeLogout")}.disabled(working)}
             if steam.owned==true {
-                HStack{Text("Terraria version / Steam branch").font(.headline);Spacer();Button("Refresh versions"){model.send("storeBranches")}.disabled(state.loading==true)}
+                HStack{Text(launcherText("Terraria versions")).font(.headline);Spacer();Button(launcherText("Refresh versions")){model.send("storeBranches")}.disabled(state.loading==true)}
                 if !(state.branches ?? []).isEmpty {
-                    Picker("Version",selection:$branch){ForEach(state.branches ?? []){item in Text(item.name+" · build "+item.build).tag(item.id)}}.pickerStyle(.menu).accessibilityIdentifier("store.steam.version")
+                    Picker(launcherText("Version"),selection:$branch){ForEach(state.branches ?? []){item in Text(item.name+" · build "+item.build).tag(item.id)}}.pickerStyle(.menu).accessibilityIdentifier("store.steam.version")
                     if let selected=(state.branches ?? []).first(where:{$0.id==branch}) {
                         if !selected.description.isEmpty {Text(selected.description).font(.caption)}
-                        DisclosureGroup("Advanced: exact depot manifests") {
-                            Text("Steam publishes branches, not a complete history of every patch. For an older owned build, enter a JSON object mapping these depot IDs to manifest IDs. Steam must authorize each manifest.").font(.caption)
-                            ForEach(selected.depots,id:\.id){depot in Text("Depot \(depot.id): \(depot.manifest)").font(.caption.monospaced()).textSelection(.enabled)}
-                            TextField("{\"105603\":\"manifest ID\"}",text:$manifestOverrides,axis:.vertical).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
-                        }
-                        Button("Download Terraria"){model.send("storeInstallSteam",id:branch,value:manifestOverrides)}.disabled(working).buttonStyle(.borderedProminent).accessibilityIdentifier("store.steam.download")
+                        Button(launcherText("Download Terraria")){model.send("storeInstallSteam",id:branch)}.disabled(working).buttonStyle(.borderedProminent).accessibilityIdentifier("store.steam.download")
                     }
                 }
-                Text("Downloads use the macOS depots, verify every file, and require Terraria ownership. Historical manifests may be unavailable or denied by Steam.").font(.caption).foregroundStyle(.secondary)
+                Text(launcherText("Lists all versions Steam publishes for this account. Downloads require Terraria ownership and verify every file.")).font(.caption).foregroundStyle(.secondary)
             }
-        } else {ProgressView();Button("Cancel sign-in"){model.send("storeLogout")}}
-        if let diagnostics=steam.diagnostics,!diagnostics.isEmpty {DisclosureGroup("Connection diagnostics"){Text(diagnostics).font(.caption.monospaced()).textSelection(.enabled)}}
+        } else {ProgressView();Button(launcherText("Cancel sign-in")){model.send("storeLogout")}}
+        if let diagnostics=steam.diagnostics,!diagnostics.isEmpty {DisclosureGroup(launcherText("Connection diagnostics")){Text(diagnostics).font(.caption.monospaced()).textSelection(.enabled)}}
     }
     @ViewBuilder var releaseSection:some View {
-        HStack{Text("tModLoader · GitHub releases").font(.title3.bold());Spacer();Button("Refresh releases"){model.send("storeReleases",id:"1")}.disabled(state.loading==true).accessibilityIdentifier("store.tml.refresh")}
-        Text("tML includes its own Terraria engine; the installed PC game supplies assets. Releases are prepared automatically on this device, including compatible PocketUIBridge hooks. Patch targets and bridge APIs are checked before activation.").font(.caption).foregroundStyle(.secondary)
-        HStack{TextField("Release tag, e.g. v2026.03.3.0",text:$releaseTag).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder);Button("Download tag"){model.send("storeInstallTml",id:releaseTag)}.disabled(working||releaseTag.isEmpty)}
-        if state.loading==true{ProgressView()}
-        ForEach(state.releases ?? []){release in
+        HStack{Text(launcherText("tModLoader · GitHub releases")).font(.title3.bold());Spacer();Button(launcherText("Refresh releases")){model.send("storeReleases",id:"1")}.disabled(state.loading==true).accessibilityIdentifier("store.tml.refresh")}
+        Text(launcherText("tML includes its own Terraria engine; the installed PC game supplies assets. Releases are prepared automatically on this device, including compatible PocketUIBridge hooks. Patch targets and bridge APIs are checked before activation.")).font(.caption).foregroundStyle(.secondary)
+        HStack{TextField(launcherText("Release tag, e.g. v2026.03.3.0"),text:$releaseTag).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder);Button(launcherText("Download tag")){model.send("storeInstallTml",id:releaseTag)}.disabled(working||releaseTag.isEmpty)}
+        Button(launcherText("Download Legacy v0.11.8.11")) {
+            model.send("storeInstallTml", id: "v0.11.8.11")
+        }
+        .disabled(working)
+        .accessibilityIdentifier("store.tml.download.legacyPinned")
+        ViewThatFits(in: .horizontal) {
+            HStack { releaseFilters }
+            VStack(alignment: .leading) { releaseFilters }
+        }
+        if state.loading==true { ProgressView() }
+        let releases = (state.releases ?? []).filter { release in
+            (releaseEngine.isEmpty || release.terrariaVersion == releaseEngine) &&
+            (releaseChannel.isEmpty || release.preview == (releaseChannel == "prerelease"))
+        }
+        if releases.isEmpty && state.loading != true {
+            Text(launcherText("No matching releases on this page.")).foregroundStyle(.secondary)
+        }
+        ForEach(releases) { release in
             HStack {
-                VStack(alignment:.leading,spacing:4){Text(release.name).fontWeight(.medium);Text((release.preview ? "Preview · ":"")+(release.supported ? "Automatic iOS preparation":"Legacy runtime preparation")+" · "+ByteCountFormatter.string(fromByteCount:release.size,countStyle:.file)).font(.caption).foregroundStyle(.secondary)}
-                Spacer();Button("Download"){model.send("storeInstallTml",id:release.id)}.disabled(working).accessibilityIdentifier("store.tml.download.\(release.id)")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(release.name).fontWeight(.medium)
+                    releaseBadge(release.preview ? launcherText("Prerelease") : launcherText("Stable"),
+                                 color: release.preview ? .red : .green)
+                    Text(ByteCountFormatter.string(fromByteCount: release.size, countStyle: .file))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { releaseDownload(release) }
+                    VStack(alignment: .trailing, spacing: 6) { releaseDownload(release) }
+                }
             }.padding(.vertical,6)
         }
-        HStack{Button("Previous"){model.send("storeReleases",id:String(max(1,(state.releasePage ?? 1)-1)))}.disabled((state.releasePage ?? 1)<=1||state.loading==true);Text("Page \(state.releasePage ?? 1)");Button("Next"){model.send("storeReleases",id:String((state.releasePage ?? 1)+1))}.disabled(state.moreReleases==false||state.loading==true)}
+        HStack{Button(launcherText("Previous")){model.send("storeReleases",id:String(max(1,(state.releasePage ?? 1)-1)))}.disabled((state.releasePage ?? 1)<=1||state.loading==true);Text(launcherText("Page {value}", value: String(state.releasePage ?? 1)));Button(launcherText("Next")){model.send("storeReleases",id:String((state.releasePage ?? 1)+1))}.disabled(state.moreReleases==false||state.loading==true)}
+            .onAppear { knownReleaseEngines.formUnion((state.releases ?? []).compactMap(\.terrariaVersion)) }
+            .onChange(of: (state.releases ?? []).compactMap(\.terrariaVersion)) { versions in
+                knownReleaseEngines.formUnion(versions)
+            }
+    }
+
+    @ViewBuilder private var releaseFilters: some View {
+        Picker(launcherText("Terraria version"), selection: $releaseEngine) {
+            Text(launcherText("All versions")).tag("")
+            ForEach(knownReleaseEngines.sorted(by: { $0.compare($1, options: .numeric) == .orderedAscending }), id: \.self) { version in
+                Text(verbatim: version).tag(version)
+            }
+        }.accessibilityIdentifier("store.tml.filter.terraria")
+        Picker(launcherText("Release channel"), selection: $releaseChannel) {
+            Text(launcherText("All channels")).tag("")
+            Text(launcherText("Stable")).tag("stable")
+            Text(launcherText("Prerelease")).tag("prerelease")
+        }.accessibilityIdentifier("store.tml.filter.channel")
+    }
+
+    @ViewBuilder private func releaseDownload(_ release: PocketStoreRelease) -> some View {
+        let engine = release.terrariaVersion.map { launcherText("Terraria {value}", value: $0) }
+            ?? launcherText("Terraria engine unknown")
+        releaseBadge(engine, color: .secondary)
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityIdentifier("store.tml.engine.\(release.id)")
+        Button(launcherText("Download")) { model.send("storeInstallTml", id: release.id) }
+            .disabled(working)
+            .accessibilityIdentifier("store.tml.download.\(release.id)")
+    }
+
+    private func releaseBadge(_ title: String, color: Color) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(color.opacity(0.15), in: Capsule())
     }
 }

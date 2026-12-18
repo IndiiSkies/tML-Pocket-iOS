@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 namespace RotatingArtLauncher.Stores;
-internal sealed record TmlRelease(string Id,string Name,bool Preview,string Url,long Size,string Digest,string Version,bool Supported);
+internal sealed record TmlRelease(string Id,string Name,bool Preview,string Url,long Size,string Digest,string Version,bool Supported,string? TerrariaVersion = null);
 internal static class PocketTmlReleases
 {
     internal static readonly HttpClient Http=new(new SocketsHttpHandler{AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(20)}){Timeout=TimeSpan.FromMinutes(30)};
@@ -14,7 +14,15 @@ internal static class PocketTmlReleases
         var assets=item["assets"]?.AsArray();var asset=assets?.OfType<JsonObject>().FirstOrDefault(a=>a["name"]?.GetValue<string>()=="tModLoader.zip")??assets?.OfType<JsonObject>().FirstOrDefault(a=>a["name"]?.GetValue<string>()?.StartsWith("tModLoader.Mac.",StringComparison.Ordinal)==true&&a["name"]!.GetValue<string>().EndsWith(".zip",StringComparison.Ordinal));
         if(asset==null)return null;string url=asset["browser_download_url"]!.GetValue<string>();var uri=new Uri(url);
         if(uri.Scheme!="https"||uri.Host!="github.com"||!uri.AbsolutePath.StartsWith("/tModLoader/tModLoader/releases/download/",StringComparison.Ordinal))throw new IOException("Unexpected GitHub release asset URL.");
-        string version=Normalize(tag);return new(tag,item["name"]?.GetValue<string>()??tag,item["prerelease"]?.GetValue<bool>()??false,url,asset["size"]!.GetValue<long>(),asset["digest"]?.GetValue<string>()??"",version,Supported(version));
+        string version = Normalize(tag), name = item["name"]?.GetValue<string>() ?? tag;
+        var engine = Regex.Match(name, @"\A(1\.\d+\.\d+(?:\.\d+)?)-(?:refs/heads/|legacy\b)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        string? terrariaVersion = engine.Success ? engine.Groups[1].Value : version switch
+        {
+            "2022.9.47.57" or "2022.9.48.2" => "1.4.3",
+            _ when version.StartsWith("0.11.", StringComparison.Ordinal) => "1.3.5.3",
+            _ => null
+        };
+        return new(tag,name,item["prerelease"]?.GetValue<bool>()??false,url,asset["size"]!.GetValue<long>(),asset["digest"]?.GetValue<string>()??"",version,Supported(version),terrariaVersion);
     }
     internal static async Task<JsonNode> Json(string url,CancellationToken ct) {
         using var request=new HttpRequestMessage(HttpMethod.Get,url);request.Headers.UserAgent.ParseAdd("tModLoader-Preview-iOS/0.1.27");request.Headers.Accept.ParseAdd("application/vnd.github+json");

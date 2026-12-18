@@ -26,7 +26,7 @@ xcrun swiftc Native/Gameplay/PocketMobileGeometry.swift Native/Gameplay/PocketIn
 
 dotnet run --project scripts/test-gameplay-parity/inventory-bridge/InventoryBridge.csproj -c Release
 
-dotnet run --project scripts/test-gameplay-parity/touch-bridge/TouchBridge.csproj
+bash scripts/test-source-transport/check.sh
 
 dotnet run --project scripts/test-gameplay-parity/target-lock/TargetLock.csproj -c Release
 

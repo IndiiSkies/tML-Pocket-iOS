@@ -133,7 +133,9 @@ internal sealed class GameControls : IDisposable
             sourceControlPanel=PocketNativePanel.Pause(sourceView.Bounds,sourceView.Window?.RootViewController,command=>{
                 if(command is "source-ready" or "source-unavailable"){surface?.SetSourceOwnership(command=="source-ready");return true;}return false;
             },initialPage:"game",kind:"live-controls");
-            sourceView.AddSubview(sourceControlPanel);
+            sourceView.InsertSubviewBelow(sourceControlPanel, surface);
+            if (keyboardButton is not null) sourceView.BringSubviewToFront(keyboardButton);
+            foreach (var utility in utilityButtons) sourceView.BringSubviewToFront(utility);
         }
         var selectionRequest = PocketGameBridge.NativeSelectionRequested();
         if (selectionPanel is null && pausePanel is null && controlEditor is null && selectionRequest is not null && selectionRequest != failedSelection && CustomControls.IsPocket(profile.Get("ControlStyle")) && gameView is { } selectionView) {
@@ -181,8 +183,11 @@ internal sealed class GameControls : IDisposable
         var editing = controlEditor is not null || pausePanel is not null || selectionPanel is not null;
         // Keep menu pointer input alive, but draw no game controls over the
         // title/character/world menus. A real text field can still use its IME.
-        if (keyboardButton is not null) keyboardButton.Hidden = editing || ((activeScene == TouchScene.Menu || CustomControls.IsPocket(profile.Get("ControlStyle"))) && !textInputActive);
-        foreach (var utility in utilityButtons) utility.Hidden = editing || activeScene == TouchScene.Menu || CustomControls.IsPocket(profile.Get("ControlStyle"));
+        bool pocket = CustomControls.IsPocket(profile.Get("ControlStyle"));
+        if (keyboardButton is not null) keyboardButton.Hidden = editing || (activeScene == TouchScene.Menu && !textInputActive);
+        foreach (var utility in utilityButtons)
+            utility.Hidden = editing || activeScene == TouchScene.Menu ||
+                (pocket && utility.AccessibilityIdentifier != "touch-controls-editor");
     }
 
     private void AddKeyboardButton(UIView view)
@@ -207,6 +212,7 @@ internal sealed class GameControls : IDisposable
         ]);
         keyboardButton = button;
         var previous = button;
+        bool pocket = CustomControls.IsPocket(profile.Get("ControlStyle"));
         foreach (var (symbol, label, action) in new (string, string, Action)[]
         {
             ("cursorarrow.rays", "Toggle smart cursor", () => Pulse(profile.Get("SmartCursor", "Left Ctrl"))),
@@ -214,7 +220,10 @@ internal sealed class GameControls : IDisposable
             ("gearshape", "Edit custom controls", OpenControlEditor)
         })
         {
+            bool editor = symbol == "gearshape";
+            if (pocket && !editor) continue;
             var utility = UIButton.FromType(UIButtonType.System);
+            if (editor) utility.AccessibilityIdentifier = "touch-controls-editor";
             utility.TranslatesAutoresizingMaskIntoConstraints = false;
             utility.BackgroundColor = button.BackgroundColor; utility.Layer.CornerRadius = 12;
             utility.TintColor = UIColor.White; utility.AccessibilityLabel = label;
@@ -567,7 +576,7 @@ internal sealed class GameControls : IDisposable
         private bool controlsVisible = true;
         private bool sourceOwned;
         public void SetNativePointerMode(bool trackpad){ClearTouches();pointerMode=trackpad?"Trackpad":"Aim only";}
-        public void SetSourceOwnership(bool owned){if(sourceOwned==owned)return;ClearTouches();sourceOwned=owned;UpdateVisibility();}
+        public void SetSourceOwnership(bool owned){if(sourceOwned==owned)return;ClearTouches();sourceOwned=owned;UpdateVisibility();SetNeedsLayout();}
 
         private readonly record struct Contact(string Target, CGPoint Position, InventoryPress? Press = null);
         private bool pendingInventoryTap;
@@ -667,6 +676,17 @@ internal sealed class GameControls : IDisposable
                     widget.LayoutIfNeeded(); ControlAppearance.Apply(widget, item);
                 }
             }
+            if (sourceOwned)
+            {
+                var width = (nfloat)68;
+                var height = (nfloat)44;
+                for (var index = 0; index < 2; index++)
+                {
+                    var sizeX = width + (index == 1 ? 12 : 0);
+                    buttons[index].Frame = new CGRect(right - sizeX, inset.Top + Bounds.Height * 0.30 + index * (height + 6), sizeX, height);
+                    buttons[index].Layer.CornerRadius = 12;
+                }
+            }
             UpdateSticks();
         }
 
@@ -691,7 +711,15 @@ internal sealed class GameControls : IDisposable
 
         private void UpdateVisibility()
         {
-            if(sourceOwned){movement.Hidden=aim.Hidden=aimMode.Hidden=pause.Hidden=true;foreach(var button in buttons)button.Hidden=true;foreach(var button in customButtons.Values)button.Hidden=true;return;}
+            if (sourceOwned)
+            {
+                movement.Hidden = aim.Hidden = aimMode.Hidden = pause.Hidden = true;
+                for (var index = 0; index < buttons.Length; index++)
+                    buttons[index].Hidden = index >= 2 || !controlsVisible ||
+                        scene is not (TouchScene.Gameplay or TouchScene.Inventory) || bindings[ActionIds[index]] == 0;
+                foreach (var button in customButtons.Values) button.Hidden = true;
+                return;
+            }
             movement.Hidden = !controlsVisible || (!Gameplay && !InventoryEnabled(MoveStick)) || Removed(MoveStick);
             aim.Hidden = !controlsVisible || (!Gameplay && !InventoryEnabled(AimStick)) || !twinStick || Removed(AimStick);
             aimMode.Hidden = !controlsVisible || !twinStick || Removed(AimMode) || (!Gameplay && !InventoryEnabled(AimMode));
@@ -775,7 +803,7 @@ internal sealed class GameControls : IDisposable
             var touches = uievent.AllTouches?.ToArray<UITouch>();
             if (touches is { Length: > 0 } && touches.All(touch => !IsDirectTouch(touch)))
                 return null;
-            return PointInside(point, uievent) ? this : null;
+            return PointInside(point, uievent) && (!sourceOwned || TargetAt(point) is not null) ? this : null;
         }
 
         private static bool IsDirectTouch(UITouch touch) =>
@@ -826,6 +854,7 @@ internal sealed class GameControls : IDisposable
             for (var index = 0; index < buttons.Length; index++)
                 if (!buttons[index].Hidden && buttons[index].Frame.Contains(point))
                     return ActionIds[index];
+            if (sourceOwned) return null;
             var location = renderView.ConvertPointFromView(point, this);
             var bounds = renderView.Bounds;
             if (!bounds.Contains(location))
@@ -1032,7 +1061,7 @@ internal sealed class GameControls : IDisposable
                     }
                     continue;
                 }
-                if (customBindings.TryGetValue(contact.Target, out var chord))
+                if (!sourceOwned && customBindings.TryGetValue(contact.Target, out var chord))
                 {
                     result.UnionWith(chord);
                     continue;

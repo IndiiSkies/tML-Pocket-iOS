@@ -86,3 +86,10 @@ ownership, embedded-font cases; existing legacy vanilla helper tests; managed
 hook regression and image-cache regression; ios-arm64 compilation. Candidate
 still requires physical measurement and successful world entry. Compiler tracing
 remains off; memory sampling remains available through --ral-memory-trace.
+
+ReLogic XNB compatibility: its InternalContentManager calls ReadAsset with the
+placeholder name XnaAsset and reuses a private stream. Modern streaming captures
+the FileStream filename and reopens it independently through the original FNA
+XNB decoder at the recorded texture payload offset. Unknown non-file streams
+fall back before consuming bytes. A regression test closes the original stream
+before upload and verifies the embedded payload is still decoded correctly.

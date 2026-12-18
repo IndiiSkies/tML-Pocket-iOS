@@ -22,8 +22,12 @@ internal sealed class PocketInstallRepository(string documents,string bundle)
         Directory.CreateDirectory(Root);string id=GameInstallFiles.Id("steam/"+branch+"/"+build),stage=Path.Combine(Root,".steam-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(stage);
         try {
             await GameInstallFiles.Extract(archive,stage,ct);
-            string exe=Path.Combine(stage,"Terraria.exe");if(!File.Exists(exe)||!Directory.Exists(Path.Combine(stage,"Content/Images")))throw new IOException("Steam download is missing the macOS Terraria executable or images.");
-            string version=GameInstallFiles.Version(exe);bool ready=GameInstallFiles.Hash(exe).Equals("bb3bc934282f14c5fb53c1c97565784eaca29a6f97a692b984163a2cb5ab85ba",StringComparison.Ordinal);
+            string exe=Path.Combine(stage,"Terraria.exe");if(!File.Exists(exe)||!Directory.Exists(Path.Combine(stage,"Content/Images")))throw new IOException("Steam download is missing the Terraria executable or images.");
+            // The download already checks the branch's published manifest IDs and file hashes.
+            // Steam branch names and managed assembly versions can use different version numbers.
+            string assemblyVersion = GameInstallFiles.Version(exe);
+            string version = StoreFiles.ReadPackageVersion(stage) ?? assemblyVersion;
+            bool ready=GameInstallFiles.Hash(exe).Equals("bb3bc934282f14c5fb53c1c97565784eaca29a6f97a692b984163a2cb5ab85ba",StringComparison.Ordinal);
             if(ready)PrepareFiles(stage,stage,new[]{"FNA.dll","LegacyTextureStreaming.dll"});
             var meta=new JsonObject{["id"]=id,["kind"]="terraria",["name"]="Terraria "+version,["version"]=version,["source"]="steam",["branch"]=branch,["build"]=build,["steamVerified"]=true,["ready"]=ready,["compatibility"]=ready?"iOS runtime adapter available":"Installed as Terraria content. Standalone iOS execution needs a matching runtime adapter."};
             await File.WriteAllTextAsync(Path.Combine(stage,Metadata),meta.ToJsonString(),ct);ct.ThrowIfCancellationRequested();GameInstallFiles.Commit(stage,Path.Combine(Root,id));progress("Terraria installed. Choose Use to activate this version.",100);return id;
@@ -41,10 +45,20 @@ internal sealed class PocketInstallRepository(string documents,string bundle)
             if(!legacy&&PocketBridgePackages.LoaderVersion(candidate[0])!=release.Version)throw new IOException("Release tag does not match its tModLoader assembly version.");
             if(legacy) {
                 var terraria=Path.Combine(Games,"Terraria");
-                if(!Directory.Exists(Path.Combine(terraria,"Content/Images"))||!File.Exists(Path.Combine(terraria,"FNA.dll")))throw new IOException("Install and activate Terraria resources before preparing this legacy release.");
+                RotatingArtLauncher.TModLoaderCompatibility.RequireLegacyContent(terraria);
                 Directory.CreateDirectory(stage);
                 if(release.Version=="0.11.8.11")PrepareLegacyRuntime(candidate[0],stage);
-                else PortableTmlPreparation.PrepareLegacy(candidate[0],Path.Combine(terraria,"FNA.dll"),stage,Path.Combine(bundle,"Assets/Installation/Portable"),text=>progress(text,90),ct);
+                else {
+                    string fna = Path.Combine(terraria, "FNA.dll");
+                    if (!File.Exists(fna)) fna = Path.Combine(contentRoot, "FNA.dll");
+                    if (!File.Exists(fna)) throw new IOException("This legacy tModLoader release is missing its macOS FNA.dll.");
+                    try {
+                        PortableTmlPreparation.PrepareLegacy(candidate[0],fna,stage,Path.Combine(bundle,"Assets/Installation/Portable"),text=>progress(text,90),ct);
+                    } catch (InvalidOperationException error) {
+                        throw new IOException($"The iOS adapter could not match tModLoader {release.Id}. " +
+                            "Use v0.11.8.11 for the verified Terraria 1.3.5.3 runtime.", error);
+                    }
+                }
                 await GameInstallFiles.Copy(Path.Combine(terraria,"Content"),Path.Combine(stage,"Content"),ct);
                 if(Directory.Exists(Path.Combine(contentRoot,"Content")))await GameInstallFiles.Copy(Path.Combine(contentRoot,"Content"),Path.Combine(stage,"Content"),ct);
                 if(release.Version!="0.11.8.11") {
@@ -56,12 +70,17 @@ internal sealed class PocketInstallRepository(string documents,string bundle)
             } else {
                 await GameInstallFiles.Copy(contentRoot,stage,ct);
                 if(!legacy) {
-                    var terraria=Path.Combine(Games,"Terraria");if(!Directory.Exists(Path.Combine(terraria,"Content/Images")))throw new IOException("Install and activate Terraria from Steam (or import it) before preparing this tML version.");
+                    var terraria=Path.Combine(Games,"Terraria");RotatingArtLauncher.TModLoaderCompatibility.RequireModernContent(terraria);
                     if(release.Version=="2026.3.3.0")PrepareFiles(stage,terraria,null);
                     else {
                         var prepared=stage+".prepared";
                         try {
-                            PortableTmlPreparation.Prepare(stage,terraria,prepared,Path.Combine(bundle,"Assets/Installation/Portable"),text=>progress(text,90),ct);
+                            string? preparedFna = null;
+                            if (!File.Exists(Path.Combine(terraria, "FNA.dll"))) {
+                                PrepareFiles(stage,terraria,new[]{"FNA.dll"});
+                                preparedFna = Path.Combine(stage, "FNA.dll");
+                            }
+                            PortableTmlPreparation.Prepare(stage,terraria,prepared,Path.Combine(bundle,"Assets/Installation/Portable"),text=>progress(text,90),ct,preparedFna);
                             foreach(var file in Directory.EnumerateFiles(prepared))File.Copy(file,Path.Combine(stage,Path.GetFileName(file)),true);
                             string template=PocketBridgePackages.Select(bundle,GameInstallFiles.Version(Path.Combine(stage,"tModLoader.dll")).StartsWith("1.4.3.",StringComparison.Ordinal)?"2022.9.48.2":"2026.3.3.0");
                             PortableBridge.Prepare(template,stage,release.Version,Path.Combine(stage,".pocket-PocketUIBridge.tmod"));

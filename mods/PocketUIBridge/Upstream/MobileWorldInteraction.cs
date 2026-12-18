@@ -19,6 +19,7 @@ internal static partial class MobileWorldInteraction
 	private static bool stickRightWasDown, suppressStickLeft;
 	private static int aimOnlyFinger = NoContact;
 	private static bool aimOnlyTouchHeld;
+	internal static bool AimPointerHeld => aimOnlyTouchHeld;
 	private static bool DirectRight => rightOnlyContact && OwnsWorldPress || MobileInventorySystem.WorldRightUseHeld;
 	private static bool GuardLeft => DirectRight || suppressTouchMouseTail || suppressStickLeft || machinePressHandled;
 
@@ -106,7 +107,10 @@ internal static partial class MobileWorldInteraction
 			tilePending = directToolPress = rightOnlyContact = worldAltUse = false;
 			bool heldAimFinger = false;
 			foreach (var touch in MobileJoystickInput.ActiveContacts) {
-				if (touch.Id == aimOnlyFinger) heldAimFinger |= !touch.IsReleased;
+				if (touch.Id == aimOnlyFinger && !touch.IsReleased) {
+                    heldAimFinger = true;
+                    MobileJoystickInput.ParkAimOnlyCursor(touch.Position);
+                }
 				if (touch.State != TouchLocationState.Pressed || MobileJoystickInput.ContactBelongsToControl(touch)
 					|| MobileInventorySystem.OwnsContact(touch.Id) || MobileInventorySystem.BlocksControl(touch.Position)
 					|| MobileChatSystem.BlocksControl(touch.Position) || OverUi(touch.Position)) continue;

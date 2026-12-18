@@ -6,6 +6,14 @@ using Mono.Cecil.Cil;
 using MonoMod.Cil;
 using MonoMod.Utils;
 using PocketRuntime;
+if(args.Length==2&&args[0]=="--verify-erased-engine"){
+ using var a=AssemblyDefinition.ReadAssembly(args[1]);int count=PortableBridge.RepairModernErasedHookArguments(a.MainModule);
+ var methods=a.MainModule.GetType("Terraria.ID.SoundID").Methods.Where(m=>m.Name=="CreateTrackable"&&m.Parameters.Any(p=>p.ParameterType.Name=="SoundStyleDefaults")).ToArray();
+ if(methods.Length!=2||methods.Any(m=>!m.Body.Instructions.Any(i=>i.OpCode==OpCodes.Box&&i.Operand is TypeReference t&&t.Name=="SoundStyleDefaults")))throw new Exception("SoundID erased struct conversion missing");
+ if(PortableBridge.RepairModernErasedHookArguments(a.MainModule)!=0)throw new Exception("Engine repair is not idempotent");
+ Console.WriteLine($"PASS actual engine: {count} erased argument conversions, both SoundID overloads boxed, idempotent repair");return;
+}
+if(args.Length==1&&args[0]=="--erased-hooks"){ErasedHookRegression.Run();return;}
 if(args.Length==4&&args[0]=="--library"){var libraryBytes=File.ReadAllBytes(args[1]);var timer=System.Diagnostics.Stopwatch.StartNew();var prepared=PortableBridge.PrepareIlAssembly(libraryBytes,args[2]);File.WriteAllBytes(args[3],prepared);Console.WriteLine($"PASS prepared library {libraryBytes.Length} -> {prepared.Length} bytes in {timer.Elapsed}");return;}
 if(args.Length==2&&args[0]=="--references"){using var a=AssemblyDefinition.ReadAssembly(args[1]);foreach(var r in a.MainModule.AssemblyReferences)Console.WriteLine(r.FullName);foreach(var t in a.MainModule.GetTypes())foreach(var m in t.Methods.Where(m=>m.HasBody))foreach(var ins in m.Body.Instructions)if(ins.Operand is MethodReference called&&(called.DeclaringType.Scope.Name.Contains("CodeAnalysis")||called.DeclaringType.FullName.Contains("Assembly")||called.Name.Contains("GetTypes")))Console.WriteLine(m.FullName+" -> "+called.FullName);return;}
 if(args.Length==2&&args[0]=="--verify-worldgen"){using var a=AssemblyDefinition.ReadAssembly(args[1]);var t=a.MainModule.GetType("Terraria.WorldGen");var wrappers=t.Methods.Where(m=>m.Name=="SpreadGrass"&&m.HasBody).ToArray();if(!wrappers.Any(m=>m.Body.Instructions.Any(i=>i.OpCode==OpCodes.Tail&&i.Next?.Operand is MethodReference called&&called.Name=="<RALOriginal>SpreadGrass")))throw new Exception("SpreadGrass forwarding frame not eliminated");if(!t.Methods.Where(m=>m.Name=="<RALOriginal>SpreadGrass").Any(m=>m.Body.Instructions.Any(i=>i.Operand is MethodReference called&&called.Name=="SpreadGrass")))throw new Exception("Recursive hook entry bypassed");if(!t.Methods.Where(m=>m.HasBody).Any(m=>m.Body.Instructions.Any(i=>i.Operand is MethodReference called&&called.Name=="StartWorldGeneration")))throw new Exception("Worldgen worker missing");var accessors=t.Methods.Where(m=>m.Name=="<RALOriginal>SpreadGrass").SelectMany(m=>m.Body.Instructions).Select(i=>i.Operand).OfType<MethodReference>().Where(m=>m.DeclaringType.FullName is "Terraria.Tile" or "Terraria.Tilemap").Select(m=>a.MainModule.GetType(m.DeclaringType.FullName).Methods.Single(x=>x.FullName==m.FullName)).Distinct().ToArray();if(accessors.Length==0||accessors.Any(m=>(m.ImplAttributes&Mono.Cecil.MethodImplAttributes.NoInlining)==0))throw new Exception("Recursive terrain accessors lack inline barriers");Console.WriteLine("PASS actual game SpreadGrass tail forwarding, recursive hook entry, accessor barriers and worldgen worker");return;}
@@ -68,6 +76,34 @@ using(var expandedImage=AssemblyDefinition.ReadAssembly(input)){
  var openBox=expanded.GetType("ILFixture.Box`1")!.GetMethod("Compute")!;ManagedILHooks.Modify(openBox,first);var longBox=expanded.GetType("ILFixture.Box`1")!.MakeGenericType(typeof(long));var future=longBox.GetMethod("Compute")!.MakeGenericMethod(typeof(double));if((int)future.Invoke(Activator.CreateInstance(longBox),[1L,1d,2])! !=31)throw new Exception("Future generic declaring type not hooked");ManagedILHooks.Unmodify(openBox,first);
  var counter=expanded.GetType("ILFixture.Counter")!;var counterCtor=counter.GetConstructor([typeof(int)])!;ManagedILHooks.Modify(counterCtor,first);if(Number(counterCtor.Invoke([2]))!=31)throw new Exception("Struct constructor failed");ManagedILHooks.Unmodify(counterCtor,first);var instance=counterCtor.Invoke([2]);var increment=counter.GetMethod("Increment")!;ManagedILHooks.Modify(increment,first);if((int)increment.Invoke(instance,[2])! !=40)throw new Exception("Struct receiver failed");ManagedILHooks.Unmodify(increment,first);
  Console.WriteLine("PASS unprepared methods, class constructors, closed generic methods and generic declaring types");
+}
+// The mobile resolver can encounter a desktop binder whose method signature
+// references an assembly that is absent. Unrelated targets must still resolve.
+using (var brokenImage = AssemblyDefinition.CreateAssembly(
+    new AssemblyNameDefinition("UnavailableDesktopBinder", new Version(1, 0)), "UnavailableDesktopBinder", ModuleKind.Dll))
+{
+ var module = brokenImage.MainModule;
+ var missing = new AssemblyNameReference("UnavailableDesktopDrawing", new Version(1, 0));
+ module.AssemblyReferences.Add(missing);
+ var drawingType = new TypeReference("Desktop", "Drawing", module, missing);
+ var draw = new MethodReference("Encode", module.TypeSystem.Int32, drawingType);
+ var binder = new TypeDefinition("Desktop", "CaptureBinder", Mono.Cecil.TypeAttributes.Public, module.TypeSystem.Object);
+ var thunk = new MethodDefinition("Original", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, module.TypeSystem.Int32);
+ module.Types.Add(binder);
+ binder.Methods.Add(thunk);
+ thunk.Body.GetILProcessor().Emit(OpCodes.Call, draw);
+ thunk.Body.GetILProcessor().Emit(OpCodes.Ret);
+ using var brokenBytes = new MemoryStream();
+ brokenImage.Write(brokenBytes);
+ var broken = new ProbeContext().LoadFromStream(new MemoryStream(brokenBytes.ToArray()));
+ ManagedHookSlot.RegisterPrepared("On.Desktop.Drawing::Capture", broken.GetType("Desktop.CaptureBinder")!);
+ try
+ {
+  ManagedILHooks.Modify(fixture.GetMethod("Setup")!, first);
+  throw new Exception("Unprepared setup unexpectedly accepted");
+ }
+ catch (PlatformNotSupportedException error) when (error.Message.Contains("no prepared managed dispatcher")) { }
+ Console.WriteLine("PASS unrelated binders with unavailable desktop dependencies");
 }
 // Preserve the 1.3 warning-only fallback, including external targets.
 using(var legacyImage=AssemblyDefinition.ReadAssembly(input)){legacyImage.Name.Name="Terraria";legacyImage.Name.Version=new Version(1,3,5,3);using var legacyBytes=new MemoryStream();legacyImage.Write(legacyBytes);AssemblyLoadContext.Default.LoadFromStream(new MemoryStream(legacyBytes.ToArray()));}

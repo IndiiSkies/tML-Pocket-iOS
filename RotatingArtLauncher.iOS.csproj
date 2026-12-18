@@ -63,6 +63,25 @@
       <ForceLoad>true</ForceLoad>
     </NativeReference>
   </ItemGroup>
+  <PropertyGroup>
+    <DiscordSocialSdkRoot Condition="'$(DiscordSocialSdkRoot)' == '' And Exists('$(HOME)/Downloads/discord_social_sdk/include/discordpp.h')">$(HOME)/Downloads/discord_social_sdk</DiscordSocialSdkRoot>
+    <DiscordSlice Condition="'$(RuntimeIdentifier)' == 'ios-arm64'">ios-arm64</DiscordSlice>
+    <DiscordSlice Condition="'$(RuntimeIdentifier)' == 'iossimulator-arm64'">ios-arm64-simulator</DiscordSlice>
+    <DiscordFramework>$(DiscordSocialSdkRoot)/lib/release/discord_partner_sdk.xcframework/$(DiscordSlice)/discord_partner_sdk.framework</DiscordFramework>
+    <DiscordEnabled Condition="'$(DiscordSlice)' != '' And Exists('$(DiscordFramework)/discord_partner_sdk') And Exists('$(DiscordSocialSdkRoot)/include/discordpp.h')">true</DiscordEnabled>
+    <DefineConstants Condition="'$(DiscordEnabled)' == 'true'">$(DefineConstants);RAL_DISCORD</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(DiscordEnabled)' == 'true'">
+    <NativeReference Include="$(DiscordFramework)" Kind="Framework" SmartLink="false" />
+    <LinkerArgument Include="-Wl,-rpath,/usr/lib/swift" />
+    <NativeReference Include="$(NativeBuildDir)/libraldiscord.a" Kind="Static" ForceLoad="true" IsCxx="true" />
+    <BundleResource Include="$(DiscordSocialSdkRoot)/License-Notices.txt" LogicalName="Assets/Notices/DiscordSocialSDK.txt" />
+  </ItemGroup>
+  <Target Name="BuildDiscordPresence" BeforeTargets="ResolveNativeReferences" Condition="'$(DiscordEnabled)' == 'true'"
+          Inputs="Native/DiscordPresence.cpp;scripts/build-discord-ios.sh;$(DiscordSocialSdkRoot)/include/discordpp.h;$(DiscordSocialSdkRoot)/include/cdiscord.h"
+          Outputs="$(NativeBuildDir)/libraldiscord.a">
+    <Exec Command="bash &quot;$(MSBuildProjectDirectory)/scripts/build-discord-ios.sh&quot; &quot;$(DiscordSocialSdkRoot)&quot; &quot;$(RuntimeIdentifier)&quot; &quot;$(NativeBuildDir)/libraldiscord.a&quot;" />
+  </Target>
   <Target Name="PrepareWorkshopIos" BeforeTargets="ResolveAssemblyReferences" DependsOnTargets="ResolvePackageAssets"
           Inputs="$(NuGetPackageRoot)steamkit2/3.5.0/lib/net10.0/SteamKit2.dll;scripts/prepare-workshop/Program.cs;scripts/prepare-workshop/PrepareWorkshop.csproj"
           Outputs=".artifacts/workshop-ios/SteamKit2.dll">
@@ -76,7 +95,7 @@
   <ItemGroup><PocketGameplaySwift Include="Native/Gameplay/*.swift" /></ItemGroup>
   <Target Name="BuildSwiftLauncher" BeforeTargets="ResolveNativeReferences"
           Condition="'$(RuntimeIdentifier)' != ''"
-          Inputs="@(PocketGameplaySwift);Native/Launcher/PocketRadialGesture.swift;Native/Launcher/PocketRadialOverlay.swift;Native/Launcher/PocketDrawnArtwork.swift;Native/Launcher/PocketRawImage.swift;Native/Launcher/PocketTexturePack.swift;Native/Launcher/PocketTextureManifest.swift;Native/Launcher/PocketNativeEditor.swift;Native/Launcher/PocketControlLayers.swift;Native/Launcher/PocketControlSkin.swift;Native/Launcher/PocketWorkshopView.swift;Native/Launcher/LauncherModels.swift;Native/Launcher/LauncherBridge.swift;Native/Launcher/PocketAbout.swift;Native/Launcher/PocketAppearance.swift;Native/Launcher/CampfireSplash.swift;Native/Launcher/PocketLauncherView.swift;scripts/build-swift-launcher.sh"
+          Inputs="@(PocketGameplaySwift);Native/Launcher/PocketRadialGesture.swift;Native/Launcher/PocketRadialOverlay.swift;Native/Launcher/PocketDrawnArtwork.swift;Native/Launcher/PocketRawImage.swift;Native/Launcher/PocketTexturePack.swift;Native/Launcher/PocketTextureManifest.swift;Native/Launcher/PocketNativeEditor.swift;Native/Launcher/PocketControlLayers.swift;Native/Launcher/PocketControlSkin.swift;Native/Launcher/PocketWorkshopView.swift;Native/Launcher/LauncherModels.swift;Native/Launcher/LauncherBridge.swift;Native/Launcher/PocketAbout.swift;Native/Launcher/PocketAppearance.swift;Native/Launcher/CampfireSplash.swift;Native/Launcher/PocketLauncherView.swift;Native/Launcher/PocketLauncherLanguage.swift;PocketLauncherViewController.cs;scripts/generate-launcher-catalog.py;scripts/build-swift-launcher.sh"
           Outputs="$(NativeBuildDir)/PocketLauncher.framework/PocketLauncher">
     <Exec Command="bash &quot;$(MSBuildProjectDirectory)/scripts/build-swift-launcher.sh&quot; &quot;$(RuntimeIdentifier)&quot; &quot;$(NativeBuildDir)/PocketLauncher.framework&quot;" />
   </Target>

@@ -151,12 +151,12 @@ struct Device: Identifiable {
     @discardableResult func confirmStop() -> Bool {
         guard active else { return true }
         let alert = NSAlert()
-        alert.messageText = "Stop Preview and disconnect JIT?"
-        alert.informativeText = "This closes the iPhone app. Use Save & Exit in the game first to preserve your current progress. Keep the companion open while playing with development JIT."
+        alert.messageText = "Disconnect Dev JIT?"
+        alert.informativeText = "Use Save & Exit before disconnecting. TMLPocket can remain open, but launching another JIT game requires reconnecting."
         alert.addButton(withTitle: "Keep Connected")
-        alert.addButton(withTitle: "Stop Preview")
+        alert.addButton(withTitle: "Disconnect")
         if alert.runModal() == .alertSecondButtonReturn {
-            state = "stopping"; message = "Stopping Preview and disconnecting…"; command("stop"); return true
+            state = "stopping"; message = "Detaching the debugger…"; command("stop"); return true
         }
         return false
     }
@@ -239,7 +239,7 @@ struct ContentView: View {
             HStack {
                 Button("Enable Dev JIT") { model.enable() }.buttonStyle(.borderedProminent).disabled(!model.canEnable)
                 if model.state == "paused" { Button("Resume Test") { model.command("resume") } }
-                Button("Stop Preview & Disconnect") { model.confirmStop() }.disabled(!model.active || model.state == "stopping")
+                Button("Disconnect Dev JIT") { model.confirmStop() }.disabled(!model.active || model.state == "stopping")
                 Spacer()
             }
             VStack(alignment: .leading, spacing: 8) {

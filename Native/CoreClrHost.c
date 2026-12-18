@@ -9,6 +9,7 @@
 #include <mach/mach.h>
 #include <os/proc.h>
 #include "CoreClrMemoryBudget.h"
+#include "CoreClrMainProfile.h"
 
 // Change only validated IL data in a private COW mapping; never alter its file
 // or writable/executable native code. The JIT has not compiled this method yet.
@@ -141,16 +142,18 @@ static int initialize_runtime(const char* executable, const char* runtime, const
     snprintf(app_paths, sizeof(app_paths), "%s:%s", managed, app_root);
     const char* values[] = {assemblies, app_paths, runtime, managed, "false"};
     setenv("DOTNET_EnableWriteXorExecute", "1", 1);
-    // Compile each method once with full optimization. Keeping QuickJit code
-    // forever (with promotion disabled) makes game/update/audio loops too slow;
-    // tiered background compilation also duplicates code and raises peak memory.
-    setenv("DOTNET_TieredCompilation", "0", 1);
-    setenv("DOTNET_TC_QuickJit", "0", 1);
-    setenv("DOTNET_TC_QuickJitForLoops", "0", 1);
+    // First-use menu methods must not run the optimizing compiler on the UI
+    // thread for seconds. Tier 0 is quick, then call counting promotes hot
+    // methods on the runtime worker. Keep PGO off to bound profiling overhead.
+    // This host is used only by the optional modern CoreCLR route; the frozen
+    // legacy Mono runtime and its hooks are unaffected.
+    setenv("DOTNET_TieredCompilation", "1", 1);
+    setenv("DOTNET_TC_QuickJit", "1", 1);
+    setenv("DOTNET_TC_QuickJitForLoops", "1", 1);
     setenv("DOTNET_TieredPGO", "0", 1);
-    setenv("DOTNET_TC_CallCounting", "0", 1);
-    setenv("DOTNET_TC_OnStackReplacement", "0", 1);
-    fprintf(stderr, "RAL CoreCLR: single-pass optimized JIT (tiering disabled)\n");
+    setenv("DOTNET_TC_CallCounting", "1", 1);
+    setenv("DOTNET_TC_OnStackReplacement", "1", 1);
+    fprintf(stderr, "RAL CoreCLR: quick first-pass JIT with background hot-method optimization\n");
     setenv("DOTNET_ReadyToRun", "1", 1);
     setenv("DOTNET_PELoader_DisableMapping", "1", 1);
     int status = initialize(executable, "RAL.GameJit", 5, keys, values, &host, &domain);
@@ -184,7 +187,9 @@ int RAL_CoreClrGameRun(const char* executable, const char* runtime, const char* 
     snprintf(address, sizeof(address), "%llx", (unsigned long long)(uintptr_t)&callbacks);
     const char* arguments[] = {"--game", request, address};
     unsigned int result = 0;
+    ral_profile_main_start();
     status = execute(host, domain, 3, arguments, entry, &result);
+    ral_profile_main_stop();
     memset(&callbacks, 0, sizeof(callbacks));
     return status < 0 ? status : (int)result;
 }

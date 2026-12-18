@@ -23,15 +23,15 @@ internal static class CoreClrRuntime
     [DllImport("__Internal", EntryPoint = "RAL_CoreClrPause")] private static extern void Pause();
     [DllImport("__Internal", EntryPoint = "RAL_CoreClrHud")] private static extern void Hud(double top, double left, double bottom, double right, double width, double height);
 
-    internal static bool GameTestRequested => NSProcessInfo.ProcessInfo.Arguments.Contains("--ral-coreclr-game-test", StringComparer.Ordinal);
+    internal static bool GameTestRequested => Environment.GetEnvironmentVariable("RAL_CORECLR_GAME_TEST") == "1" || NSProcessInfo.ProcessInfo.Arguments.Contains("--ral-coreclr-game-test", StringComparer.Ordinal);
     // Checks the debugger's executable-memory authorization without starting CoreCLR.
     internal static bool IsJitEnabled => CanStart() == 1;
 
     internal static int Run(GameEntry game, GameControls controls, bool performance, bool hdr, GameSessionPolicy sessions)
     {
         Trace("entering JIT route for " + game.AssemblyPath);
-        if (!TModLoaderCompatibility.IsLegacy(game.AssemblyPath))
-            throw new NotSupportedException("JIT currently supports the prepared Legacy game. Select JITless for this game.");
+        if (!TModLoaderCompatibility.IsPrepared(game.AssemblyPath))
+            throw new NotSupportedException("JIT requires a prepared tModLoader installation.");
         if (CanStart() != 1)
             throw new InvalidOperationException("Connect the JIT debugger helper before playing with JIT, or select JITless in Controls.");
         PocketDiagnostics.Runtime("JIT","CoreCLR",null);

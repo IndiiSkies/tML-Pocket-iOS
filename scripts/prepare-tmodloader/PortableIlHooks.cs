@@ -83,7 +83,74 @@ public static partial class PortableBridge
                 if(instruction.OpCode==OpCodes.Call&&instruction.Operand is MethodReference called&&called.Name.StartsWith("<RALOriginal>",StringComparison.Ordinal)&&instruction.Next?.OpCode==OpCodes.Ret&&instruction.Previous?.OpCode!=OpCodes.Tail)
                     body.GetILProcessor().InsertBefore(instruction,Instruction.Create(OpCodes.Tail));
         }
+        if (game.Name.Name == "Terraria" && game.Name.Version is { Major: 1, Minor: 3 })
+        {
+            IsolateLegacyAudioLogging(game.MainModule);
+            ExposeLegacyTileDrawDependencies(game.MainModule);
+        }
+        Console.WriteLine("Prepared modern frame timing: "+AddModernFrameTiming(game.MainModule));
         Console.WriteLine("Prepared additional IL targets: "+PrepareIlTargets(game.MainModule));
         game.Write(Path.Combine(output,Path.GetFileName(gamePath)),new WriterParameters{DeterministicMvid=true});detours.Write(Path.Combine(output,"MonoMod.RuntimeDetour.dll"),new WriterParameters{DeterministicMvid=true});
     }
+
+    // Calamity clones this body outside Terraria's assembly. Mono on iOS
+    // enforces access to private and protected members in the generated body.
+    private static void ExposeLegacyTileDrawDependencies(ModuleDefinition module)
+    {
+        var main = module.GetType("Terraria.Main");
+        var draw = main?.Methods.SingleOrDefault(method => method.Name == "<RALOriginal>DrawTiles");
+        if (draw?.HasBody != true) return;
+
+        var references = draw.Body.Instructions.Select(instruction => instruction.Operand)
+            .OfType<MemberReference>().Where(reference => reference.DeclaringType?.FullName == main!.FullName)
+            .Select(reference => reference.FullName).ToHashSet(StringComparer.Ordinal);
+        string[] methods = ["GetTreeVariant", "DrawTileCracks", "LoadArmorHead", "LoadArmorLegs", "LoadArmorBody"];
+        foreach (var method in main!.Methods.Where(method => methods.Contains(method.Name) && references.Contains(method.FullName)))
+            method.IsPublic = true;
+        foreach (var field in main.Fields.Where(field => field.Name == "_tileFrameSeed" && references.Contains(field.FullName)))
+            field.IsPublic = true;
+        Console.WriteLine("Prepared Legacy draw-tile member access for generated IL hooks.");
+    }
+
+    // MonoMod copies UpdateAudio into a generated method. Keep the desktop
+    // log4net member references in the original game module and call a helper
+    // whose signature uses only framework types.
+    private static void IsolateLegacyAudioLogging(ModuleDefinition module)
+    {
+        var main = module.GetType("Terraria.Main");
+        var audio = main?.Methods.FirstOrDefault(method => method.Name == "<RALOriginal>UpdateAudio" && method.HasBody)
+            ?? main?.Methods.FirstOrDefault(method => method.Name == "UpdateAudio" && method.HasBody);
+        if (audio is null) return;
+
+        var logger = audio.Body.Instructions.FirstOrDefault(instruction =>
+            instruction.OpCode == OpCodes.Call && instruction.Operand is MethodReference getter &&
+            getter.DeclaringType.FullName == "Terraria.ModLoader.Logging" && getter.Name == "get_Terraria" &&
+            instruction.Next?.Operand is "Legacy audio playback failed" &&
+            (instruction.Next.Next?.OpCode.Code is Code.Ldloc or Code.Ldloc_S or Code.Ldloc_0 or Code.Ldloc_1 or Code.Ldloc_2 or Code.Ldloc_3) &&
+            instruction.Next.Next.Next?.Operand is MethodReference call &&
+            call.DeclaringType.FullName == "log4net.ILog" && call.Name == "Error");
+        if (logger is null) return;
+
+        var message = logger.Next;
+        var exception = message.Next;
+        var error = exception.Next;
+        var report = new MethodDefinition("<RALReportLegacyAudioFailure>",
+            MethodAttributes.Private | MethodAttributes.Static, module.TypeSystem.Void);
+        report.Parameters.Add(new ParameterDefinition("message", ParameterAttributes.None, module.TypeSystem.String));
+        report.Parameters.Add(new ParameterDefinition("exception", ParameterAttributes.None, module.ImportReference(typeof(Exception))));
+        main!.Methods.Add(report);
+        var il = report.Body.GetILProcessor();
+        il.Emit(OpCodes.Call, (MethodReference)logger.Operand);
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ldarg_1);
+        il.Emit(OpCodes.Callvirt, (MethodReference)error.Operand);
+        il.Emit(OpCodes.Ret);
+
+        logger.OpCode = OpCodes.Nop;
+        logger.Operand = null;
+        error.OpCode = OpCodes.Call;
+        error.Operand = report;
+        Console.WriteLine("Isolated Legacy audio logging from the IL hook body.");
+    }
+
 }

@@ -7,12 +7,12 @@ import subprocess
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--app', type=Path, default=root / '.artifacts/coreclr-release/bin/RotatingArtLauncher.iOS/release_ios-arm64/RotatingArtLauncher.iOS.app')
+parser.add_argument('--app', type=Path, default=root / '.artifacts/dev-jit-current/Payload/RotatingArtLauncher.iOS.app')
 parser.add_argument('--output', type=Path, default=root / '.artifacts/dev-jit-companion')
 args = parser.parse_args()
 source = args.app.resolve()
 info = plistlib.loads((source / 'Info.plist').read_bytes())
-if info.get('CFBundleIdentifier') != 'com.ralaunch.tmltest':
+if info.get('CFBundleIdentifier') not in {'com.ral.tmlpocketios', 'com.ralaunch.tmltest'}:
     raise SystemExit('Only the private Preview development app can be bundled.')
 output = args.output.resolve(); output.mkdir(parents=True, exist_ok=True)
 app = output / 'Preview Dev JIT.app'
@@ -38,6 +38,8 @@ for architecture in ['arm64', 'x86_64']:
                     str(root / 'dev-jit-companion/PreviewDevJIT.swift'), '-o', str(output / ('companion-' + architecture))], check=True)
 subprocess.run(['/usr/bin/lipo', '-create', str(output / 'companion-arm64'), str(output / 'companion-x86_64'),
                 '-output', str(macos / 'PreviewDevJIT')], check=True)
+# Finder metadata inherited from synchronized source folders is invalid in signed bundles.
+subprocess.run(['/usr/bin/xattr', '-cr', str(app)], check=True)
 subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(app)], check=True)
 subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(app)], check=True)
 archive = output / 'Preview-Dev-JIT-macOS.zip'

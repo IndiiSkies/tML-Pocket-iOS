@@ -7,7 +7,7 @@
       "loaderVersions": [
         "0.11.8.11"
       ],
-      "sha256": "c3df0504116eb2dff5ad7d0917915f977aef4084be6b1747a4f95607ec341778"
+      "sha256": "80d2086fbbf6ea8f147dcd9e326ce3d47c38cecf2f484834bfc244cf7972ac97"
     },
     {
       "file": "143/PocketUIBridge.tmod",
@@ -15,7 +15,7 @@
       "loaderVersions": [
         "2022.9.48.2"
       ],
-      "sha256": "fc82e3fbbe19fb8bd753239921b18411caf76431826e8542f45921b65423298e",
+      "sha256": "3205b41981e0d133d39e78a03e972bba6fdb1936357d2f948fd0c75d61283767",
       "portableSchema": 1
     },
     {
@@ -24,7 +24,7 @@
       "loaderVersions": [
         "2026.3.3.0"
       ],
-      "sha256": "7b7089e4b23e721306727aa5253f8cf4d5da241087e749c23b28fba138fbf317",
+      "sha256": "d65cd17584ccb73c3885f70db850fec6d7f9deb425950300b7c8196df1a7d99f",
       "runtimePatch": "2026.3.3.0/runtime.json"
     }
   ]

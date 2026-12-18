@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Reflection.Emit;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
@@ -58,17 +57,75 @@ public static partial class ManagedILHooks
         var unprepared=Unprepared(method);if(unprepared!=null){unprepared.Target=method;States[method]=unprepared;return unprepared;}
         var context=AssemblyLoadContext.GetLoadContext(method.Module.Assembly)!;
         var helper=context.LoadFromAssemblyName(new AssemblyName("LegacyTextureStreaming"));var type=helper.GetType("LegacyTextureStreaming.ManagedHookSlot",true)!;
-        var prepared=(IEnumerable)type.GetField("Prepared",Flags)!.GetValue(null)!;
-        foreach(var item in prepared){var pair=item.GetType();var key=(string)pair.GetProperty("Key")!.GetValue(item)!;var binder=(Type)pair.GetProperty("Value")!.GetValue(item)!;
-            var thunk=binder.GetMethod("Original",Flags);if(thunk==null)continue;
-            var body=thunk.GetMethodBody()?.GetILAsByteArray();if(body==null)continue;
-            MethodInfo? original=null;
-            // Original thunks contain only argument loads, a direct call and ret.
-            for(int i=0;i+4<body.Length;i++)if(body[i]==0x28){try{var candidate=thunk.Module.ResolveMethod(BitConverter.ToInt32(body,i+1)) as MethodInfo;if(candidate?.Name.StartsWith("<RALOriginal>",StringComparison.Ordinal)==true){original=candidate;break;}}catch(ArgumentException){}}
-            if(original==null||original.DeclaringType!=method.DeclaringType||original.Name!="<RALOriginal>"+method.Name||!original.GetParameters().Select(p=>p.ParameterType).SequenceEqual(method.GetParameters().Select(p=>p.ParameterType)))continue;
-            Invoke(binder.GetMethod("Initialize",Flags)!,null,[]);var slot=Invoke(type.GetMethod("For")!,null,[key])!;
-            var state=new State{Key=key,PassThrough=Transparent(binder.GetField("Callback",Flags)!.FieldType),Slot=slot,Baseline=(Delegate)type.GetField("original",Flags)!.GetValue(slot)!,Link=(Delegate)type.GetField("link",Flags)!.GetValue(slot)!,Publish=type.GetField("publish",Flags)!.GetValue(slot),Original=original};state.Target=method;States[method]=state;return state;
+        var prepared = (IReadOnlyDictionary<string, Type>)type.GetField("Prepared", Flags)!.GetValue(null)!;
+        var declaringType = method.DeclaringType;
+        var parameterTypes = method.GetParameters().Select(parameter => parameter.ParameterType).ToArray();
+        string? legacyKey = declaringType is null ? null :
+            $"On.{declaringType.FullName!.Replace('+', '/')}::{method.Name}";
+        string? modernKey = declaringType is null ? null :
+            $"{declaringType.Namespace}.On_{declaringType.Name}::{method.Name}";
+
+        State? state = null;
+        foreach (string? key in new[] { legacyKey, modernKey })
+        {
+            if (key is not null && prepared.TryGetValue(key, out var binder))
+                state = MatchBinder(key, binder);
+            if (state is not null) break;
         }
+
+        if (state is null)
+        {
+            // Older registries and overloaded HookGen aliases may use different keys.
+            foreach (var (key, binder) in prepared)
+            {
+                if (key == legacyKey || key == modernKey) continue;
+                state = MatchBinder(key, binder);
+                if (state is not null) break;
+            }
+        }
+        if (state is not null)
+        {
+            state.Target = method;
+            return States[method] = state;
+        }
+
+        State? MatchBinder(string key, Type binder)
+        {
+            var thunk = binder.GetMethod("Original", Flags);
+            var body = thunk?.GetMethodBody()?.GetILAsByteArray();
+            if (body is null) return null;
+            for (int i = 0; i + 4 < body.Length; i++)
+            {
+                if (body[i] != 0x28) continue;
+                MethodInfo? original;
+                try
+                {
+                    original = thunk!.Module.ResolveMethod(BitConverter.ToInt32(body, i + 1)) as MethodInfo;
+                    if (original is null || original.DeclaringType != declaringType || original.Name != "<RALOriginal>" + method.Name ||
+                        !original.GetParameters().Select(p => p.ParameterType).SequenceEqual(parameterTypes)) continue;
+                }
+                catch (Exception error) when (error is ArgumentException or TypeLoadException or FileNotFoundException)
+                {
+                    // An unrelated prepared wrapper can reference types absent on iOS.
+                    continue;
+                }
+
+                Invoke(binder.GetMethod("Initialize", Flags)!, null, []);
+                var slot = Invoke(type.GetMethod("For")!, null, [key])!;
+                return new State
+                {
+                    Key = key,
+                    PassThrough = Transparent(binder.GetField("Callback", Flags)!.FieldType),
+                    Slot = slot,
+                    Baseline = (Delegate)type.GetField("original", Flags)!.GetValue(slot)!,
+                    Link = (Delegate)type.GetField("link", Flags)!.GetValue(slot)!,
+                    Publish = type.GetField("publish", Flags)!.GetValue(slot),
+                    Original = original
+                };
+            }
+            return null;
+        }
+
         throw new PlatformNotSupportedException($"IL hook target has no prepared managed dispatcher: {method.DeclaringType?.FullName}.{method.Name}. The assembly was loaded without IL preparation; already-loaded framework, native and hook-infrastructure methods cannot be retrofitted under JITless.");
     }
     static Delegate Transparent(Type hookType)

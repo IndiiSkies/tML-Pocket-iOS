@@ -16,7 +16,7 @@ app = args.app.resolve()
 with (app / 'Info.plist').open('rb') as stream:
     info = plistlib.load(stream)
 bundle = info['CFBundleIdentifier']
-if bundle != 'com.ralaunch.tmltest':
+if bundle not in {'com.ral.tmlpocketios', 'com.ralaunch.tmltest'}:
     parser.error('This development helper only targets the private Preview bundle.')
 executable = app / info['CFBundleExecutable']
 helper = Path(__file__).resolve().with_name('coreclr_ios_jit.py')

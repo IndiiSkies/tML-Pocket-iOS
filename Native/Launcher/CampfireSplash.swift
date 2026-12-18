@@ -29,6 +29,7 @@ private struct CampfireSprite: UIViewRepresentable {
 }
 
 struct CampfireSplash: View {
+    @Environment(\.launcherText) private var launcherText
     let profile: String
     let message: String
     let motion: Bool
@@ -42,7 +43,7 @@ struct CampfireSplash: View {
             VStack(spacing: compact ? 8 : 12) {
                 HStack(spacing: 8) {
                     Text("tModLoader").font(.system(size: 12))
-                    Text("Mobile").font(.system(size: 10)).foregroundStyle(Color(red: 0.39, green: 0.46, blue: 0.49))
+                    Text(launcherText("Mobile")).font(.system(size: 10)).foregroundStyle(Color(red: 0.39, green: 0.46, blue: 0.49))
                     Spacer(minLength: 12)
                     if !profile.isEmpty { Text(profile).font(.system(size: 10)).lineLimit(1)
                         .padding(.horizontal, 9).padding(.vertical, 4)
@@ -56,10 +57,10 @@ struct CampfireSplash: View {
                     }.id(mediaRevision)
                         .frame(width: emblemSize, height: emblemSize)
                         .accessibilityHidden(true)
-                    Text("Getting ready")
+                    Text(launcherText("Getting ready"))
                         .font(.system(size: compact ? 18 : 25, weight: .medium)).tracking(0.6)
                         .foregroundStyle(Color(red: 0.90, green: 0.93, blue: 0.87))
-                    Text("Your world will be ready shortly.")
+                    Text(launcherText("Your world will be ready shortly."))
                         .font(.system(size: 12)).foregroundStyle(Color(red: 0.49, green: 0.56, blue: 0.56))
                 }
                 Spacer(minLength: 0)
@@ -67,16 +68,16 @@ struct CampfireSplash: View {
                     ProgressView().controlSize(.small).tint(Color(red: 0.73, green: 0.84, blue: 0.63))
                     Text(message).font(.system(size: 13)).multilineTextAlignment(.center)
                         .foregroundStyle(Color(red: 0.73, green: 0.78, blue: 0.75))
-                    Text("Your mods, characters, and worlds are preserved")
+                    Text(launcherText("Your mods, characters, and worlds are preserved"))
                         .font(.system(size: 10)).foregroundStyle(Color(red: 0.42, green: 0.51, blue: 0.52))
                 }.padding(.bottom, compact ? 0 : 16).accessibilityAddTraits(.updatesFrequently)
                 HStack {
                     HStack(spacing: 7) {
                         Circle().fill(Color(red: 0.60, green: 0.74, blue: 0.54)).frame(width: 4, height: 4)
-                        Text("Preparing game")
+                        Text(launcherText("Preparing game"))
                     }
                     Spacer()
-                    Text("Diagnostics available in launcher")
+                    Text(launcherText("Diagnostics available in launcher"))
                 }.font(.system(size: 11)).foregroundStyle(Color(red: 0.41, green: 0.51, blue: 0.51))
             }
             .padding(.horizontal, 22).padding(.vertical, 12)

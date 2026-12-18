@@ -355,24 +355,48 @@ internal sealed partial class SteamSession : IAuthenticator, IDisposable
         Directory.CreateDirectory(directory);
         try
         {
+            var available = BranchDepots(app, branch).ToArray();
+            if (app["depots"]["branches"][branch]["pwdrequired"].Value == "1" ||
+                available.Length == 0 ||
+                (manifests != null && (manifests.Count != available.Length ||
+                    available.Any(d => !manifests.TryGetValue(d.Id, out var id) || id != d.Manifest))))
+                throw new IOException("Steam's published manifests changed. Refresh Terraria versions and select the release again.");
+
+            var fetched = new Dictionary<uint, (uint Id, byte[] Key, DepotManifest Manifest)>();
             var selected = new List<(uint Id, byte[] Key, DepotManifest Manifest)>();
-            foreach (var depot in app["depots"].Children)
+            foreach (var platform in new[] { "macos", "linux", "windows" })
             {
-                if (!uint.TryParse(depot.Name, out var id)) continue;
-                var os = depot["config"]["oslist"].Value ?? "";
-                if (os.Length > 0 && !os.Split(',').Contains("macos")) continue;
-                if (!ulong.TryParse(depot["manifests"][branch]["gid"].Value, out var manifestId)) continue;
-                if(manifests?.TryGetValue(id,out var explicitManifest)==true)manifestId=explicitManifest;
-                ct.ThrowIfCancellationRequested();
-                progress($"Steam: reading depot manifest {id}", -1);
-                var key = await apps.GetDepotDecryptionKey(id, Terraria).ToTask().WaitAsync(ct);
-                if (key.Result != EResult.OK) throw new IOException($"Steam denied access to depot {id}: {key.Result}");
-                var code = await content.GetManifestRequestCode(id, Terraria, manifestId).WaitAsync(ct);
-                if (code == 0) throw new IOException("Steam did not authorize manifest access");
-                var manifest = await servers.FetchAsync(id,
-                    (server, auth) => cdn.DownloadManifestAsync(id, manifestId, code, server, key.DepotKey, cdnAuthToken: auth), ct);
-                selected.Add((id, key.DepotKey, manifest));
+                selected.Clear();
+                foreach (var depot in available.Where(d => d.Platforms.Length == 0 || d.Platforms.Contains(platform)))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (!fetched.TryGetValue(depot.Id, out var item))
+                    {
+                        progress($"Steam: reading depot {depot.Id}, manifest {depot.Manifest} ({branch})", -1);
+                        var key = await apps.GetDepotDecryptionKey(depot.Id, Terraria).ToTask().WaitAsync(ct);
+                        if (key.Result != EResult.OK)
+                            throw new IOException($"Steam denied access to depot {depot.Id}: {key.Result}");
+                        var code = await content.GetManifestRequestCode(depot.Id, Terraria, depot.Manifest, branch: branch).WaitAsync(ct);
+                        if (code == 0)
+                            throw new IOException($"Steam denied access to depot {depot.Id}, manifest {depot.Manifest}, on branch '{branch}'.");
+                        var manifest = await servers.FetchAsync(depot.Id,
+                            (server, auth) => cdn.DownloadManifestAsync(depot.Id, depot.Manifest, code, server, key.DepotKey, cdnAuthToken: auth), ct);
+                        item = (depot.Id, key.DepotKey, manifest);
+                        fetched.Add(depot.Id, item);
+                    }
+                    selected.Add(item);
+                }
+                var paths = selected.SelectMany(d => d.Manifest.Files!)
+                    .Where(f => f.LinkTarget is null or "" && !f.Flags.HasFlag(EDepotFileFlag.Directory))
+                    .Select(f => StoreFiles.GamePath(f.FileName)).OfType<string>()
+                    .ToHashSet(StringComparer.Ordinal);
+                if (paths.Contains("Terraria.exe") &&
+                    paths.Any(path => path.StartsWith("Content/Images/", StringComparison.Ordinal)))
+                    break;
+                selected.Clear();
             }
+            if (selected.Count == 0)
+                throw new IOException($"Steam branch '{branch}' has no complete Terraria package with an executable and Content/Images.");
             var files = selected.SelectMany(d => d.Manifest.Files!.Where(f => f.LinkTarget is null or "" &&
                 (StoreFiles.GamePath(f.FileName) != null || (StoreFiles.VersionProbePath(f.FileName) != null &&
                     f.TotalSize <= (f.FileName.Replace('\\', '/').EndsWith("/gameinfo", StringComparison.Ordinal) || f.FileName == "gameinfo" ? 20480UL : 64UL * 1024 * 1024))) &&

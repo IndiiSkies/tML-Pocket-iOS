@@ -312,8 +312,12 @@ internal static partial class MobileJoystickInput
 	private static readonly HashSet<string> lowerHudButtonIds = lowerHudActions
 		.Select(action => "button-" + action).ToHashSet(StringComparer.Ordinal);
 
-	internal static bool ShowOnInventoryOverlay(MobileControlButton button)
+	internal static bool IsTopHudButton(MobileControlButton button) =>
+        button.Action is MobileControlAction.Chat or MobileControlAction.Map or MobileControlAction.MapStyle or MobileControlAction.PerformanceDisplay;
+
+    internal static bool ShowOnInventoryOverlay(MobileControlButton button)
 	{
+		if (IsTopHudButton(button)) return true;
 		if (ControlsHidden) return false;
 		if (button.Id == null) return lowerHudActions.Contains(button.Action)
 			|| button.Action == MobileControlAction.Inventory && !MobileInventorySystem.Active;
@@ -323,6 +327,7 @@ internal static partial class MobileJoystickInput
 
 	internal static bool IsButtonAvailable(MobileControlButton button)
 	{
+		if (IsTopHudButton(button)) return true;
 		if (MobileKeyboardButton.IsDedicated(button)) return false; // Drawn and captured above menus as well as gameplay.
 		if (ControlsHidden && !IsControlVisibilityToggle(button)) return false;
 		if (InventoryGameplayControls) return ShowOnInventoryOverlay(button);
@@ -942,81 +947,61 @@ internal static partial class MobileJoystickInput
         triggers.JustReleased.KeyStatus[key] = false;
     }
 
+    internal static void ActivateTopHudButton(MobileControlAction action)
+    {
+        switch (action)
+        {
+            case MobileControlAction.PerformanceDisplay:
+                MobilePerformanceHud.Cycle();
+                SoundEngine.PlaySound(SoundID.MenuTick);
+                break;
+            case MobileControlAction.MapStyle:
+            case MobileControlAction.MapAlphaCycle:
+                if (Main.mapFullscreen) { Main.mapFullscreen = false; Main.mapStyle = 1; }
+                else Main.mapStyle = action == MobileControlAction.MapAlphaCycle
+                    ? (Main.mapStyle + 1) % 3 : Main.mapStyle == 1 ? 0 : 1;
+                SoundEngine.PlaySound(SoundID.MenuTick);
+                break;
+            case MobileControlAction.Map:
+                if (Main.mapFullscreen)
+                {
+                    Main.mapFullscreen = false;
+                    SoundEngine.PlaySound(SoundID.MenuClose);
+                }
+                else
+                {
+                    MobileChatSystem.Hide();
+                    var player = Main.LocalPlayer;
+                    player.TryOpeningFullscreenMap();
+                }
+                break;
+            case MobileControlAction.Chat:
+                MobileChatSystem.Toggle();
+                break;
+        }
+    }
+
 	private static void ApplyImmediateActions()
 	{
 		Player player = Main.LocalPlayer;
 		if (WasActionPressed(MobileControlAction.ShowKeyboard)) MobileTextInputSystem.ShowKeyboard();
 		if (WasActionPressed(MobileControlAction.TogglePointerMode)) TogglePointerMode();
-		if (WasActionPressed(MobileControlAction.PerformanceDisplay)) {
-			MobilePerformanceHud.Cycle();
-			SoundEngine.PlaySound(SoundID.MenuTick);
-		}
-
+        if (WasActionPressed(MobileControlAction.PerformanceDisplay)) ActivateTopHudButton(MobileControlAction.PerformanceDisplay);
 		if (WasActionPressed(MobileControlAction.Inventory)) {
 			player.ToggleInv();
 			if (Main.playerInventory && MobileInventorySystem.Enabled) MobileInventorySystem.OpenedFromControl();
 		}
 
-		if (WasActionPressed(MobileControlAction.MapStyle) || WasActionPressed(MobileControlAction.MapAlphaCycle)) {
-			if (Main.mapFullscreen) { Main.mapFullscreen = false; Main.mapStyle = 1; }
-			else Main.mapStyle = WasActionPressed(MobileControlAction.MapAlphaCycle)
-				? (Main.mapStyle + 1) % 3 : Main.mapStyle == 1 ? 0 : 1;
-			SoundEngine.PlaySound(SoundID.MenuTick);
-		}
-
-		if (WasActionPressed(MobileControlAction.Map)) {
-			if (Main.mapFullscreen) {
-				Main.mapFullscreen = false;
-				SoundEngine.PlaySound(SoundID.MenuClose);
-			}
-			else {
-				MobileChatSystem.Hide();
-				player.TryOpeningFullscreenMap();
-			}
-		}
-
-		if (WasActionPressed(MobileControlAction.Settings)) {
-			IngameOptions.Open();
-		}
-
-		if (WasActionPressed(MobileControlAction.ToggleGameControls)) {
-			MobileJoystickConfig.Instance.HideGameControls = !MobileJoystickConfig.Instance.HideGameControls;
-			if (MobileJoystickConfig.Instance.HideGameControls) {
-				JoystickVector = AttackKnobOffset = Vector2.Zero;
-				AttackHeld = AttackJustPressed = false;
-				MobileWorldInteraction.Reset();
-				ResetTouchAim();
-			}
-			ShowStatusText(MobileSettingsCatalog.Text(MobileJoystickConfig.Instance.HideGameControls ? "GameControlsHidden" : "GameControlsShown"));
-			SoundEngine.PlaySound(SoundID.MenuTick);
-		}
-
-		UpdateAimModeToggle(WasActionPressed(MobileControlAction.AimModeToggle));
-
-		if (WasActionPressed(MobileControlAction.TargetLockToggle)) {
-			TargetLockEnabled = !TargetLockEnabled;
-			LockOnHelper.ForceUsability = TargetLockEnabled;
-			if (TargetLockEnabled) {
-				LockOnHelper.Toggle();
-				ShowStatusText(MobileSettingsCatalog.Text("TargetLockEnabled"));
-			}
-			else {
-				LockOnHelper.Toggle(forceOff: true);
-				ShowStatusText(MobileSettingsCatalog.Text("TargetLockDisabled"));
-			}
-
-			SoundEngine.PlaySound(SoundID.MenuTick);
-		}
-
+        if (WasActionPressed(MobileControlAction.MapStyle)) ActivateTopHudButton(MobileControlAction.MapStyle);
+        else if (WasActionPressed(MobileControlAction.MapAlphaCycle)) ActivateTopHudButton(MobileControlAction.MapAlphaCycle);
+        if (WasActionPressed(MobileControlAction.Map)) ActivateTopHudButton(MobileControlAction.Map);
 		if (WasActionPressed(MobileControlAction.SmartCursor)) {
 			SmartCursorEnabled = !SmartCursorEnabled;
 			ShowStatusText(MobileSettingsCatalog.Text(SmartCursorEnabled ? "SmartCursorEnabled" : "SmartCursorDisabled"));
 			SoundEngine.PlaySound(SoundID.MenuTick);
 		}
 
-		if (WasActionPressed(MobileControlAction.Chat)) {
-			MobileChatSystem.Toggle();
-		}
+		if (WasActionPressed(MobileControlAction.Chat)) ActivateTopHudButton(MobileControlAction.Chat);
 
 		if (WasActionPressed(MobileControlAction.CycleUseProfile)) LockOnHelper.CycleUseModes();
 		if (WasActionPressed(MobileControlAction.Loadout1)) player.TrySwitchingLoadout(0);

@@ -17,6 +17,7 @@ internal sealed class PocketSnapshot
     public bool JitEnabled { get; init; }
     public string Runtime { get; init; } = "JITless";
     public string[] RuntimeModes { get; init; } = ["JITless"];
+    public string DiscordPresence { get; init; } = "Unavailable";
     public string RuntimeNote { get; init; } = "";
     public string ModsError { get; init; } = "";
     public PocketMod[] Mods { get; init; } = [];

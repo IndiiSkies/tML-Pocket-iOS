@@ -29,6 +29,7 @@ struct PocketLicenseDocument: Identifiable {
 }
 
 struct PocketLicenseContents: View {
+    @Environment(\.launcherText) private var launcherText
     let name: String
     let version: String
     private let documents = PocketLicenseDocument.bundled
@@ -37,8 +38,8 @@ struct PocketLicenseContents: View {
         VStack(alignment: .leading, spacing: 18) {
             Text(name).font(.title2.bold())
             Text("iOS · \(version)").foregroundStyle(.secondary)
-            Text("This iOS port retains the project’s GPLv3 license. The following texts are included with this launcher and remain available without a network connection.")
-            Text("Project license and bundled notices").font(.headline)
+            Text(launcherText("This iOS port retains the project’s GPLv3 license. The following texts are included with this launcher and remain available without a network connection."))
+            Text(launcherText("Project license and bundled notices")).font(.headline)
             ForEach(documents) { document in
                 NavigationLink {
                     ScrollView {
@@ -66,10 +67,11 @@ public func launcherLicensesCreate() -> UnsafeMutableRawPointer {
         let name=Bundle.main.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String ?? "TMLPocket"
         let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
         let build=Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? ""
+        let launcherText = LauncherText.cachedSelection()
         let controller=UIHostingController(rootView:NavigationStack {
             ScrollView {PocketLicenseContents(name:name,version:"\(version) / build \(build)").padding(24)}
-                .navigationTitle("About & licenses").navigationBarTitleDisplayMode(.inline)
-        })
+                .navigationTitle(launcherText("About & licenses")).navigationBarTitleDisplayMode(.inline)
+        }.environment(\.launcherText, launcherText))
         return UInt(bitPattern: Unmanaged.passRetained(controller).toOpaque())
     }
     return UnsafeMutableRawPointer(bitPattern: address)!
