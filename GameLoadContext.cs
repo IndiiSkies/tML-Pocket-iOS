@@ -65,8 +65,13 @@ internal sealed class GameLoadContext(string directory, bool terrariaCompatibili
         // Desktop tML installs an AppDomain-wide resolver that assumes exactly
         // one copy of each game library exists. The launcher owns resolution
         // across engine sessions and has already preloaded the selected files.
-        if(ilPreparer!=null&&File.Exists(Path.Combine(directory,".pocket-il-hooks.json")))
-            LoadFromAssemblyName(new AssemblyName("ManagedILHooks")).GetType("PocketRuntime.ManagedILHooks",true)!.GetProperty("AssemblyPreparer")!.SetValue(null,ilPreparer);
+        if (ilPreparer is not null && File.Exists(Path.Combine(directory, ".pocket-il-hooks.json")))
+        {
+            Func<byte[], byte[]> prepareMod = bytes =>
+                GamePreparedImages.PrepareMod(directory, imageScope, ilPreparationVersion ?? "1", bytes, ilPreparer);
+            LoadFromAssemblyName(new AssemblyName("ManagedILHooks")).GetType("PocketRuntime.ManagedILHooks", true)!
+                .GetProperty("AssemblyPreparer")!.SetValue(null, prepareMod);
+        }
         GameSharedDependencies.Bind(game);
         var type = game.GetType("Terraria.ModLoader.Core.AssemblyResolving");
         const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;

@@ -218,7 +218,7 @@ internal sealed partial class PocketLauncherViewController : UIViewController
         if (TModLoaderCompatibility.IsLauncherGame(game.AssemblyPath))
         {
             yield return Mode("Performance", "tModLoader performance mode", "runtime", "On", "On", "Off");
-            yield return Mode("TextureMemory", "Texture memory", "rendering", "Automatic", "Automatic", "Compress", "Full precision");
+            yield return Mode("TextureMemory", "Texture compression", "rendering", "Automatic", InputProfile.TextureMemoryModes);
             yield return Mode("HDR", "HDR lighting", "rendering", "Automatic", "Automatic", "Off");
         }
         foreach (var (id, label, fallback) in InputProfile.TouchBindings)

@@ -8,7 +8,7 @@ internal static class PocketIlRuntime
         if(!File.Exists(helper))throw new IOException("The managed IL hook runtime is missing from this launcher.");
         if(new FileInfo(marker).LinkTarget!=null||new FileInfo(marker+".pending").LinkTarget!=null)throw new IOException("IL hook manifests cannot be symbolic links.");
         bool modern=!TModLoaderCompatibility.IsLegacy(assembly);
-        int schema=modern?12:11;
+        const int schema=12;
         string fna=Path.Combine(root,"FNA.dll");
         string[] engines=modern?[Path.GetFileName(assembly),"MonoMod.RuntimeDetour.dll","FNA.dll"]:[Path.GetFileName(assembly),"MonoMod.RuntimeDetour.dll"];
         bool reuse=false;

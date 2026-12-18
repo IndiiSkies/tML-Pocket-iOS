@@ -22,6 +22,8 @@ internal sealed class GameControls : IDisposable
     private TouchSurface? surface;
     private uint desktopInputSerial;
     private UIView? gameView;
+    private bool homeGestureDeferred;
+    private string? previousHomeIndicatorHint;
     private UIButton? keyboardButton;
     private readonly List<UIButton> utilityButtons = [];
     private readonly HashSet<int> queuedPulses = [];
@@ -93,7 +95,13 @@ internal sealed class GameControls : IDisposable
             RemoveSurface();
             RemoveKeyboardButton();
             gameView = view;
-            if (profile.Get("Touch", "On") != "Off")
+            bool touchEnabled = profile.Get("Touch", "On") != "Off";
+            if (!homeGestureDeferred && touchEnabled)
+            {
+                previousHomeIndicatorHint = SdlInput.DeferHomeGesture();
+                homeGestureDeferred = true;
+            }
+            if (touchEnabled)
             {
                 desktopInputSerial = SdlInput.DesktopInputSerial();
                 SdlInput.ObserveDesktopInput(true);
@@ -183,11 +191,9 @@ internal sealed class GameControls : IDisposable
         var editing = controlEditor is not null || pausePanel is not null || selectionPanel is not null;
         // Keep menu pointer input alive, but draw no game controls over the
         // title/character/world menus. A real text field can still use its IME.
-        bool pocket = CustomControls.IsPocket(profile.Get("ControlStyle"));
         if (keyboardButton is not null) keyboardButton.Hidden = editing || (activeScene == TouchScene.Menu && !textInputActive);
         foreach (var utility in utilityButtons)
-            utility.Hidden = editing || activeScene == TouchScene.Menu ||
-                (pocket && utility.AccessibilityIdentifier != "touch-controls-editor");
+            utility.Hidden = editing || activeScene == TouchScene.Menu;
     }
 
     private void AddKeyboardButton(UIView view)
@@ -200,7 +206,6 @@ internal sealed class GameControls : IDisposable
         button.IsAccessibilityElement = true;
         if (OperatingSystem.IsIOSVersionAtLeast(17))
             view.KeyboardLayoutGuide.UsesBottomSafeArea = false;
-        button.TouchUpInside += ToggleKeyboard;
         view.AddSubview(button);
         keyboardLeading = button.LeadingAnchor.ConstraintEqualTo(view.LeadingAnchor, 14);
         NSLayoutConstraint.ActivateConstraints(
@@ -211,8 +216,35 @@ internal sealed class GameControls : IDisposable
             button.HeightAnchor.ConstraintEqualTo(KeyboardButtonHeight)
         ]);
         keyboardButton = button;
+        if (CustomControls.IsPocket(profile.Get("ControlStyle")))
+        {
+            button.Layer.CornerRadius = KeyboardButtonHeight / 2;
+            button.Layer.BorderWidth = 1;
+            button.Layer.BorderColor = UIColor.FromWhiteAlpha(1, 0.28f).CGColor;
+            button.AccessibilityLabel = "Pocket controls menu";
+            button.ShowsMenuAsPrimaryAction = true;
+
+            var logo = UIImage.FromBundle("Assets/PocketLauncher/pocket-launcher.png");
+            var badge = new UIImageView(logo ?? UIImage.GetSystemImage("gearshape"))
+            {
+                TranslatesAutoresizingMaskIntoConstraints = false,
+                ContentMode = UIViewContentMode.ScaleAspectFit,
+                UserInteractionEnabled = false
+            };
+            badge.Layer.CornerRadius = 11;
+            badge.ClipsToBounds = true;
+            button.AddSubview(badge);
+            NSLayoutConstraint.ActivateConstraints([
+                badge.CenterXAnchor.ConstraintEqualTo(button.CenterXAnchor),
+                badge.CenterYAnchor.ConstraintEqualTo(button.CenterYAnchor),
+                badge.WidthAnchor.ConstraintEqualTo(22),
+                badge.HeightAnchor.ConstraintEqualTo(22)]);
+            UpdateKeyboardButton();
+            return;
+        }
+
+        button.TouchUpInside += ToggleKeyboard;
         var previous = button;
-        bool pocket = CustomControls.IsPocket(profile.Get("ControlStyle"));
         foreach (var (symbol, label, action) in new (string, string, Action)[]
         {
             ("cursorarrow.rays", "Toggle smart cursor", () => Pulse(profile.Get("SmartCursor", "Left Ctrl"))),
@@ -221,7 +253,6 @@ internal sealed class GameControls : IDisposable
         })
         {
             bool editor = symbol == "gearshape";
-            if (pocket && !editor) continue;
             var utility = UIButton.FromType(UIButtonType.System);
             if (editor) utility.AccessibilityIdentifier = "touch-controls-editor";
             utility.TranslatesAutoresizingMaskIntoConstraints = false;
@@ -273,9 +304,19 @@ internal sealed class GameControls : IDisposable
     {
         if (keyboardButton is not { } button)
             return;
-        button.AccessibilityLabel = textInputActive ? "Hide Keyboard" : "Show Keyboard";
-        button.SetImage(UIImage.GetSystemImage(textInputActive ? "keyboard.chevron.compact.down" : "keyboard"),
-            UIControlState.Normal);
+        var keyboardTitle = textInputActive ? "Hide Keyboard" : "Show Keyboard";
+        var keyboardIcon = UIImage.GetSystemImage(textInputActive ? "keyboard.chevron.compact.down" : "keyboard");
+        if (button.ShowsMenuAsPrimaryAction)
+        {
+            button.Menu = UIMenu.Create([
+                UIAction.Create(keyboardTitle, keyboardIcon, null, _ => ToggleKeyboard(this, EventArgs.Empty)),
+                UIAction.Create("Edit control layout", UIImage.GetSystemImage("gearshape"), null, _ => OpenControlEditor())
+            ]);
+            return;
+        }
+
+        button.AccessibilityLabel = keyboardTitle;
+        button.SetImage(keyboardIcon, UIControlState.Normal);
     }
 
     private void UpdateTextInput()
@@ -537,6 +578,8 @@ internal sealed class GameControls : IDisposable
         pausePanel?.RemoveFromSuperview(); pausePanel?.Dispose(); pausePanel = null;
         pauseSnapshot?.RemoveFromSuperview(); pauseSnapshot?.Dispose(); pauseSnapshot = null;
         selectionPanel?.RemoveFromSuperview(); selectionPanel?.Dispose(); selectionPanel = null;
+        if (homeGestureDeferred)
+            SdlInput.RestoreHomeGesture(previousHomeIndicatorHint);
     }
 
     private sealed class TouchSurface : UIView
@@ -854,11 +897,22 @@ internal sealed class GameControls : IDisposable
             for (var index = 0; index < buttons.Length; index++)
                 if (!buttons[index].Hidden && buttons[index].Frame.Contains(point))
                     return ActionIds[index];
-            if (sourceOwned) return null;
+            // The source surface is inactive in stock menus. Keep the
+            // native mouse path available while it owns gameplay controls.
             var location = renderView.ConvertPointFromView(point, this);
             var bounds = renderView.Bounds;
             if (!bounds.Contains(location))
                 return null;
+            if (sourceOwned && scene == TouchScene.Inventory)
+            {
+                // The Swift gameplay surface deliberately leaves inventory
+                // hit regions to this overlay's existing inventory transport.
+                if (!PocketGameBridge.MobileInventoryActive()) return Pointer;
+                return PocketGameBridge.HitMobileInventory(
+                    (double)((location.X - bounds.X) / bounds.Width),
+                    (double)((location.Y - bounds.Y) / bounds.Height)) ? Pointer : null;
+            }
+            if (sourceOwned && scene != TouchScene.Menu) return null;
             // Keep the hotbar and top-row HUD tappable in Aim only mode.
             return twinStick && Gameplay && (location.Y - bounds.Y < bounds.Height * 0.14 ||
                 (CustomControls.IsPocket(inputProfile.Get("ControlStyle")) && PocketGameBridge.HitHotbar(

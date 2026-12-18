@@ -7,8 +7,28 @@
 #include <os/proc.h>
 #include <os/log.h>
 #include <TargetConditionals.h>
+#include <stdatomic.h>
 
 static SDL_AtomicInt memoryTraceEnabled;
+
+static _Atomic(Uint64) compressedTextureCount;
+static _Atomic(Uint64) compressedTextureBytes;
+
+bool RAL_ShouldCompressSampledTexture(void)
+{
+    const char *mode = SDL_GetHint("RAL_COMPRESS_TEXTURES");
+    if (mode && SDL_strcmp(mode, "pressure") == 0) {
+        // Called only for eligible texture allocations, outside the draw loop.
+        return os_proc_available_memory() < 768ULL * 1024 * 1024;
+    }
+    return SDL_GetHintBoolean("RAL_COMPRESS_TEXTURES", false);
+}
+
+void RAL_RecordCompressedTexture(Uint64 bytes)
+{
+    atomic_fetch_add_explicit(&compressedTextureCount, 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&compressedTextureBytes, bytes, memory_order_relaxed);
+}
 
 void RAL_LogMetalAllocation(const char *kind, Uint64 bytes, Uint32 width, Uint32 height, Uint32 flags)
 {
@@ -36,14 +56,16 @@ SDL_DECLSPEC void RAL_LogMemory(Uint64 managedLive, Uint64 managedAllocated, int
     static dispatch_once_t initialized;
     dispatch_once(&initialized, ^{ metal = MTLCreateSystemDefaultDevice(); });
     os_log_with_type(OS_LOG_DEFAULT, OS_LOG_TYPE_DEFAULT,
-        "RAL memory MiB: footprint=%{public}llu headroom=%{public}llu managed=%{public}llu managedAllocated=%{public}llu metal=%{public}llu compressed=%{public}llu fullGC=%{public}d",
+        "RAL memory MiB: footprint=%{public}llu headroom=%{public}llu managed=%{public}llu managedAllocated=%{public}llu metal=%{public}llu compressed=%{public}llu fullGC=%{public}d compressedTextureAllocations=%{public}llu compressedTextureAllocatedMiB=%{public}llu",
         (unsigned long long)(vm.phys_footprint >> 20),
         (unsigned long long)(os_proc_available_memory() >> 20),
         (unsigned long long)(managedLive >> 20),
         (unsigned long long)(managedAllocated >> 20),
         (unsigned long long)(metal.currentAllocatedSize >> 20),
         (unsigned long long)(vm.compressed >> 20),
-        fullCollections);
+        fullCollections,
+        (unsigned long long)atomic_load_explicit(&compressedTextureCount, memory_order_relaxed),
+        (unsigned long long)(atomic_load_explicit(&compressedTextureBytes, memory_order_relaxed) >> 20));
 }
 
 // Use SDL's input state as well as its event queue. FNA polls both.

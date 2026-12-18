@@ -7,7 +7,36 @@ namespace RotatingArtLauncher;
 // Port of upstream nativeStartGameLog's pipe capture; leaves signal handlers alone.
 internal sealed class PocketProcessCapture:IDisposable
 {
-    private readonly List<(int Target,int Original,int OriginalNonBlocking,Thread Worker)> pipes=[];
+    private sealed class Pipe(int target, int original, int originalNonBlocking)
+    {
+        private readonly object gate = new();
+        private bool closed;
+        internal int Target => target;
+        internal Thread Worker { get; set; } = null!;
+        internal void RestoreTarget() => dup2(original, target);
+
+        internal void Mirror(byte[] bytes, int count)
+        {
+            lock (gate)
+            {
+                // Console mirroring is best effort. The device reader may have detached.
+                if (!closed && count > 0) _ = write(original, bytes, (nuint)count);
+            }
+        }
+
+        internal void Close()
+        {
+            lock (gate)
+            {
+                if (closed) return;
+                closed = true;
+                SetNonBlocking(original, originalNonBlocking);
+                close(original);
+            }
+        }
+    }
+
+    private readonly List<Pipe> pipes = [];
     private readonly Action<string,string> append;
     private volatile bool stopping;
     private readonly TextWriter originalOut=Console.Out;
@@ -20,13 +49,6 @@ internal sealed class PocketProcessCapture:IDisposable
     // Use the runtime shim: direct variadic fcntl P/Invoke has a different arm64 ABI.
     [DllImport("libSystem.Native",EntryPoint="SystemNative_FcntlGetIsNonBlocking",SetLastError=true)]private static extern int GetNonBlocking(nint fd,out int value);
     [DllImport("libSystem.Native",EntryPoint="SystemNative_FcntlSetIsNonBlocking",SetLastError=true)]private static extern int SetNonBlocking(nint fd,int value);
-    private static void Mirror(int fd,byte[] bytes,int count)
-    {
-        // An inherited device console can stop draining after launch detaches.
-        // The diagnostic file is authoritative; console mirroring is best effort.
-        // Never wait for a console reader, including when its pipe is full.
-        if(count>0)_=write(fd,bytes,(nuint)count);
-    }
     [DllImport("libSystem.B.dylib")]private static extern nint write(int fd,byte[] bytes,nuint count);
     [DllImport("libSystem.B.dylib")]private static extern int poll(ref PollFd fd,nuint count,int milliseconds);
     [DllImport("libSystem.B.dylib")]private static extern int fflush(IntPtr stream);
@@ -53,6 +75,7 @@ internal sealed class PocketProcessCapture:IDisposable
             dup2(original,target);close(fds[0]);close(original);
             throw new IOException("Could not make console mirroring nonblocking.");
         }
+        var connection = new Pipe(target, original, originalNonBlocking);
         var worker=new Thread(()=> {
             try {
                 using var stream=new FileStream(new SafeFileHandle((IntPtr)fds[0],true),FileAccess.Read,4096,false);
@@ -65,17 +88,19 @@ internal sealed class PocketProcessCapture:IDisposable
                     var count=stream.Read(buffer,0,buffer.Length);if(count==0)break;
                     // Preserve the original console sink without writing back into the pipe.
                     var size=decoder.GetChars(buffer,0,count,chars,0,false);if(size>0)append(channel,new string(chars,0,size));
-                    Mirror(original,buffer,count);
+                    connection.Mirror(buffer,count);
                 }
             }catch(Exception e){append("diagnostics","Process log capture stopped: "+e.Message);}
         }){IsBackground=true,Name="Pocket diagnostic "+channel};
-        pipes.Add((target,original,originalNonBlocking,worker));worker.Start();
+        connection.Worker = worker;
+        pipes.Add(connection);
+        worker.Start();
     }
     private void Managed(int target,string channel,string value,TextWriter fallback)
     {
         if(stopping){fallback.Write(value);return;}
-        var original=pipes.First(p=>p.Target==target).Original;
-        var bytes=Encoding.UTF8.GetBytes(value);append(channel,value);Mirror(original,bytes,bytes.Length);
+        var connection = pipes.First(p => p.Target == target);
+        var bytes=Encoding.UTF8.GetBytes(value);append(channel,value);connection.Mirror(bytes,bytes.Length);
     }
     private sealed class CaptureWriter(Action<string> write):TextWriter
     {
@@ -88,9 +113,16 @@ internal sealed class PocketProcessCapture:IDisposable
     {
         if(stopping)return;
         Console.SetOut(originalOut);Console.SetError(originalError);fflush(IntPtr.Zero);
-        foreach(var p in pipes)dup2(p.Original,p.Target);
-        stopping=true;
-        foreach(var p in pipes){p.Worker.Join(1500);SetNonBlocking(p.Original,p.OriginalNonBlocking);close(p.Original);}
-        pipes.Clear();
+        foreach (var pipe in pipes) pipe.RestoreTarget();
+        stopping = true;
+        // Both readers share a deadline. A slow log write cannot consume the
+        // process-exit watchdog budget, and a late reader cannot reuse a closed fd.
+        long deadline = Environment.TickCount64 + 250;
+        foreach (var pipe in pipes)
+        {
+            int remaining = (int)Math.Max(0, deadline - Environment.TickCount64);
+            if (remaining > 0) pipe.Worker.Join(remaining);
+            pipe.Close();
+        }
     }
 }

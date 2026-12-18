@@ -48,6 +48,68 @@ internal static class GamePreparedImages
             Console.WriteLine("RAL: prepared managed IL dispatch for "+Path.GetFileNameWithoutExtension(name));return target;
         }
     }
+    internal static byte[] PrepareMod(string root, string runtime, string preparationVersion, byte[] source, Func<byte[], byte[]> prepare)
+    {
+        // The cache is disposable. If storage is unavailable or a record is
+        // corrupt, prepare from the original mod bytes as on a cold launch.
+        var version = System.Text.Encoding.UTF8.GetBytes($"{runtime}|{preparationVersion}|{Convert.ToHexString(SHA256.HashData(source))}");
+        string key = Convert.ToHexString(SHA256.HashData(version)).ToLowerInvariant();
+        string path = Path.Combine(root, ".pocket-il-mod-" + key + ".bin");
+        lock (Gate)
+        {
+            try
+            {
+                var record = new FileInfo(path);
+                if (record.LinkTarget is null && record.Exists && record.Length is > 32 and <= 128 * 1024 * 1024)
+                {
+                    using var stream = File.OpenRead(path);
+                    var expected = new byte[32];
+                    stream.ReadExactly(expected);
+                    var cached = new byte[checked((int)stream.Length - expected.Length)];
+                    stream.ReadExactly(cached);
+                    if (SHA256.HashData(cached).AsSpan().SequenceEqual(expected))
+                        return cached;
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+
+            var prepared = prepare(source);
+            if (prepared.Length <= 128 * 1024 * 1024 - 32)
+            {
+                string temp = path + ".pending-" + Guid.NewGuid().ToString("N");
+                try
+                {
+                    if (new FileInfo(path).LinkTarget is not null) return prepared;
+                    using (var output = new FileStream(temp, FileMode.CreateNew))
+                    {
+                        output.Write(SHA256.HashData(prepared));
+                        output.Write(prepared);
+                    }
+                    File.Move(temp, path, true);
+                    const long budget = 256L * 1024 * 1024;
+                    long retained = prepared.Length + 32L;
+                    foreach (var old in new DirectoryInfo(root).EnumerateFiles(".pocket-il-mod-*.bin")
+                                 .Where(file => file.FullName != path && file.LinkTarget is null)
+                                 .OrderByDescending(file => file.LastWriteTimeUtc))
+                    {
+                        retained += old.Length;
+                        if (retained > budget) old.Delete();
+                    }
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                finally
+                {
+                    try { File.Delete(temp); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+            return prepared;
+        }
+    }
+
     private static void Atomic(string target,byte[] bytes)
     {
         string temp=target+".pending-"+Guid.NewGuid().ToString("N");

@@ -103,6 +103,33 @@ internal static class PocketGameBridge
         try { var path = Path.Combine(root,"ui-inventory"); return File.GetLastWriteTimeUtc(path) > DateTime.UtcNow.AddSeconds(-2) && File.ReadAllText(path) == File.ReadAllText(Path.Combine(root,"ui-session")) + "|1"; }
         catch (IOException) { return false; } catch (UnauthorizedAccessException) { return false; }
     }
+    public static bool HitMobileInventory(double x, double y)
+    {
+        if (NativeUiRoot is not { } root) return false;
+        try
+        {
+            var path = Path.Combine(root, "ui-control-layout.json");
+            var file = new FileInfo(path);
+            if (!file.Exists || file.Length > 256 * 1024 ||
+                file.LastWriteTimeUtc < DateTime.UtcNow.AddSeconds(-2)) return false;
+            using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+            var layout = document.RootElement;
+            if (layout.GetProperty("session").GetString() != File.ReadAllText(Path.Combine(root, "ui-session")))
+                return false;
+            double px = x * layout.GetProperty("width").GetInt32();
+            double py = y * layout.GetProperty("height").GetInt32();
+            foreach (var region in layout.GetProperty("blocked").EnumerateArray())
+            {
+                double left = region.GetProperty("x").GetInt32(), top = region.GetProperty("y").GetInt32();
+                if (px >= left && py >= top && px < left + region.GetProperty("width").GetInt32() &&
+                    py < top + region.GetProperty("height").GetInt32()) return true;
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+            JsonException or InvalidOperationException or FormatException or KeyNotFoundException) { }
+        return false;
+    }
+
     private static long inventoryInputSequence;
     public static void InventoryPointer(string finger, string phase, double x, double y)
     {

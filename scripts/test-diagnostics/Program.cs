@@ -45,6 +45,32 @@ try {
   }
   var captured=string.Join("",output);Check(captured.Contains("managed-console-smoke")&&captured.Contains("native-stderr-smoke"),"Native and managed stdout/stderr captured");
   Check(ReferenceEquals(Console.Out,originalOut)&&ReferenceEquals(Console.Error,originalError),"Managed Console writers restored");
+  using var blockedReaders = new CountdownEvent(2);
+  using var releaseReaders = new ManualResetEventSlim();
+  using var returnedReaders = new CountdownEvent(2);
+  var slowCapture = new PocketProcessCapture((_, _) =>
+  {
+   blockedReaders.Signal();
+   releaseReaders.Wait();
+   returnedReaders.Signal();
+  });
+  try
+  {
+   var bytes = Encoding.UTF8.GetBytes("blocked-reader-test\n");
+   Native.write(1,bytes,(nuint)bytes.Length);
+   Native.write(2,bytes,(nuint)bytes.Length);
+   Check(blockedReaders.Wait(TimeSpan.FromSeconds(3)),"Both console readers entered the stalled append");
+   var elapsed = System.Diagnostics.Stopwatch.StartNew();
+   slowCapture.Dispose();
+   Check(elapsed.Elapsed < TimeSpan.FromSeconds(1),"Console readers share a bounded shutdown wait");
+   Check(ReferenceEquals(Console.Out,originalOut)&&ReferenceEquals(Console.Error,originalError),"Writers restored despite stalled readers");
+  }
+  finally
+  {
+   releaseReaders.Set();
+   slowCapture.Dispose();
+  }
+  Check(returnedReaders.Wait(TimeSpan.FromSeconds(3)),"Console readers can finish after capture disposal");
   Console.WriteLine("Original stdout restored");
  }
  Console.WriteLine("PASS diagnostics: managed errors, interruption recovery, normal exit, JIT/JITless, device metadata, bounded capture, ZIP allowlist, retention and native pipes");

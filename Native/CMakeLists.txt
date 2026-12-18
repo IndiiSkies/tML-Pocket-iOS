@@ -55,13 +55,11 @@ endif()
 # A15 and newer can store eligible sampled textures at reduced precision.
 # Keep render targets and small sprites on the normal Metal path.
 file(READ "${sdl_metal}" metal_source)
-if(NOT metal_source MATCHES "RAL_COMPRESS_TEXTURES")
+if(NOT metal_source MATCHES "RAL_ShouldCompressSampledTexture")
     set(texture_creation "    texture = [renderer->device newTextureWithDescriptor:textureDescriptor];")
-    string(FIND "${metal_source}" "${texture_creation}" texture_creation_index)
-    if(texture_creation_index EQUAL -1)
-        message(FATAL_ERROR "SDL Metal texture creation changed")
-    endif()
-    string(REPLACE "${texture_creation}" [=[#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
+    # The dependency checkout can already contain the previous generated patch.
+    if(metal_source MATCHES "RAL_COMPRESS_TEXTURES")
+        set(texture_creation [=[#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
     if (SDL_GetHintBoolean("RAL_COMPRESS_TEXTURES", false) &&
         createinfo->type == SDL_GPU_TEXTURETYPE_2D &&
         createinfo->usage == SDL_GPU_TEXTUREUSAGE_SAMPLER &&
@@ -74,6 +72,32 @@ if(NOT metal_source MATCHES "RAL_COMPRESS_TEXTURES")
     texture = [renderer->device newTextureWithDescriptor:textureDescriptor];
 #if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
     if (!texture && textureDescriptor.compressionType == MTLTextureCompressionTypeLossy) {
+        textureDescriptor.compressionType = MTLTextureCompressionTypeLossless;
+        texture = [renderer->device newTextureWithDescriptor:textureDescriptor];
+    }
+#endif]=])
+    endif()
+    string(FIND "${metal_source}" "${texture_creation}" texture_creation_index)
+    if(texture_creation_index EQUAL -1)
+        message(FATAL_ERROR "SDL Metal texture creation changed")
+    endif()
+    string(REPLACE "${texture_creation}" [=[#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
+    extern bool RAL_ShouldCompressSampledTexture(void);
+    extern void RAL_RecordCompressedTexture(Uint64);
+    if (createinfo->type == SDL_GPU_TEXTURETYPE_2D &&
+        createinfo->usage == SDL_GPU_TEXTUREUSAGE_SAMPLER &&
+        textureDescriptor.pixelFormat == MTLPixelFormatRGBA8Unorm &&
+        (Uint64)createinfo->width * createinfo->height >= 16384 &&
+        [renderer->device supportsFamily:MTLGPUFamilyApple8] &&
+        RAL_ShouldCompressSampledTexture()) {
+        textureDescriptor.compressionType = MTLTextureCompressionTypeLossy;
+    }
+#endif
+    texture = [renderer->device newTextureWithDescriptor:textureDescriptor];
+#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
+    if (texture && textureDescriptor.compressionType == MTLTextureCompressionTypeLossy) {
+        RAL_RecordCompressedTexture(texture.allocatedSize);
+    } else if (!texture && textureDescriptor.compressionType == MTLTextureCompressionTypeLossy) {
         textureDescriptor.compressionType = MTLTextureCompressionTypeLossless;
         texture = [renderer->device newTextureWithDescriptor:textureDescriptor];
     }
@@ -227,6 +251,8 @@ if(NOT entry_source MATCHES "RAL_MeasurePresent")
 endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/patch-hdr.py" "${fna3d_SOURCE_DIR}"
+    COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/patch-texture-packing.py" "${fna3d_SOURCE_DIR}"
     COMMAND_ERROR_IS_FATAL ANY)
 add_subdirectory("${fna3d_SOURCE_DIR}" "${fna3d_BINARY_DIR}")
 

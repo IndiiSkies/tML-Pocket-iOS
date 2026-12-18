@@ -63,6 +63,7 @@ internal static class PocketDiagnostics
     internal static void FirstFrame(uint serial){if(frameSeen||serial==initialFrame)return;try{Journal.FirstFrame();frameSeen=true;}catch{}}
     internal static void Finish(int? code,Exception? error=null)
     {
+        Stage("Finalizing process logs");
         try {capture?.Dispose();}catch{}finally{capture=null;}
         try {var id=Journal.Finish(code,error);if(code!=0||error!=null)pending=id;}catch(Exception e){Console.Error.WriteLine("Could not finalize diagnostic report: "+e.Message);}
     }

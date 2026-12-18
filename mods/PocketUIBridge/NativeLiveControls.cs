@@ -31,7 +31,7 @@ public sealed partial class PocketUIBridge {
         bool live=MobileTouchInput.Live && !fallbackFrame;
         if(live) {
             if(sourceControls==null)NativeControlsSnapshot();
-            UpdateHeroToolbar();
+            if (!UpdateModUiTouch()) UpdateHeroToolbar();
             MobileJoystickInput.Update();
             MobileWorldInteraction.UpdateInput();
             if (MobileJoystickInput.AimOnlyWorld && MobileWorldInteraction.AimPointerHeld)
@@ -41,7 +41,7 @@ public sealed partial class PocketUIBridge {
                     cursor.Y / System.Math.Max(1, Terraria.GameInput.PlayerInput.RealScreenHeight), false);
             }
             MobileModKeybinds.Apply();MobileJoystickInput.ApplyGameplayTriggers();
-        }else if(sourceInputWasLive){ReleaseHeroToolbar();MobileJoystickInput.Reset();MobileWorldInteraction.Reset();MobileKeyboardBindings.Reset();MobileModKeybinds.Reset();}
+        }else if(sourceInputWasLive){ReleaseModUiTouch();ReleaseHeroToolbar();MobileJoystickInput.Reset();MobileWorldInteraction.Reset();MobileKeyboardBindings.Reset();MobileModKeybinds.Reset();}
         sourceInputWasLive=live;
         try{PublishSourceControlLayout();}catch(IOException){}catch(JsonException){}
     }

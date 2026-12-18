@@ -4,6 +4,20 @@ namespace RotatingArtLauncher;
 
 internal sealed class InputProfile
 {
+    internal const string TextureCompressionUnderPressure = "Under memory pressure";
+    internal static readonly string[] TextureMemoryModes =
+        ["Automatic", TextureCompressionUnderPressure, "Compress", "Full precision",
+         "RGBA4444", "ASTC 4×4", "ASTC 6×6", "ASTC 8×8"];
+
+    internal static string TexturePackingMode(string value) => value switch
+    {
+        "RGBA4444" => "1",
+        "ASTC 4×4" => "4",
+        "ASTC 6×6" => "6",
+        "ASTC 8×8" => "8",
+        _ => "0"
+    };
+
     public static readonly (string Id, string Label, string Default)[] TouchBindings =
     [
         ("Left", "Move left", "A"), ("Right", "Move right", "D"),

@@ -687,7 +687,8 @@ struct PocketLauncherView: View {
                 VStack(spacing: 0) {
                     ForEach(entries) { setting in
                         HStack(spacing: 12) {
-                            settingCopy(launcherText(setting.title), launcherText("Saved for the selected game"))
+                            settingCopy(launcherText(setting.title), launcherText(
+                                setting.id == "TextureMemory" ? "Metal only. Explicit formats keep original pixels when packing would change them. Applies next launch." : "Saved for the selected game"))
                             if setting.options.isEmpty {
                                 Button(setting.value.isEmpty ? launcherText("Unassigned") : setting.value) { bindingText = setting.value; binding = setting }
                                     .frame(minHeight: 44)

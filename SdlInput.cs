@@ -43,6 +43,37 @@ internal static class SdlInput
     [DllImport("__Internal", EntryPoint = "RAL_MovePointer")]
     internal static extern void MovePointer(float x, float y, [MarshalAs(UnmanagedType.I1)] bool relative);
 
+    private const string HomeIndicatorHint = "SDL_IOS_HIDE_HOME_INDICATOR";
+
+    [DllImport("__Internal", EntryPoint = "SDL_GetHint")]
+    private static extern IntPtr GetHint([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+
+    [DllImport("__Internal", EntryPoint = "SDL_SetHint")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool SetHint(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string value);
+
+    [DllImport("__Internal", EntryPoint = "SDL_ResetHint")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool ResetHint([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+
+    internal static string? DeferHomeGesture()
+    {
+        var previous = Marshal.PtrToStringUTF8(GetHint(HomeIndicatorHint));
+        // SDL mode 2 defers the first Home swipe. A second swipe still exits.
+        SetHint(HomeIndicatorHint, "2");
+        return previous;
+    }
+
+    internal static void RestoreHomeGesture(string? previous)
+    {
+        if (previous is null)
+            ResetHint(HomeIndicatorHint);
+        else
+            SetHint(HomeIndicatorHint, previous);
+    }
+
     [DllImport("__Internal", EntryPoint = "SDL_GetScancodeFromName")]
     private static extern int GetScancode([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
 

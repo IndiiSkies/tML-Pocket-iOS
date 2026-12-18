@@ -81,13 +81,18 @@ internal static class GameRuntime
         // The archived XR build is the runtime baseline; see scripts/legacy-baseline.json.
         var preferPerformance = tModLoader && profile.Get("Performance", "On") != "Off";
         var limitedMemory = NSProcessInfo.ProcessInfo.PhysicalMemory <= 4UL * 1024 * 1024 * 1024;
-        var compressTextures = useMetal && tModLoader && (profile.Get("TextureMemory", "Automatic") switch
+        var textureCompression = useMetal && tModLoader ? profile.Get("TextureMemory", "Automatic") switch
         {
-            "Compress" => true,
-            "Automatic" => limitedMemory,
-            _ => false
-        });
-        SetHint("RAL_COMPRESS_TEXTURES", compressTextures ? "1" : "0");
+            "Compress" => "1",
+            InputProfile.TextureCompressionUnderPressure => "pressure",
+            "Automatic" when limitedMemory => "1",
+            "Automatic" when preferPerformance && !TModLoaderCompatibility.IsLegacy(game.AssemblyPath) => "pressure",
+            _ => "0"
+        } : "0";
+        SetHint("RAL_COMPRESS_TEXTURES", textureCompression);
+        SetHint("RAL_TEXTURE_PACKING", useMetal && tModLoader
+            ? InputProfile.TexturePackingMode(profile.Get("TextureMemory", "Automatic"))
+            : "0");
         var renderPercent = terrariaImage is null && !tModLoader ? 100 : profile.Get("RenderScale") switch
         {
             "50%" => 50,
@@ -196,6 +201,7 @@ internal static class GameRuntime
         }
         finally
         {
+            PocketDiagnostics.Stage("Removing managed IL hooks");
             try{context.EndIlSession();}catch(Exception error){Console.Error.WriteLine("IL hook cleanup: "+error);}
             AppDomain.CurrentDomain.AssemblyResolve -= context.ResolveEmbeddedDependency;
             if (terrariaAotPath is not null)
@@ -203,6 +209,7 @@ internal static class GameRuntime
                 AssemblyLoadContext.Default.Resolving -= context.ResolveBundledDependency;
                 AssemblyLoadContext.Default.ResolvingUnmanagedDll -= context.ResolveBundledNativeLibrary;
             }
+            PocketDiagnostics.Stage("Shutting down SDL");
             Quit();
             if (terrariaImage is not null || tModLoader)
                 Environment.SetEnvironmentVariable("FNA_GRAPHICS_ENABLE_HIGHDPI", previousHighDpi);
@@ -211,6 +218,8 @@ internal static class GameRuntime
             SetHint("RAL_RENDER_SCALE_ABSOLUTE", "0");
             SetHint("RAL_RENDER_NATIVE_SCALE", "0");
             SetHint("RAL_HDR_LIGHTING", "0");
+            SetHint("RAL_COMPRESS_TEXTURES", "0");
+            SetHint("RAL_TEXTURE_PACKING", "0");
             SetHint("FNA3D_ENABLE_HDR_COLORSPACE", "0");
             SetEventPump(false);
             Directory.SetCurrentDirectory(previousDirectory);

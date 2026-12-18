@@ -26,7 +26,7 @@ public sealed partial class PocketUIBridge : Mod
         enabled = File.Exists(Path.Combine(root, "enabled"));
         LoadNativeUi();SourceInstance=this;
     }
-    public override void Unload() { ReleaseHeroToolbar(); UnsubscribeNativeUi(); DisposeSourceInventory();SourceInstance=null; }
+    public override void Unload() { ReleaseModUiTouch(); ReleaseHeroToolbar(); UnsubscribeNativeUi(); DisposeSourceInventory();SourceInstance=null; }
     public override void UpdateUI(GameTime gameTime)
     {
         if (Main.dedServ || root == null) return;

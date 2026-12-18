@@ -85,6 +85,7 @@ public static partial class PortableBridge
         }
         if (game.Name.Name == "Terraria" && game.Name.Version is { Major: 1, Minor: 3 })
         {
+            AddLegacyRecipeDiagnostics(game.MainModule);
             IsolateLegacyAudioLogging(game.MainModule);
             ExposeLegacyTileDrawDependencies(game.MainModule);
         }

@@ -73,7 +73,7 @@ internal sealed class ControlsViewController(InputProfile profile, bool terraria
         if (indexPath.Section == 0)
         {
             if (id == "TextureMemory")
-                alert.Message = "Compress reduces graphics memory on supported Metal devices and may slightly change texture colors. Automatic enables it on supported devices with 4 GB of RAM or less.";
+                alert.Message = "Compress applies to eligible textures on supported Metal devices and may slightly change colors. Under memory pressure applies compression to new eligible textures when process memory is low. Automatic enables it on supported devices with 4 GB of RAM or less. For newer tModLoader versions in Performance mode, it also enables compression for eligible textures allocated under memory pressure.";
             if (id == "HDR")
                 alert.Message = "Automatic preserves brighter world lighting on HDR-capable displays using Metal. The HUD stays at normal brightness. Other displays use SDR. Takes effect next launch.";
             if (id == "Runtime")
@@ -86,7 +86,7 @@ internal sealed class ControlsViewController(InputProfile profile, bool terraria
                 "Stick" => ["In-game binding", "Mouse aim"],
                 "RenderScale" => ["Automatic", "50%", "75%", "Native"],
                 "Renderer" => ["Automatic", "OpenGL ES"],
-                "TextureMemory" => ["Automatic", "Compress", "Full precision"],
+                "TextureMemory" => InputProfile.TextureMemoryModes,
                 "HDR" => ["Automatic", "Off"],
                 "Runtime" => ["JITless", "JIT"],
                 _ => ["On", "Off"]
