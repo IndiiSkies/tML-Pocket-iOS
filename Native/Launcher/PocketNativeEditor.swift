@@ -131,6 +131,7 @@ final class PocketEditorModel: ObservableObject {
         controls.append(control); selection = control.Id
     }
     func save() {
+        guard canApply else { return }
         do {
             presets[activePreset - 1] = controls
             let document = PocketEditorDocument(Presets: presets, ActivePreset: activePreset)
