@@ -310,7 +310,7 @@ struct PocketNativeEditor: View {
                 Button(launcherText("Defaults")) { model.reset() }
                 Menu {
                     ForEach(1...4, id: \.self) { index in
-                        Button("Custom \\(index)") { model.copyTemplate(to: index) }
+                        Button("Custom \(index)") { model.copyTemplate(to: index) }
                     }
                 } label: { Text(launcherText("Copy to Custom…")) }
                     .disabled(model.mode != "Simple" && model.mode != "Advanced")
