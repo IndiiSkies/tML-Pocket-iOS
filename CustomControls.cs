@@ -183,6 +183,7 @@ internal static class Hotkey
 
 [JsonSerializable(typeof(List<ControlPlacement>))]
 [JsonSerializable(typeof(PocketEditorPayload))]
+[JsonSerializable(typeof(PocketEditorDocument))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
 internal partial class CustomControlsJsonContext : JsonSerializerContext { }
