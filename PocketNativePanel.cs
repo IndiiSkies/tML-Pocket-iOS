@@ -57,16 +57,27 @@ internal sealed class PocketNativePanel : UIView
             PocketEditorDocument? document;
             try { document = JsonSerializer.Deserialize(command[5..], CustomControlsJsonContext.Default.PocketEditorDocument); }
             catch (JsonException) { return false; }
-            if (document is null || document.Presets.Count != 4 || document.ActivePreset is < 1 or > 4) return false;
-            foreach (var items in document.Presets)
+            if (document?.Presets is not { Count: 4 } || document.ActivePreset is < 1 or > 4) return false;
+            try
             {
-                if (items.Count == 0 || items.Count > 256) return false;
-                foreach (var item in items)
+                foreach (var items in document.Presets)
                 {
-                    if (item.Action.Length > 0 && !PocketControlActions.All.Any(x => x.Id == item.Action && x.Supported)) return false;
-                    if (item.Binding.Length > 0) Hotkey.Parse(item.Binding, SdlInput.Parse);
+                    if (items is null || items.Count is 0 or > 256) return false;
+                    var ids = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var item in items)
+                    {
+                        if (item is null || string.IsNullOrWhiteSpace(item.Id) || item.Id.Length > 128
+                            || !ids.Add(item.Id) || item.Label is null || item.Label.Length > 128
+                            || item.Action is null || item.Binding is null || item.Binding.Length > 128
+                            || !double.IsFinite(item.X) || !double.IsFinite(item.Y)
+                            || !double.IsFinite(item.Width) || !double.IsFinite(item.Height)
+                            || !double.IsFinite(item.Opacity)) return false;
+                        if (item.Action.Length > 0 && !PocketControlActions.All.Any(x => x.Id == item.Action && x.Supported)) return false;
+                        if (item.Binding.Length > 0) Hotkey.Parse(item.Binding, SdlInput.Parse);
+                    }
                 }
             }
+            catch (FormatException) { return false; }
             return save(document.Presets, document.ActivePreset);
         });
     }
