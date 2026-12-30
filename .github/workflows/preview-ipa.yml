@@ -9,7 +9,19 @@ permissions:
   contents: read
 
 jobs:
+  controls-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.100'
+
   build:
+    needs: controls-tests
     runs-on: macos-15
     # GitHub only exposes draft releases to callers with push access.
     permissions:
