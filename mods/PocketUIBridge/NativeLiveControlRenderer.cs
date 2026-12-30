@@ -54,7 +54,7 @@ namespace MobileJoystick { public sealed partial class MobileJoystickSystem {
 				MobileControlAction.PerformanceDisplay => MobilePerformanceHud.Visible,
 				_ => MobileJoystickInput.IsActionDown(button.Action)
 			};
-			if (CustomControlTextures.Draw(spriteBatch, button.CustomTexture, button.Center, new Vector2(button.Radius * 2), active ? Color.White : color)) continue;
+			if (!MobileControlArtwork.ShowLockedTarget(button.Action) && CustomControlTextures.Draw(spriteBatch, button.CustomTexture, button.Center, new Vector2(button.Radius * 2), active ? Color.White : color)) continue;
 			if (button.Appearance != null) {
 				LauncherControlArtwork.DrawStyledButton(spriteBatch, button, color, active, live: true);
 				continue;
