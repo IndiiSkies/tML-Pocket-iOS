@@ -92,6 +92,9 @@ internal static class CustomControls
     {
         if (json.Length == 0) return PocketDefaults();
         var saved = Read(json);
+        // An empty/invalid serialized layout must not blank the player's HUD.
+        // The editor never writes an empty preset, so restore safe defaults.
+        if (saved.Count == 0) return PocketDefaults();
         if (!json.Contains("\"ShowWhenInventory\"", StringComparison.Ordinal))
             foreach (var item in saved.Where(x => !x.Custom)) item.ShowWhenInventory = item.Id is "Inventory" or "Pause";
         // Add the previously omitted toolbar/actions to recognizable old defaults.
