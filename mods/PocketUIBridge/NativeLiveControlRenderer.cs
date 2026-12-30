@@ -147,7 +147,7 @@ namespace MobileJoystick { public sealed partial class MobileJoystickSystem {
 		// These layers use physical screen coordinates. Linear sampling hides the
 		// uneven stair steps that fractional scaling would create with point sampling.
 		spriteBatch.End();
-		spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
+		spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, MobileControlArtwork.ControlSampler,
 			DepthStencilState.None, RasterizerState.CullCounterClockwise);
 	}
 
