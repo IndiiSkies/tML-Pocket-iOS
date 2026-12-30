@@ -124,7 +124,7 @@ final class PocketEditorModel: ObservableObject {
     }
     func save() {
         do {
-            if mode.hasPrefix("Custom") { presets[activePreset - 1] = controls }
+            presets[activePreset - 1] = controls
             let document = PocketEditorDocument(Presets: presets, ActivePreset: activePreset)
             let json = try JSONEncoder().encode(document)
             if !events.send("save|" + String(decoding: json, as: UTF8.self)) { error = "Could not save. Check key names and try again." }
