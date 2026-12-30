@@ -19,6 +19,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.100'
+      - name: Run custom control regression tests
+        run: dotnet run --project scripts/test-custom-controls/TestCustomControls.csproj -c Release
 
   build:
     needs: controls-tests
