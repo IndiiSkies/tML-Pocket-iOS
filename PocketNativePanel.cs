@@ -37,7 +37,7 @@ internal sealed class PocketNativePanel : UIView
     public override bool PointInside(CGPoint point,UIEvent? uievent)=>passThrough&&host?.View is { } content?content.PointInside(content.ConvertPointFromView(point,this),uievent):base.PointInside(point,uievent);
 
     internal static UIView Editor(CGRect frame, IEnumerable<EditorControl> snapshot, UIViewController? parent,
-        Func<List<ControlPlacement>, bool> save, Action cancel)
+        InputProfile profile, Func<List<List<ControlPlacement>>, int, bool> save, Action cancel)
     {
         var unit = Math.Max(1, Math.Min((double)frame.Width, (double)frame.Height));
         var controls = snapshot.Select(item => item.Placement with
@@ -45,20 +45,29 @@ internal sealed class PocketNativePanel : UIView
             Width = item.Placement.Width > 0 ? item.Placement.Width : (double)item.Size.Width / unit,
             Height = item.Placement.Height > 0 ? item.Placement.Height : (double)item.Size.Height / unit
         }).ToList();
-        var payload = new PocketEditorPayload(controls, CustomControls.PocketDefaults(simple: true), CustomControls.PocketDefaults(), PocketControlActions.All);
+        var active = CustomControls.ActivePocketPreset(profile);
+        var presets = Enumerable.Range(1, 4).Select(index => CustomControls.PocketPreset(profile, index, index == 1 ? controls : null)).ToList();
+        var payload = new PocketEditorPayload(presets[active - 1], CustomControls.PocketDefaults(simple: true),
+            CustomControls.PocketDefaults(), PocketControlActions.All, presets, active);
         var json = JsonSerializer.Serialize(payload, CustomControlsJsonContext.Default.PocketEditorPayload);
         return new PocketNativePanel(frame, parent, json, command =>
         {
             if (command == "cancel") { cancel(); return true; }
             if (!command.StartsWith("save|", StringComparison.Ordinal)) return false;
-            var items = CustomControls.Read(command[5..]);
-            if (items.Count == 0) return false;
-            foreach (var item in items)
+            PocketEditorDocument? document;
+            try { document = JsonSerializer.Deserialize(command[5..], CustomControlsJsonContext.Default.PocketEditorDocument); }
+            catch (JsonException) { return false; }
+            if (document is null || document.Presets.Count != 4 || document.ActivePreset is < 1 or > 4) return false;
+            foreach (var items in document.Presets)
             {
-                if (item.Action.Length > 0 && !PocketControlActions.All.Any(x => x.Id == item.Action && x.Supported)) return false;
-                if (item.Binding.Length > 0) Hotkey.Parse(item.Binding, SdlInput.Parse);
+                if (items.Count == 0 || items.Count > 256) return false;
+                foreach (var item in items)
+                {
+                    if (item.Action.Length > 0 && !PocketControlActions.All.Any(x => x.Id == item.Action && x.Supported)) return false;
+                    if (item.Binding.Length > 0) Hotkey.Parse(item.Binding, SdlInput.Parse);
+                }
             }
-            return save(items);
+            return save(document.Presets, document.ActivePreset);
         });
     }
 
