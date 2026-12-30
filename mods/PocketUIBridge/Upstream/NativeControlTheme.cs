@@ -36,17 +36,12 @@ internal static class NativeControlTheme
 			&& MobileJoystickInput.AimRightClickMode;
 		Item rightClickItem = showRightClickItem ? MobileJoystickInput.GetHeldItem() : null;
 		bool hasRightClickItem = rightClickItem is { IsAir: false };
-		if (!DefaultControlTextures.TryDrawDefault(batch, "JoystickPad", center, radius * 2f, color) && role == MobileJoystickRole.Move) {
-			DrawMask(batch, "Disc", center, radius * 2f, color * .28f);
-			Outline(batch, center, radius, 2f, color * .7f);
-		}
 		bool pe = defaultKnob && MobileControlArtwork.PeArtwork;
 		if (!DefaultControlTextures.TryDrawDefault(batch, "JoystickPad", center, radius * 2f, pe ? PadTint(color) : color) && role is MobileJoystickRole.Move or MobileJoystickRole.Aim) {
 			DrawMask(batch, "Disc", center, radius * 2f, color * .28f);
 			Outline(batch, center, radius, 2f, color * .7f);
 		}
 		Vector2 knob = center + offset * radius * (role == MobileJoystickRole.Aim ? 1f : .46f);
-		radius *= .5f * 2f;
 		if (role == MobileJoystickRole.Grapple && defaultKnob) {
 			MobileControlArtwork.DrawActionIcon(batch, MobileControlAction.Grapple, knob, radius, pressed || selected ? Color.White : color);
 			return;
