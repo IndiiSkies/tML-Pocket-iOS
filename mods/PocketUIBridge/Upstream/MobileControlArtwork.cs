@@ -12,6 +12,7 @@ namespace MobileJoystick;
 internal static class MobileControlArtwork
 {
 	internal static bool PeArtwork => UiTextureAssets.UseMobileTextures;
+	internal static SamplerState ControlSampler => PeArtwork ? SamplerState.PointClamp : SamplerState.LinearClamp;
 	internal static bool ShowLockedTarget(MobileControlAction action)
 		=> action == MobileControlAction.TargetLockToggle && MobileJoystickInput.TargetLockEnabled;
 
