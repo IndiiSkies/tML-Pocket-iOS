@@ -27,7 +27,22 @@ internal sealed record ControlPlacement
 internal static class CustomControls
 {
     public static bool IsPocket(string mode) => mode == "Pocket controls";
-    public static string StorageKey(string mode) => IsPocket(mode) ? "PocketCustomControls" : "CustomControls";
+    public static string StorageKey(string mode) => IsPocket(mode) ? PocketPresetKey(1) : "CustomControls";
+    public static string PocketPresetKey(int preset) => $"PocketCustomControls{Math.Clamp(preset, 1, 4)}";
+    public static int ActivePocketPreset(InputProfile profile) =>
+        int.TryParse(profile.Get("PocketCustomPreset", "1"), out var value) ? Math.Clamp(value, 1, 4) : 1;
+    public static string PocketStored(InputProfile profile, int preset)
+    {
+        var value = profile.Get(PocketPresetKey(preset));
+        if (preset == 1 && value.Length == 0) value = profile.Get("PocketCustomControls");
+        return value;
+    }
+    public static List<ControlPlacement> PocketPreset(InputProfile profile, int preset, IEnumerable<ControlPlacement>? initial = null)
+    {
+        var stored = PocketStored(profile, preset);
+        if (stored.Length > 0) return PocketLayout(stored);
+        return preset == 1 && initial is not null ? initial.Select(x => x with { }).ToList() : PocketDefaults();
+    }
     private static double Dimension(double value) => double.IsFinite(value) && value > 0 ? Math.Clamp(value, .04, .6) : 0;
     private static string Color(string? value, string fallback) => value is { Length: 6 } && value.All(Uri.IsHexDigit) ? value : fallback;
 
