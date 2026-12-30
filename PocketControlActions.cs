@@ -1,7 +1,9 @@
 namespace RotatingArtLauncher;
 
 internal sealed record PocketActionChoice(string Id, string Label, string Binding, string Artwork, bool Supported = true, string Detail = "");
-internal sealed record PocketEditorPayload(List<ControlPlacement> Controls, List<ControlPlacement> Simple, List<ControlPlacement> Advanced, PocketActionChoice[] Actions);
+internal sealed record PocketEditorPayload(List<ControlPlacement> Controls, List<ControlPlacement> Simple, List<ControlPlacement> Advanced, PocketActionChoice[] Actions,
+    List<List<ControlPlacement>> Presets, int ActivePreset);
+internal sealed record PocketEditorDocument(List<List<ControlPlacement>> Presets, int ActivePreset);
 
 // The action browser only enables inputs already supplied by this launcher.
 internal static class PocketControlActions
