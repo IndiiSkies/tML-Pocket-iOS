@@ -63,3 +63,26 @@ oldPause.X += .02;
 var customPause = CustomControls.PocketLayout(CustomControls.Write(oldDefaults)).Single(x => x.Id == "Pause");
 Check(customPause.X == oldPause.X && customPause.Y == oldPause.Y, "user-positioned pause control must not migrate");
 Console.WriteLine("PASS: default toolbar coordinates migrate while customized positions, bindings and hidden choices survive");
+
+var profileDirectory = Path.Combine(Path.GetTempPath(), "ral-controls-test-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(profileDirectory);
+try
+{
+    var assemblyPath = Path.Combine(profileDirectory, "Terraria.exe");
+    File.WriteAllText(assemblyPath, "");
+    var profile = InputProfile.Load(new GameEntry("test", assemblyPath));
+    var savedPresets = Enumerable.Range(1, 4).ToDictionary(
+        index => CustomControls.PocketPresetKey(index),
+        index => CustomControls.Write([new ControlPlacement { Id = "slot-" + index, Label = "Slot " + index }]),
+        StringComparer.Ordinal);
+    savedPresets["PocketCustomPreset"] = "3";
+    profile.SaveMany(savedPresets);
+    var reopened = InputProfile.Load(new GameEntry("test", assemblyPath));
+    Check(CustomControls.ActivePocketPreset(reopened) == 3, "active custom preset did not persist");
+    for (var index = 1; index <= 4; index++)
+        Check(CustomControls.PocketStored(reopened, index).Contains("slot-" + index, StringComparison.Ordinal),
+            "custom preset " + index + " did not persist independently");
+    Console.WriteLine("PASS: four independent custom presets and active slot survive profile reload");
+}
+finally { Directory.Delete(profileDirectory, recursive: true); }
+
