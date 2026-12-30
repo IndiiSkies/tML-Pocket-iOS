@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# Keep only the newest preview pipeline active. New commits cancel an older
+# in-progress run and replace any older pending run in this workflow group.
+concurrency:
+  group: ios-preview-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   controls-tests:
     runs-on: ubuntu-latest
