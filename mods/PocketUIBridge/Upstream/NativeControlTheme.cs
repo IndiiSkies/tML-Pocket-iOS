@@ -40,7 +40,13 @@ internal static class NativeControlTheme
 			DrawMask(batch, "Disc", center, radius * 2f, color * .28f);
 			Outline(batch, center, radius, 2f, color * .7f);
 		}
-		Vector2 knob = center + offset * radius * .46f;
+		bool pe = defaultKnob && MobileControlArtwork.PeArtwork;
+		if (!DefaultControlTextures.TryDrawDefault(batch, "JoystickPad", center, radius * 2f, pe ? PadTint(color) : color) && role is MobileJoystickRole.Move or MobileJoystickRole.Aim) {
+			DrawMask(batch, "Disc", center, radius * 2f, color * .28f);
+			Outline(batch, center, radius, 2f, color * .7f);
+		}
+		Vector2 knob = center + offset * radius * (role == MobileJoystickRole.Aim ? 1f : .46f);
+		radius *= .5f * 2f;
 		if (role == MobileJoystickRole.Grapple && defaultKnob) {
 			MobileControlArtwork.DrawActionIcon(batch, MobileControlAction.Grapple, knob, radius, pressed || selected ? Color.White : color);
 			return;
@@ -56,9 +62,10 @@ internal static class NativeControlTheme
 			pressed || selected ? Color.White : color);
 		if (!customKnob && role == MobileJoystickRole.Move) DrawMask(batch, "Disc", knob, radius, color * .78f);
 		if (role == MobileJoystickRole.Aim) {
-			if (hasRightClickItem) MobileJoystickSystem.DrawItemIcon(batch, rightClickItem, knob, radius * .65f, color);
+			float itemSize = radius * (pe ? .52f : .65f);
+			if (hasRightClickItem) MobileJoystickSystem.DrawItemIcon(batch, rightClickItem, knob, itemSize, color);
 			if (MobileJoystickInput.AimAndUseMode && defaultKnob)
-				MobileJoystickSystem.DrawItemIcon(batch, itemOverride ?? MobileJoystickInput.GetHeldItem(), knob, radius * .65f, color);
+				MobileJoystickSystem.DrawItemIcon(batch, itemOverride ?? MobileJoystickInput.GetHeldItem(), knob, itemSize, color);
 		}
 	}
 
@@ -98,6 +105,8 @@ internal static class NativeControlTheme
 		}
 		batch.Draw(texture, center, null, color, 0, texture.Size() / 2, radius * 2 / texture.Width, SpriteEffects.None, 0);
 	}
+
+	internal static Color PadTint(Color color) => color.MultiplyRGB(new Color(28, 37, 43));
 
 	internal static bool UsesDefaultKnob(MobileJoystickRole role, string textureName)
 		=> MobileControlArtwork.UsesDefaultTexture(textureName, role == MobileJoystickRole.Move ? "JoystickKnob" : "AttackAimUse")
