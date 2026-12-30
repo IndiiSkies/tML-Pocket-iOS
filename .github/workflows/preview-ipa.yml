@@ -32,7 +32,7 @@ jobs:
             });
             const olderRuns = data.workflow_runs.filter(run =>
               run.id < context.runId &&
-              ["queued", "in_progress", "waiting", "requested"].includes(run.status)
+              run.status === "in_progress"
             );
             for (const run of olderRuns) {
               await github.rest.actions.cancelWorkflowRun({
