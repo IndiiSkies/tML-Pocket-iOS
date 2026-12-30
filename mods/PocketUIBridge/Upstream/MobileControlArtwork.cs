@@ -11,6 +11,10 @@ namespace MobileJoystick;
 // Pack sprites replace individual artwork layers; game items remain dynamic.
 internal static class MobileControlArtwork
 {
+	internal static bool PeArtwork => UiTextureAssets.UseMobileTextures;
+	internal static bool ShowLockedTarget(MobileControlAction action)
+		=> action == MobileControlAction.TargetLockToggle && MobileJoystickInput.TargetLockEnabled;
+
 	internal static string AimKnobTexture => MobileJoystickInput.AimAndUseMode && MobileJoystickInput.GetHeldItem() is { IsAir: false }
 		? "AttackAimUse" : "AttackAimOnly";
 
@@ -50,9 +54,10 @@ internal static class MobileControlArtwork
 		}
 		// A chosen complete sprite owns the button. Surface selections replace only
 		// its base, keeping the live item or action glyph above it.
-		if (!gamePotionArtwork && entry != null && entry.Category != "surface"
+		if (!gamePotionArtwork && !ShowLockedTarget(action) && entry != null && entry.Category != "surface"
 			&& DefaultControlTextures.TryDraw(batch, textureName, center, radius * 2f, color)) return true;
 		string background = entry?.Category == "surface" ? textureName : GetButtonBackground(action);
+		if (PeArtwork && action == MobileControlAction.Zoom) background = "PhoneTealCircle";
 		if (background == null && action == MobileControlAction.AutoSelect)
 			return DrawActionIcon(batch, action, center, radius * 2f, color);
 		if (background == null) {
@@ -63,10 +68,21 @@ internal static class MobileControlArtwork
 			NativeControlTheme.Legacy(batch, highlighted && entry == null ? "PhonePressedCircle" : background,
 				center, radius * 2f, highlighted ? Color.White : color);
 		Item item = itemOverride ?? GetActionItem(action);
-		if (action == MobileControlAction.Interact && MobileInteractionArtwork.DrawTarget(batch, center, radius * 1.35f, color)) return true;
+		if (PeArtwork && action == MobileControlAction.Zoom) {
+			Vector2 shift = new(radius * .51f, 0);
+			DefaultControlTextures.TryDraw(batch, "PhoneZoomOutGlyph", center - shift, radius * .76f, color);
+			DefaultControlTextures.TryDraw(batch, "PhoneZoomInGlyph", center + shift, radius * .76f, color);
+			return true;
+		}
+		float iconSize = radius * (PeArtwork ? action switch {
+			MobileControlAction.TargetLockToggle => 1.35f,
+			MobileControlAction.UseItem or MobileControlAction.Grapple => 1.2f,
+			_ => 1.1f
+		} : 1.35f);
+		if (action == MobileControlAction.Interact && MobileInteractionArtwork.DrawTarget(batch, center, iconSize, color)) return true;
 		if (item is { IsAir: false })
-			MobileJoystickSystem.DrawItemIcon(batch, item, center, radius * 1.35f, color);
-		else DrawDefaultActionIcon(batch, action, center, radius * 1.35f, color);
+			MobileJoystickSystem.DrawItemIcon(batch, item, center, iconSize, color);
+		else DrawDefaultActionIcon(batch, action, center, iconSize, color);
 		return true;
 	}
 
@@ -93,6 +109,16 @@ internal static class MobileControlArtwork
 	{
 		float diameter = radius * 2f;
 		float iconSize = diameter * (20f / 64f);
+		if (PeArtwork && !Main.gameMenu && Main.myPlayer >= 0 && Main.myPlayer < Main.maxPlayers) {
+			float size = radius * .66f;
+			Player player = Main.LocalPlayer;
+			DrawPotionItemIcon(batch, MobileControlAction.Heal, center - Vector2.UnitY * radius * .5f,
+				size, player.statLife < player.statLifeMax2 ? color : color * .36f);
+			DrawPotionItemIcon(batch, MobileControlAction.Mana, center + Vector2.UnitX * radius * .5f,
+				size, player.statMana < player.statManaMax2 ? color : color * .36f);
+			DrawItemTypeIcon(batch, ItemID.SpelunkerPotion, center + Vector2.UnitY * radius * .5f, size, color);
+			return;
+		}
 		DrawPotionItemIcon(batch, MobileControlAction.Heal, center + new Vector2(0f, -16f) * (diameter / 64f), iconSize, color);
 		DrawPotionItemIcon(batch, MobileControlAction.Mana, center + new Vector2(16f, 0f) * (diameter / 64f), iconSize, color);
 		DrawPotionItemIcon(batch, MobileControlAction.Buff, center + new Vector2(0f, 16f) * (diameter / 64f), iconSize, color);
@@ -131,7 +157,7 @@ internal static class MobileControlArtwork
 		MobileControlAction.Mount or MobileControlAction.QuickMount => "PhoneMountGlyph",
 		MobileControlAction.AimModeToggle => MobileJoystickInput.AimRightClickMode ? "PhoneInteractGlyph"
 			: MobileJoystickInput.AimAndUseMode ? "PhoneAimModeGlyph" : "PhoneAimCross",
-		MobileControlAction.TargetLockToggle => "PhoneTargetGlyph",
+		MobileControlAction.TargetLockToggle => MobileJoystickInput.TargetLockEnabled ? "PhoneTargetLockedGlyph" : "PhoneTargetGlyph",
 		MobileControlAction.SmartCursor => MobileJoystickInput.SmartCursorEnabled ? "PhoneSmartCursorOnGlyph" : "PhoneSmartCursorGlyph",
 		MobileControlAction.Heal => "Heal",
 		MobileControlAction.Mana => "Mana",
