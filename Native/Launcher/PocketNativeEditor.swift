@@ -79,9 +79,10 @@ final class PocketEditorModel: ObservableObject {
         if history { checkpoint() }; edit(&controls[index])
     }
     func preset(_ name: String) {
-        checkpoint(); mode = name; selection = nil; properties = false
-        if name == "Simple" { controls = payload.Simple }
-        if name == "Advanced" { controls = payload.Advanced }
+        guard name == "Simple" || name == "Advanced" else { return }
+        if mode.hasPrefix("Custom") { presets[activePreset - 1] = controls }
+        checkpoint(); mode = name; selection = nil; properties = false; browser = nil
+        controls = name == "Simple" ? payload.Simple : payload.Advanced
     }
     func selectCustom(_ index: Int) {
         guard (1...4).contains(index) else { return }
@@ -89,6 +90,13 @@ final class PocketEditorModel: ObservableObject {
         checkpoint(); activePreset = index; controls = presets[index - 1]
         mode = "Custom \(index)"; selection = nil; properties = false; browser = nil
     }
+    func copyTemplate(to index: Int) {
+        guard (1...4).contains(index), mode == "Simple" || mode == "Advanced" else { return }
+        checkpoint(); presets[index - 1] = controls; activePreset = index
+        controls = presets[index - 1]; mode = "Custom \(index)"
+        selection = nil; properties = false; browser = nil
+    }
+    var canApply: Bool { mode.hasPrefix("Custom") }
     func reset() {
         checkpoint()
         controls = mode == "Simple" ? payload.Simple : payload.Advanced
@@ -299,7 +307,13 @@ struct PocketNativeEditor: View {
             HStack(spacing: 5) {
                 Button(launcherText("Discard")) { _ = model.events.send("cancel") }
                 Button(launcherText("Defaults")) { model.reset() }
-                Button(launcherText("Apply")) { model.save() }.foregroundColor(.green)
+                Menu {
+                    ForEach(1...4, id: \.self) { index in
+                        Button("Custom \\(index)") { model.copyTemplate(to: index) }
+                    }
+                } label: { Text(launcherText("Copy to Custom…")) }
+                    .disabled(model.mode != "Simple" && model.mode != "Advanced")
+                Button(launcherText("Apply")) { model.save() }.foregroundColor(.green).disabled(!model.canApply)
                 Button { model.moving.toggle() } label: { Label(model.moving ? "Move" : "Select", systemImage: "arrow.up.and.down.and.arrow.left.and.right") }
             }
             HStack(spacing: 5) {
