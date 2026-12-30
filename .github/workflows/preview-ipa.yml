@@ -49,6 +49,8 @@ jobs:
           brew install cmake ninja pkg-config icu4c
           dotnet workload install ios --version 10.0.100
           test "$(uname -m)" = arm64
+      - name: Test custom control persistence and validation
+        run: dotnet run --project scripts/test-custom-controls/TestCustomControls.csproj -c Release
       # Build a game-free IPA first. The pinned game payload is private and
       # is intentionally not required for launcher/UI smoke testing.
       - name: Restore compiled CoreCLR framework
