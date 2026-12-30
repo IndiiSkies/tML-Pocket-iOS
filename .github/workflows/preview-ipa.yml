@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: read
 
 # Keep only the newest preview pipeline active. New commits cancel an older
@@ -18,6 +19,29 @@ jobs:
   controls-tests:
     runs-on: ubuntu-latest
     steps:
+      - name: Cancel older queued or running preview runs
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner,
+              repo,
+              workflow_id: "preview-ipa.yml",
+              per_page: 100
+            });
+            const olderRuns = data.workflow_runs.filter(run =>
+              run.id < context.runId &&
+              ["queued", "in_progress", "waiting", "requested"].includes(run.status)
+            );
+            for (const run of olderRuns) {
+              await github.rest.actions.cancelWorkflowRun({
+                owner,
+                repo,
+                run_id: run.id
+              });
+              core.info(`Cancelled superseded run ${run.id} (${run.status})`);
+            }
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
