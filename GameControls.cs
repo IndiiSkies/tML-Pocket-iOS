@@ -467,8 +467,23 @@ internal sealed class GameControls : IDisposable
             { ShowControlToast("Couldn't save controls: " + error.Message); return false; }
             Close(); ShowControlToast("Custom keybinds saved"); return true;
         }
+        bool SavePocket(List<List<ControlPlacement>> presets, int activePreset)
+        {
+            try
+            {
+                var changes = new Dictionary<string, string>(StringComparer.Ordinal);
+                for (var index = 0; index < 4; index++)
+                    changes[CustomControls.PocketPresetKey(index + 1)] = CustomControls.Write(presets[index]);
+                changes["PocketCustomPreset"] = activePreset.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (profile.Get("Touch", "On") == "Off") changes["Touch"] = "On";
+                profile.SaveMany(changes);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            { ShowControlToast("Couldn't save controls: " + error.Message); return false; }
+            Close(); ShowControlToast("Custom keybinds saved"); return true;
+        }
         controlEditor = CustomControls.IsPocket(profile.Get("ControlStyle"))
-            ? PocketNativePanel.Editor(view.Bounds, surface.EditorSnapshot(), view.Window?.RootViewController, Save, Close)
+            ? PocketNativePanel.Editor(view.Bounds, surface.EditorSnapshot(), view.Window?.RootViewController, profile, SavePocket, Close)
             : new ControlEditor(view.Bounds, surface.EditorSnapshot(), () => view.Window?.RootViewController, text => Hotkey.Parse(text, SdlInput.Parse), Save);
         surface.Hidden = true;
         if (keyboardButton is not null) keyboardButton.Hidden = true;
@@ -797,7 +812,9 @@ internal sealed class GameControls : IDisposable
             foreach (var button in customButtons.Values) { button.RemoveFromSuperview(); button.Dispose(); }
             customButtons.Clear(); customBindings.Clear();
             var pocket = CustomControls.IsPocket(inputProfile.Get("ControlStyle"));
-            var stored = inputProfile.Get(CustomControls.StorageKey(inputProfile.Get("ControlStyle")));
+            var stored = pocket
+                ? CustomControls.PocketStored(inputProfile, CustomControls.ActivePocketPreset(inputProfile))
+                : inputProfile.Get(CustomControls.StorageKey(inputProfile.Get("ControlStyle")));
             placements = pocket ? CustomControls.PocketLayout(stored) : CustomControls.Read(stored);
             foreach (var item in placements)
             {
