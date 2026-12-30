@@ -31,6 +31,12 @@ struct PocketEditorPayload: Codable {
     let Simple: [PocketEditorControl]
     let Advanced: [PocketEditorControl]
     let Actions: [PocketEditorAction]
+    let Presets: [[PocketEditorControl]]
+    let ActivePreset: Int
+}
+struct PocketEditorDocument: Codable {
+    let Presets: [[PocketEditorControl]]
+    let ActivePreset: Int
 }
 
 @MainActor
@@ -46,7 +52,9 @@ final class PocketEditorModel: ObservableObject {
     let events: PocketPanelEvents
     @Published var controls: [PocketEditorControl]
     @Published var selection: String?
-    @Published var mode = "Custom"
+    @Published var mode = "Custom 1"
+    @Published var presets: [[PocketEditorControl]]
+    @Published var activePreset: Int
     @Published var browser: String?
     @Published var properties = false
     @Published var error = ""
@@ -56,7 +64,11 @@ final class PocketEditorModel: ObservableObject {
     @Published var redo: [[PocketEditorControl]] = []
     private var gesturing = false
     init(payload: PocketEditorPayload, events: PocketPanelEvents) {
-        self.payload = payload; self.events = events; controls = payload.Controls
+        self.payload = payload; self.events = events
+        presets = payload.Presets.count == 4 ? payload.Presets : [payload.Controls, payload.Advanced, payload.Advanced, payload.Advanced]
+        activePreset = min(4, max(1, payload.ActivePreset))
+        controls = presets[activePreset - 1]
+        mode = "Custom \(activePreset)"
     }
     var selected: PocketEditorControl? { controls.first { $0.Id == selection } }
     func checkpoint() { undo.append(controls); if undo.count > 80 { undo.removeFirst() }; redo.removeAll() }
@@ -71,7 +83,18 @@ final class PocketEditorModel: ObservableObject {
         if name == "Simple" { controls = payload.Simple }
         if name == "Advanced" { controls = payload.Advanced }
     }
-    func reset() { checkpoint(); controls = mode == "Simple" ? payload.Simple : payload.Advanced; selection = nil }
+    func selectCustom(_ index: Int) {
+        guard (1...4).contains(index) else { return }
+        if mode.hasPrefix("Custom") { presets[activePreset - 1] = controls }
+        checkpoint(); activePreset = index; controls = presets[index - 1]
+        mode = "Custom \(index)"; selection = nil; properties = false; browser = nil
+    }
+    func reset() {
+        checkpoint()
+        controls = mode == "Simple" ? payload.Simple : payload.Advanced
+        if mode.hasPrefix("Custom") { controls = payload.Advanced }
+        selection = nil
+    }
     func undoEdit() { guard let last = undo.popLast() else { return }; redo.append(controls); controls = last; selection = nil }
     func redoEdit() { guard let last = redo.popLast() else { return }; undo.append(controls); controls = last; selection = nil }
     func visualID(_ control: PocketEditorControl) -> String {
@@ -101,7 +124,9 @@ final class PocketEditorModel: ObservableObject {
     }
     func save() {
         do {
-            let json = try JSONEncoder().encode(controls)
+            if mode.hasPrefix("Custom") { presets[activePreset - 1] = controls }
+            let document = PocketEditorDocument(Presets: presets, ActivePreset: activePreset)
+            let json = try JSONEncoder().encode(document)
             if !events.send("save|" + String(decoding: json, as: UTF8.self)) { error = "Could not save. Check key names and try again." }
         } catch { self.error = error.localizedDescription }
     }
@@ -254,8 +279,16 @@ struct PocketNativeEditor: View {
     private var toolbar: some View {
         VStack(spacing: 7) {
             HStack(spacing: 5) {
-                ForEach(["Simple", "Advanced", "Custom"], id: \.self) { mode in
-                    Button { if mode == "Custom" { model.mode = mode } else { model.preset(mode) } } label: { Text(mode).foregroundColor(model.mode == mode ? .yellow : .white).frame(maxWidth: .infinity) }
+                ForEach(["Simple", "Advanced"], id: \.self) { name in
+                    Button { model.preset(name) } label: { Text(name).foregroundColor(model.mode == name ? .yellow : .white).frame(maxWidth: .infinity) }
+                }
+            }
+            HStack(spacing: 4) {
+                ForEach(1...4, id: \.self) { index in
+                    Button { model.selectCustom(index) } label: {
+                        Text("Custom \(index)").font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(model.mode == "Custom \(index)" ? .yellow : .white).frame(maxWidth: .infinity)
+                    }
                 }
             }
             HStack(spacing: 5) {
