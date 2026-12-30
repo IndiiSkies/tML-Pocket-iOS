@@ -33,9 +33,24 @@ internal sealed class LauncherControlEditorViewController(GameEntry game, Action
                 }
                 catch (Exception error) { Report(error.Message); return false; }
             }
+            bool SavePocket(List<List<ControlPlacement>> presets, int activePreset)
+            {
+                try
+                {
+                    var changes = new Dictionary<string, string>(StringComparer.Ordinal);
+                    for (var index = 0; index < 4; index++)
+                        changes[CustomControls.PocketPresetKey(index + 1)] = CustomControls.Write(presets[index]);
+                    changes["PocketCustomPreset"] = activePreset.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    if (profile.Get("Touch", "On") == "Off") changes["Touch"] = "On";
+                    profile.SaveMany(changes);
+                    DismissViewController(true, () => { updated(); editor?.RemoveFromSuperview(); editor?.Dispose(); editor = null; });
+                    return true;
+                }
+                catch (Exception error) { Report(error.Message); return false; }
+            }
             void Cancel() => DismissViewController(true, () => { editor?.RemoveFromSuperview(); editor?.Dispose(); editor = null; });
             editor = CustomControls.IsPocket(profile.Get("ControlStyle"))
-                ? PocketNativePanel.Editor(View!.Bounds, snapshot, this, Save, Cancel)
+                ? PocketNativePanel.Editor(View!.Bounds, snapshot, this, profile, SavePocket, Cancel)
                 : new ControlEditor(View!.Bounds, snapshot, () => this, text => Hotkey.Parse(text, SdlInput.Parse), Save);
             View.AddSubview(editor);
         }
