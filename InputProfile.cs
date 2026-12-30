@@ -67,9 +67,12 @@ internal sealed class InputProfile
 
     public string Get(string id, string fallback = "") => values.GetValueOrDefault(id, fallback);
 
-    public void Save(string id, string value)
+    public void Save(string id, string value) => SaveMany(new Dictionary<string, string>(StringComparer.Ordinal) { [id] = value });
+
+    public void SaveMany(IReadOnlyDictionary<string, string> changes)
     {
-        var updated = new Dictionary<string, string>(values, StringComparer.Ordinal) { [id] = value };
+        var updated = new Dictionary<string, string>(values, StringComparer.Ordinal);
+        foreach (var item in changes) updated[item.Key] = item.Value;
         var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
@@ -77,16 +80,12 @@ internal sealed class InputProfile
             using (var writer = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = true }))
             {
                 writer.WriteStartObject();
-                foreach (var item in updated)
-                    writer.WriteString(item.Key, item.Value);
+                foreach (var item in updated) writer.WriteString(item.Key, item.Value);
                 writer.WriteEndObject();
             }
             File.Move(temporary, path, overwrite: true);
-            values[id] = value;
+            foreach (var item in changes) values[item.Key] = item.Value;
         }
-        finally
-        {
-            File.Delete(temporary);
-        }
+        finally { File.Delete(temporary); }
     }
 }
