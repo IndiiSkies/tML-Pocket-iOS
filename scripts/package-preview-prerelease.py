@@ -84,9 +84,38 @@ def main():
     parser.add_argument('--game-source', type=Path)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--debug-bundled', action='store_true', help='Package an app already containing the pinned local Terraria 1.3 debug payload (JITless or dual runtime)')
+    parser.add_argument('--game-free', action='store_true', help='Package a launcher-only IPA without private game files for UI/build smoke testing')
     args = parser.parse_args()
     if args.verify_input:
         verify_input(args.verify_input)
+        return
+    if args.game_free:
+        if not args.app or not args.output:
+            parser.error('--game-free requires --app and --output')
+        channels = json.loads((ROOT / 'scripts/launcher-channels.json').read_text())['preview']
+        info = plistlib.loads((args.app / 'Info.plist').read_bytes())
+        if info['CFBundleIdentifier'] != channels['bundle_id'] or info['CFBundleDisplayName'] != channels['name']:
+            raise ValueError('Only the separate tModLoader Preview channel may be packaged')
+        if (args.app / 'BundledGames').exists():
+            raise ValueError('Game-free packaging refuses an app that already contains BundledGames')
+        args.output.mkdir(parents=True, exist_ok=True)
+        output = args.output / f"tModLoader-Preview-{info['CFBundleShortVersionString']}-{info['CFBundleVersion']}-game-free.ipa"
+        if output.exists():
+            raise FileExistsError(f'Refusing to overwrite an existing test artifact: {output}')
+        with tempfile.TemporaryDirectory(prefix='ral-game-free-preview-') as temporary:
+            app = Path(temporary) / 'Payload' / args.app.name
+            app.parent.mkdir()
+            shutil.copytree(args.app, app)
+            pending = output.with_suffix('.ipa.pending')
+            try:
+                package(app, pending)
+                with zipfile.ZipFile(pending) as archive:
+                    if any('/BundledGames/' in entry or entry.endswith('.mobileprovision') for entry in archive.namelist()):
+                        raise ValueError('Game payload or provisioning profile found in game-free IPA')
+                pending.replace(output)
+            finally:
+                pending.unlink(missing_ok=True)
+        print('Packaged game-free Preview test IPA:', output)
         return
     if args.debug_bundled:
         if not args.app or not args.output:
