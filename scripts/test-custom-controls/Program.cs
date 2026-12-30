@@ -14,6 +14,7 @@ var item=new ControlPlacement{Id="custom:test",Label="Dash",Binding="Ctrl+R",X=.
 var restored=CustomControls.Read(CustomControls.Write(new[]{item})).Single();Check(restored==item,"saved custom keybind did not round-trip");
 restored.Hidden=true;Check(CustomControls.Read(CustomControls.Write(new[]{restored})).Single().Hidden,"removal did not persist");
 Check(CustomControls.Read("{bad").Count==0,"damaged controls file crashed loading");
+Check(CustomControls.PocketLayout("{bad").Count == 19, "damaged Pocket layout must recover safe defaults");
 Check(CustomControls.Read("[{\"Id\":\"a\",\"X\":-1,\"Y\":2},{\"Id\":\"a\",\"Binding\":null}]").Count==1,"duplicate IDs were not resolved");
 foreach(var bounds in new[]{(414d,896d),(896d,414d),(1024d,768d)}){
  var c=CustomControls.Center(item,20,30,bounds.Item1-40,bounds.Item2-60,56,56);
