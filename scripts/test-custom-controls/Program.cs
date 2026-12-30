@@ -45,7 +45,13 @@ Check(!PocketControlActions.All.Single(x => x.Id == "Loadout1").Supported, "1.3 
 Console.WriteLine("PASS: additive layout migration, native actions and unsupported-action gating");
 
 if (args.Length > 0)
-    File.WriteAllText(args[0], System.Text.Json.JsonSerializer.Serialize(new PocketEditorPayload(CustomControls.PocketDefaults(), CustomControls.PocketDefaults(true), CustomControls.PocketDefaults(), PocketControlActions.All), CustomControlsJsonContext.Default.PocketEditorPayload));
+{
+    var defaults = CustomControls.PocketDefaults();
+    var presets = Enumerable.Range(0, 4).Select(_ => defaults.Select(x => x with { }).ToList()).ToList();
+    var payload = new PocketEditorPayload(defaults, CustomControls.PocketDefaults(true),
+        CustomControls.PocketDefaults(), PocketControlActions.All, presets, 1);
+    File.WriteAllText(args[0], System.Text.Json.JsonSerializer.Serialize(payload, CustomControlsJsonContext.Default.PocketEditorPayload));
+}
 
 var oldDefaults = CustomControls.PocketDefaults(legacyGeometry: true);
 var oldPause = oldDefaults.Single(x => x.Id == "Pause");
