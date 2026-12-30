@@ -50,7 +50,18 @@ jobs:
         with:
           dotnet-version: '10.0.100'
       - name: Run custom control regression tests
-        run: dotnet run --project scripts/test-custom-controls/TestCustomControls.csproj -c Release
+        run: |
+          cat > global.json <<'EOF'
+          {
+            "sdk": {
+              "version": "10.0.100",
+              "rollForward": "disable",
+              "allowPrerelease": false
+            }
+          }
+          EOF
+          test "$(dotnet --version)" = '10.0.100'
+          dotnet run --project scripts/test-custom-controls/TestCustomControls.csproj -c Release
 
   build:
     needs: controls-tests
