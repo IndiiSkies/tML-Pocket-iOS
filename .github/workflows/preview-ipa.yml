@@ -1,4 +1,4 @@
-name: Preview IPA prerelease
+name: iOS game-free test IPA
 
 on:
   workflow_dispatch:
@@ -47,18 +47,8 @@ jobs:
           brew install cmake ninja pkg-config icu4c
           dotnet workload install ios --version 10.0.100
           test "$(uname -m)" = arm64
-      - name: Download pinned bundled-game input
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          mkdir -p .artifacts/preview-inputs
-          gh release download preview-build-inputs \
-            --pattern 'preview-base.ipa' --dir .artifacts/preview-inputs || {
-              echo '::error::Cannot download preview-base.ipa from draft release preview-build-inputs. Verify the release/asset exists and this job has contents: write (draft releases require push access). See docs/preview-ipa-workflow.md.'
-              exit 1
-            }
-          python3 scripts/package-preview-prerelease.py --verify-input .artifacts/preview-inputs/preview-base.ipa
+      # Build a game-free IPA first. The pinned game payload is private and
+      # is intentionally not required for launcher/UI smoke testing.
       - name: Restore compiled CoreCLR framework
         id: coreclr
         uses: actions/cache@v4
@@ -83,11 +73,11 @@ jobs:
           bash scripts/build-ios.sh ios-arm64 --artifacts-path "$PWD/.artifacts/preview-ci" \
             -p:RALCoreClrExperimentDirectory="$PWD/.artifacts/coreclr-experiment" \
             -p:EnableCodeSigning=false -p:BuildIpa=false
-      - name: Package both sideloadable variants
+      - name: Package game-free test IPA
         run: |
           python3 scripts/package-preview-prerelease.py \
             --app .artifacts/preview-ci/bin/RotatingArtLauncher.iOS/release_ios-arm64/RotatingArtLauncher.iOS.app \
-            --game-source .artifacts/preview-inputs/preview-base.ipa \
+            --game-free \
             --output .artifacts/preview-prerelease
       - uses: actions/upload-artifact@v4
         with:
