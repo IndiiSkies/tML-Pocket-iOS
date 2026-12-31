@@ -89,6 +89,7 @@ public static partial class PortableBridge
             IsolateLegacyAudioLogging(game.MainModule);
             ExposeLegacyTileDrawDependencies(game.MainModule);
         }
+        PreserveModernBaseDrawCall(game.MainModule);
         Console.WriteLine("Prepared modern frame timing: "+AddModernFrameTiming(game.MainModule));
         Console.WriteLine("Prepared additional IL targets: "+PrepareIlTargets(game.MainModule));
         game.Write(Path.Combine(output,Path.GetFileName(gamePath)),new WriterParameters{DeterministicMvid=true});detours.Write(Path.Combine(output,"MonoMod.RuntimeDetour.dll"),new WriterParameters{DeterministicMvid=true});
